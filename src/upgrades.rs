@@ -95,3 +95,30 @@ impl Upgrade {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_upgrade_has_a_stable_index_and_presentation() {
+        for (i, up) in Upgrade::ALL.iter().copied().enumerate() {
+            assert_eq!(up.index(), i);
+            assert!(!up.name().is_empty());
+            assert!(!up.desc().is_empty());
+            assert!(!up.tag().is_empty());
+            assert_eq!(up.accent().a, 1.0);
+        }
+    }
+
+    #[test]
+    fn upgrade_indices_are_unique() {
+        let mut seen = [false; Upgrade::ALL.len()];
+        for up in Upgrade::ALL {
+            let i = up.index();
+            assert!(!seen[i]);
+            seen[i] = true;
+        }
+        assert!(seen.iter().all(|v| *v));
+    }
+}

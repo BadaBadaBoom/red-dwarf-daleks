@@ -59,3 +59,40 @@ impl Rng {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn same_seed_produces_the_same_sequence() {
+        let mut a = Rng::new(0x1234_5678);
+        let mut b = Rng::new(0x1234_5678);
+        for _ in 0..64 {
+            assert_eq!(a.next_u64(), b.next_u64());
+        }
+    }
+
+    #[test]
+    fn range_and_usize_stay_in_bounds() {
+        let mut rng = Rng::new(7);
+        for _ in 0..1000 {
+            let v = rng.range(-3.0, 9.0);
+            assert!((-3.0..9.0).contains(&v));
+            assert!(rng.usize(5) < 5);
+            assert_eq!(rng.usize(0), 0);
+        }
+    }
+
+    #[test]
+    fn chance_is_bounded_and_shuffle_preserves_items() {
+        let mut rng = Rng::new(42);
+        assert!(!rng.chance(0.0));
+        assert!(rng.chance(1.0));
+
+        let mut items: Vec<u32> = (0..100).collect();
+        rng.shuffle(&mut items);
+        items.sort_unstable();
+        assert_eq!(items, (0..100).collect::<Vec<_>>());
+    }
+}
