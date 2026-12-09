@@ -1151,7 +1151,7 @@ impl App {
             self.time,
         );
         font::stencil_text(
-            &format!("RED DWARF // {} // DECK 3", self.arena.label()),
+            &format!("RED DWARF // {}", self.arena.hud()),
             w * 0.072,
             102.0,
             2.0,
@@ -1932,6 +1932,8 @@ impl App {
             let (col, size) = match e.kind {
                 DalekKind::Supreme => (Color::new(1.0, 0.15, 0.1, alpha), 3.4),
                 DalekKind::Heavy => (Color::new(1.0, 0.5, 0.1, alpha), 3.0),
+                DalekKind::Sentinel => (with_alpha(pal::CYAN, alpha), 2.8),
+                DalekKind::Marksman => (Color::new(0.86, 0.55, 1.0, alpha), 2.4),
                 DalekKind::Recon => (with_alpha(pal::AMBER, alpha), 2.2),
                 _ => (with_alpha(pal::RED, alpha), 2.2),
             };
@@ -2313,6 +2315,16 @@ impl App {
         let px = (w - pw) * 0.5;
         let py = h * 0.28;
         self.draw_stats_panel(px, py, pw, 180.0);
+        font::stencil_text_centered(
+            &format!(
+                "TRIBBLES PETTED {} // POPPED {} // BOLTS ABSORBED {}",
+                self.game.tribbles.petted, self.game.tribbles.popped, self.game.tribbles.absorbed
+            ),
+            w * 0.5,
+            py + 198.0,
+            1.3,
+            with_alpha(pal::WHITE, 0.5),
+        );
         self.over_menu
             .draw(w * 0.5 - 240.0, py + 230.0, 480.0, 52.0, 8.0);
         font::stencil_text_centered(
@@ -2371,6 +2383,16 @@ impl App {
         let px = (w - pw) * 0.5;
         let py = h * 0.30;
         self.draw_stats_panel(px, py, pw, 180.0);
+        font::stencil_text_centered(
+            &format!(
+                "TRIBBLES PETTED {} // POPPED {} // BOLTS ABSORBED {}",
+                self.game.tribbles.petted, self.game.tribbles.popped, self.game.tribbles.absorbed
+            ),
+            w * 0.5,
+            py + 198.0,
+            1.3,
+            with_alpha(pal::WHITE, 0.5),
+        );
         self.victory_menu
             .draw(w * 0.5 - 240.0, py + 230.0, 480.0, 52.0, 8.0);
         font::stencil_text_centered(

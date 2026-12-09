@@ -19,25 +19,27 @@ FPS sampled during god-mode autoplay runs.
 
 | GPU | FPS |
 | --- | --- |
-| Intel HD 620 | 33–40 FPS |
-| NVIDIA 940MX via `prime-run` | 60 FPS (vsync cap) |
+| Intel HD 620 (render scale 75%) | 22–40 FPS, median 35 across a full five-wave run |
+| NVIDIA 940MX via `prime-run` | 55–60 FPS, median 60 across a full five-wave run |
 
 With vsync disabled, the 940MX reaches roughly 166–196 FPS. The HD 620 is
-GPU-bound at native 1080p.
+GPU-bound at native 1080p early in a run and becomes CPU-bound in the busiest
+late waves.
 
 ## Render scale (Intel HD 620, fullscreen 1080p)
 
 The **Settings → Render Scale** option renders the 3D scene at a lower internal
 resolution and upscales it while keeping the HUD sharp.
 
-| Render scale | FPS (median of three 3-second samples) |
+| Render scale | FPS (median of three 3-second early-wave samples) |
 | --- | --- |
 | 100% | 36 FPS |
 | 75% | 43 FPS |
 | 50% | 43 FPS |
 
-75% is the sweet spot on this machine: it recovers about 20% frame rate without
-the blur of 50%. The 940MX is CPU-bound at these frame rates, so render scale
+75% is the sweet spot on this machine: it recovers about 20% frame rate in the
+early waves without the blur of 50%. Later waves are CPU-bound, so the gain is
+smaller there. The 940MX is CPU-bound at these frame rates, so render scale
 does not change its performance much.
 
 ## Windowed 1280×720
