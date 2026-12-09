@@ -1745,7 +1745,7 @@ impl App {
             } else {
                 "FPS --".to_owned()
             };
-            let px = 1.8;
+            let px = 2.0;
             let tw = font::stencil_width(&text, px);
             let x = w - 24.0 - tw;
             draw_rectangle(
@@ -1755,7 +1755,14 @@ impl App {
                 28.0,
                 Color::new(0.0, 0.008, 0.012, 0.32),
             );
-            font::stencil_text(&text, x, 132.0, px, with_alpha(pal::CYAN, 0.85));
+            let col = if self.fps >= 58.0 {
+                pal::GREEN
+            } else if self.fps >= 40.0 {
+                pal::AMBER
+            } else {
+                pal::RED
+            };
+            font::stencil_text(&text, x, 132.0, px, with_alpha(col, 0.9));
         }
     }
 
