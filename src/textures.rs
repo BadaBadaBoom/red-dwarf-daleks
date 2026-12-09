@@ -349,6 +349,133 @@ fn build_warning() -> Texture2D {
     image_texture(&image)
 }
 
+fn build_starfield() -> Texture2D {
+    let w = 1024;
+    let h = 256;
+    make_texture(w, h, |x, y| {
+        let fx = x as f32 / w as f32;
+        let fy = y as f32 / h as f32;
+        let mut c = rgba(1, 3, 8, 255);
+
+        // Deep-space gradient with a faint galactic band.
+        let band = (fy - (0.50 + (fx - 0.5) * 0.08)).abs();
+        let band = (1.0 - band * 2.8).max(0.0);
+        let cloud = smooth_noise(x / 3, y / 3, 24, 1337);
+        let haze = band * (0.45 + cloud * 0.55);
+        c = blend(c, rgba(16, 25, 52, 255), haze * 0.80);
+
+        let violet = smooth_noise(x / 2 + 37, y / 2 + 91, 16, 55);
+        if violet > 0.63 {
+            c = blend(c, rgba(45, 26, 68, 255), (violet - 0.63) * 1.10);
+        }
+        let teal = smooth_noise(x / 4 + 151, y / 4 + 23, 24, 809);
+        if teal > 0.72 {
+            c = blend(c, rgba(20, 60, 72, 255), (teal - 0.72) * 0.85);
+        }
+
+        // Two layers of stars: mostly pinpricks, plus a handful of brighter
+        // 2x2 points that survive the linear upscale.
+        if hash(x, y, 313) > 4_289_900_000 {
+            let bright = 0.50 + noise(x, y, 911) * 0.50;
+            c = blend(c, rgba(214, 226, 255, 255), bright);
+        }
+        if hash(x / 2, y / 2, 707) > 4_284_500_000 {
+            let bright = 0.58 + noise(x, y, 401) * 0.42;
+            c = blend(c, rgba(238, 244, 255, 255), bright);
+        }
+
+        // A distant red sun, low and to the right of the viewscreen.
+        let dx = x as f32 - 781.0;
+        let dy = y as f32 - 83.0;
+        let d = (dx * dx + dy * dy).sqrt();
+        if d < 40.0 {
+            let halo = (1.0 - d / 40.0).powf(2.2);
+            c = blend(c, rgba(168, 52, 24, 255), halo * 0.55);
+        }
+        if d < 13.0 {
+            let glow = 1.0 - d / 13.0;
+            c = blend(c, rgba(255, 150, 76, 255), glow * 0.85);
+        }
+        if d < 5.5 {
+            c = blend(c, rgba(255, 232, 190, 255), 1.0 - d / 5.5 * 0.6);
+        }
+        c
+    })
+}
+
+fn build_drive_sign() -> Texture2D {
+    let w = 1024;
+    let h = 256;
+    let mut image = make_image(w, h, |x, y| {
+        let mut c = rgba(8, 13, 19, 255);
+        c = scale(c, 0.82 + noise(x, y, 211) * 0.35);
+        // steel frame and inner keyline
+        if x < 7 || y < 7 || x >= w - 7 || y >= h - 7 {
+            c = rgba(110, 118, 122, 255);
+        }
+        if (x as i32 - 13).abs() < 2 || (y as i32 - 13).abs() < 2 {
+            c = rgba(39, 46, 52, 255);
+        }
+        // subtle panel divisions and scanlines
+        if x % 256 < 2 {
+            c = rgba(20, 27, 33, 255);
+        }
+        if y % 4 == 0 {
+            c = scale(c, 0.92);
+        }
+        // amber and blue status rails
+        if y > 22 && y < 27 {
+            c = if x % 96 < 48 {
+                rgba(182, 92, 19, 255)
+            } else {
+                rgba(24, 74, 112, 255)
+            };
+        }
+        c
+    });
+    font::stamp_bytes(
+        &mut image.bytes,
+        w,
+        h,
+        "DRIVE ROOM",
+        95,
+        55,
+        14,
+        [98, 26, 18, 255],
+    );
+    font::stamp_bytes(
+        &mut image.bytes,
+        w,
+        h,
+        "DRIVE ROOM",
+        88,
+        47,
+        14,
+        [224, 214, 181, 255],
+    );
+    font::stamp_bytes(
+        &mut image.bytes,
+        w,
+        h,
+        "NAVIGATION CONTROL",
+        194,
+        164,
+        5,
+        [192, 126, 46, 255],
+    );
+    font::stamp_bytes(
+        &mut image.bytes,
+        w,
+        h,
+        "DECK 1 // RED DWARF",
+        322,
+        214,
+        4,
+        [112, 154, 168, 255],
+    );
+    image_texture(&image)
+}
+
 fn build_glow() -> Texture2D {
     make_texture(64, 64, |x, y| {
         let dx = (x as f32 - 31.5) / 31.5;
@@ -379,6 +506,8 @@ pub struct Textures {
     pub hazard: Texture2D,
     pub sign: Texture2D,
     pub warning: Texture2D,
+    pub starfield: Texture2D,
+    pub drive_sign: Texture2D,
     pub glow: Texture2D,
     pub vignette: Texture2D,
 }
@@ -393,6 +522,8 @@ impl Textures {
             hazard: build_hazard(),
             sign: build_sign(),
             warning: build_warning(),
+            starfield: build_starfield(),
+            drive_sign: build_drive_sign(),
             glow: build_glow(),
             vignette: build_vignette(),
         }
