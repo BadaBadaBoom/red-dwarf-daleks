@@ -12,10 +12,11 @@ pub enum DalekKind {
     Heavy,
     Sentinel,
     Marksman,
+    Klingon,
 }
 
 impl DalekKind {
-    pub const ALL: [DalekKind; 8] = [
+    pub const ALL: [DalekKind; 9] = [
         DalekKind::Drone,
         DalekKind::Silver,
         DalekKind::Special,
@@ -24,6 +25,7 @@ impl DalekKind {
         DalekKind::Heavy,
         DalekKind::Sentinel,
         DalekKind::Marksman,
+        DalekKind::Klingon,
     ];
 
     pub fn index(self) -> usize {
@@ -36,6 +38,7 @@ impl DalekKind {
             DalekKind::Heavy => 5,
             DalekKind::Sentinel => 6,
             DalekKind::Marksman => 7,
+            DalekKind::Klingon => 8,
         }
     }
 
@@ -49,6 +52,7 @@ impl DalekKind {
             DalekKind::Heavy => "HEAVY WEAPONS DALEK",
             DalekKind::Sentinel => "SENTINEL DALEK",
             DalekKind::Marksman => "MARKSMAN DALEK",
+            DalekKind::Klingon => "KLINGON WARRIOR",
         }
     }
 }
@@ -69,7 +73,8 @@ struct Palette {
 
 fn palette(kind: DalekKind) -> Palette {
     match kind {
-        DalekKind::Drone => Palette {
+        // Klingons use `build_klingon`; this keeps `build_dalek` total.
+        DalekKind::Drone | DalekKind::Klingon => Palette {
             body: col(151, 96, 47),
             body_light: col(184, 128, 68),
             dark: col(48, 40, 34),
@@ -1563,6 +1568,523 @@ pub fn build_medkit() -> Mesh {
     b.dynamic_mesh(None)
 }
 
+// ---------------------------------------------------------------------------
+// Klingon warrior (Star Trek TOS homage cameo)
+// ---------------------------------------------------------------------------
+
+struct KlingonPalette {
+    armour: Color,
+    armour_light: Color,
+    armour_dark: Color,
+    bronze: Color,
+    bronze_dark: Color,
+    sash: Color,
+    leather: Color,
+    skin: Color,
+    skin_dark: Color,
+    hair: Color,
+    blade: Color,
+    blade_dark: Color,
+    eye: Color,
+    energy: Color,
+}
+
+fn klingon_palette() -> KlingonPalette {
+    KlingonPalette {
+        armour: col(48, 43, 38),
+        armour_light: col(78, 71, 60),
+        armour_dark: col(25, 22, 20),
+        bronze: col(178, 121, 56),
+        bronze_dark: col(110, 70, 31),
+        sash: col(98, 61, 34),
+        leather: col(39, 31, 26),
+        skin: col(124, 89, 63),
+        skin_dark: col(88, 58, 39),
+        hair: col(23, 19, 17),
+        blade: col(150, 155, 160),
+        blade_dark: col(86, 91, 97),
+        eye: Color::new(0.95, 0.68, 0.32, 1.0),
+        energy: Color::new(1.0, 0.44, 0.13, 1.0),
+    }
+}
+
+/// A TOS-era Klingon warrior standing 1.79 m tall, origin at the feet and
+/// facing +Z so it shares the Dalek transform conventions.
+pub fn build_klingon() -> Mesh {
+    let p = klingon_palette();
+    let mut b = MeshBuilder::new();
+
+    build_klingon_legs(&mut b, &p);
+    build_klingon_torso(&mut b, &p);
+    build_klingon_arms(&mut b, &p);
+    build_klingon_head(&mut b, &p);
+    add_batleth(&mut b, &p);
+
+    b.dynamic_mesh(None)
+}
+
+fn build_klingon_legs(b: &mut MeshBuilder, p: &KlingonPalette) {
+    for side in [-1.0f32, 1.0] {
+        let x = side * 0.135;
+
+        // Heavy boots: a broad sole, a toe box and a tall leather shaft.
+        b.box_full(
+            vec3(x, 0.035, 0.030),
+            vec3(0.190, 0.070, 0.320),
+            p.armour_dark,
+        );
+        b.box_full(vec3(x, 0.095, 0.085), vec3(0.175, 0.060, 0.240), p.leather);
+        b.box_full(vec3(x, 0.075, 0.225), vec3(0.170, 0.090, 0.120), p.leather);
+        b.frustum_smooth(
+            vec3(x, 0.110, -0.010),
+            0.095,
+            0.082,
+            0.250,
+            8,
+            p.leather,
+            false,
+            false,
+        );
+        b.lathe_smooth(
+            vec3(x, 0.330, -0.010),
+            &[(0.086, 0.0), (0.104, 0.018), (0.104, 0.048), (0.090, 0.065)],
+            8,
+            p.bronze_dark,
+            false,
+            false,
+            false,
+        );
+        b.box_full(
+            vec3(x, 0.240, 0.078),
+            vec3(0.150, 0.035, 0.060),
+            p.bronze_dark,
+        );
+
+        // Armoured shin and knee.
+        b.box_full(vec3(x, 0.470, 0.0), vec3(0.145, 0.220, 0.150), p.armour);
+        b.box_full(
+            vec3(x, 0.470, 0.080),
+            vec3(0.100, 0.160, 0.025),
+            p.armour_light,
+        );
+        b.box_rot(
+            vec3(x, 0.620, 0.070),
+            vec3(0.150, 0.100, 0.090),
+            Quat::from_rotation_x(-0.25),
+            p.bronze_dark,
+        );
+
+        // Thigh with a bronze-trimmed front plate.
+        b.cone_smooth_between(
+            vec3(x, 0.640, 0.0),
+            vec3(x, 0.930, 0.0),
+            0.095,
+            0.105,
+            8,
+            p.armour,
+            false,
+        );
+        b.box_rot(
+            vec3(x, 0.800, 0.098),
+            vec3(0.130, 0.200, 0.035),
+            Quat::from_rotation_x(-0.10),
+            p.armour_light,
+        );
+        for y in [0.715f32, 0.875] {
+            b.box_full(vec3(x, y, 0.118), vec3(0.024, 0.024, 0.012), p.bronze);
+        }
+    }
+}
+
+fn build_klingon_torso(b: &mut MeshBuilder, p: &KlingonPalette) {
+    // Hips, tunic flaps and the wide bronze-brown belt.
+    b.box_full(vec3(0.0, 0.940, 0.0), vec3(0.340, 0.160, 0.240), p.armour);
+    for side in [-1.0f32, 1.0] {
+        b.box_rot(
+            vec3(side * 0.120, 0.860, 0.090),
+            vec3(0.140, 0.220, 0.050),
+            Quat::from_rotation_x(-0.08),
+            p.bronze_dark,
+        );
+    }
+    b.box_full(vec3(0.0, 1.020, 0.0), vec3(0.400, 0.110, 0.280), p.sash);
+    b.box_full(vec3(0.0, 1.020, 0.145), vec3(0.110, 0.100, 0.035), p.bronze);
+    b.box_full(
+        vec3(0.0, 1.020, 0.166),
+        vec3(0.055, 0.060, 0.016),
+        p.armour_dark,
+    );
+    for side in [-1.0f32, 1.0] {
+        b.box_full(
+            vec3(side * 0.140, 1.020, 0.147),
+            vec3(0.030, 0.050, 0.018),
+            p.bronze_dark,
+        );
+    }
+
+    // Abdomen and broad chest.
+    b.box_full(vec3(0.0, 1.130, 0.0), vec3(0.340, 0.200, 0.240), p.armour);
+    b.box_full(vec3(0.0, 1.300, 0.0), vec3(0.440, 0.300, 0.270), p.armour);
+    b.box_full(
+        vec3(0.0, 1.420, 0.0),
+        vec3(0.400, 0.080, 0.250),
+        p.armour_light,
+    );
+
+    // Bronze chest panel and a dark central strap.
+    b.box_full(
+        vec3(0.0, 1.290, 0.145),
+        vec3(0.340, 0.240, 0.035),
+        p.bronze_dark,
+    );
+    b.box_full(vec3(0.0, 1.360, 0.165), vec3(0.280, 0.050, 0.020), p.bronze);
+    b.box_full(
+        vec3(0.0, 1.240, 0.168),
+        vec3(0.050, 0.200, 0.015),
+        p.armour_dark,
+    );
+
+    // Diagonal sash from the right shoulder to the left hip.
+    let sash_rot = Quat::from_rotation_z(-0.72);
+    b.box_rot(
+        vec3(0.020, 1.245, 0.178),
+        vec3(0.105, 0.560, 0.030),
+        sash_rot,
+        p.sash,
+    );
+    b.box_rot(
+        vec3(0.020, 1.245, 0.195),
+        vec3(0.028, 0.540, 0.012),
+        sash_rot,
+        p.bronze,
+    );
+    b.box_rot(
+        vec3(0.190, 1.445, 0.115),
+        vec3(0.120, 0.080, 0.090),
+        Quat::from_rotation_z(-0.30),
+        p.sash,
+    );
+
+    // Collar and layered shoulder plates.
+    b.box_full(
+        vec3(0.0, 1.475, 0.0),
+        vec3(0.280, 0.080, 0.220),
+        p.armour_dark,
+    );
+    b.box_full(
+        vec3(0.0, 1.475, 0.115),
+        vec3(0.180, 0.050, 0.030),
+        p.bronze_dark,
+    );
+    for side in [-1.0f32, 1.0] {
+        let x = side * 0.290;
+        b.box_rot(
+            vec3(x, 1.435, 0.0),
+            vec3(0.220, 0.090, 0.280),
+            Quat::from_rotation_z(-side * 0.22),
+            p.armour,
+        );
+        b.box_rot(
+            vec3(x + side * 0.045, 1.390, 0.0),
+            vec3(0.160, 0.075, 0.240),
+            Quat::from_rotation_z(-side * 0.38),
+            p.armour_light,
+        );
+        b.box_rot(
+            vec3(x + side * 0.020, 1.478, 0.0),
+            vec3(0.190, 0.025, 0.250),
+            Quat::from_rotation_z(-side * 0.24),
+            p.bronze_dark,
+        );
+        for z in [-0.075f32, 0.075] {
+            b.box_full(
+                vec3(x + side * 0.020, 1.468, z + 0.125),
+                vec3(0.028, 0.028, 0.014),
+                p.bronze,
+            );
+        }
+    }
+}
+
+fn build_klingon_arms(b: &mut MeshBuilder, p: &KlingonPalette) {
+    // Relaxed left arm, hanging at the side.
+    let l_sh = vec3(-0.295, 1.400, 0.010);
+    let l_el = vec3(-0.370, 1.180, 0.020);
+    let l_wr = vec3(-0.360, 0.995, 0.050);
+    b.sphere_smooth(l_sh, 0.086, 8, 5, p.armour, false);
+    b.cone_smooth_between(l_sh, l_el, 0.076, 0.062, 8, p.armour, false);
+    b.cone_smooth_between(
+        l_sh.lerp(l_el, 0.50),
+        l_sh.lerp(l_el, 0.62),
+        0.070,
+        0.070,
+        8,
+        p.bronze_dark,
+        false,
+    );
+    b.sphere_smooth(l_el, 0.064, 8, 5, p.armour_dark, false);
+    b.cone_smooth_between(l_el, l_wr, 0.060, 0.048, 8, p.armour, false);
+    b.cone_smooth_between(
+        l_wr - vec3(0.0, 0.045, 0.0),
+        l_wr + vec3(0.0, 0.012, 0.0),
+        0.060,
+        0.055,
+        8,
+        p.bronze_dark,
+        false,
+    );
+    b.box_full(
+        vec3(-0.360, 0.935, 0.058),
+        vec3(0.085, 0.115, 0.095),
+        p.skin_dark,
+    );
+    b.box_full(
+        vec3(-0.360, 0.900, 0.100),
+        vec3(0.075, 0.070, 0.055),
+        p.skin,
+    );
+
+    // Right arm bent forward to level a disruptor pistol.
+    let r_sh = vec3(0.295, 1.400, 0.010);
+    let r_el = vec3(0.365, 1.200, 0.020);
+    let r_wr = vec3(0.335, 1.135, 0.240);
+    b.sphere_smooth(r_sh, 0.086, 8, 5, p.armour, false);
+    b.cone_smooth_between(r_sh, r_el, 0.076, 0.062, 8, p.armour, false);
+    b.cone_smooth_between(
+        r_sh.lerp(r_el, 0.50),
+        r_sh.lerp(r_el, 0.62),
+        0.070,
+        0.070,
+        8,
+        p.bronze_dark,
+        false,
+    );
+    b.sphere_smooth(r_el, 0.064, 8, 5, p.armour_dark, false);
+    b.cone_smooth_between(r_el, r_wr, 0.060, 0.048, 8, p.armour, false);
+    let fore = (r_wr - r_el).normalize_or_zero();
+    b.cone_smooth_between(
+        r_wr - fore * 0.055,
+        r_wr + fore * 0.012,
+        0.060,
+        0.055,
+        8,
+        p.bronze_dark,
+        false,
+    );
+    b.box_full(
+        vec3(0.335, 1.120, 0.305),
+        vec3(0.085, 0.095, 0.110),
+        p.skin_dark,
+    );
+    b.box_full(vec3(0.335, 1.115, 0.368), vec3(0.075, 0.060, 0.060), p.skin);
+
+    add_disruptor(b, p, vec3(0.335, 1.170, 0.440));
+}
+
+fn add_disruptor(b: &mut MeshBuilder, p: &KlingonPalette, center: Vec3) {
+    // Squared TOS disruptor body with a short flared barrel.
+    b.box_full(center, vec3(0.060, 0.075, 0.240), p.armour_dark);
+    b.box_full(
+        center + vec3(0.0, 0.010, -0.020),
+        vec3(0.074, 0.048, 0.150),
+        p.armour,
+    );
+    b.box_full(
+        center + vec3(0.0, 0.045, -0.045),
+        vec3(0.022, 0.026, 0.090),
+        p.bronze_dark,
+    );
+    b.cylinder_smooth_between(
+        center + vec3(0.0, 0.0, 0.120),
+        center + vec3(0.0, 0.0, 0.268),
+        0.024,
+        8,
+        p.blade_dark,
+        false,
+    );
+    b.cylinder_smooth_between(
+        center + vec3(0.0, 0.0, 0.210),
+        center + vec3(0.0, 0.0, 0.232),
+        0.030,
+        8,
+        p.bronze_dark,
+        false,
+    );
+    b.sphere_smooth(center + vec3(0.0, 0.0, 0.272), 0.016, 6, 4, p.energy, true);
+    // Grip, trigger guard and side fins.
+    b.box_full(
+        center + vec3(0.0, -0.090, -0.045),
+        vec3(0.040, 0.100, 0.050),
+        p.leather,
+    );
+    b.box_full(
+        center + vec3(0.0, -0.055, 0.005),
+        vec3(0.050, 0.014, 0.070),
+        p.armour_dark,
+    );
+    for side in [-1.0f32, 1.0] {
+        b.box_full(
+            center + vec3(side * 0.039, 0.010, -0.030),
+            vec3(0.012, 0.040, 0.085),
+            p.bronze_dark,
+        );
+    }
+}
+
+fn build_klingon_head(b: &mut MeshBuilder, p: &KlingonPalette) {
+    let c = vec3(0.0, 1.655, 0.010);
+    b.sphere_smooth(c, 0.118, 12, 7, p.skin, false);
+
+    // Heavy jaw, chin and goatee.
+    b.box_full(
+        vec3(0.0, 1.585, 0.055),
+        vec3(0.145, 0.090, 0.120),
+        p.skin_dark,
+    );
+    b.box_full(vec3(0.0, 1.558, 0.090), vec3(0.090, 0.050, 0.070), p.skin);
+    b.box_full(vec3(0.0, 1.548, 0.100), vec3(0.058, 0.040, 0.030), p.hair);
+
+    // Heavy brow and the segmented Klingon forehead ridges.
+    b.box_rot(
+        vec3(0.0, 1.688, 0.100),
+        vec3(0.210, 0.050, 0.055),
+        Quat::from_rotation_x(-0.15),
+        p.skin_dark,
+    );
+    for i in 0..3 {
+        let y = 1.712 + i as f32 * 0.030;
+        let z = 0.098 - i as f32 * 0.012;
+        let width = 0.180 - i as f32 * 0.020;
+        for side in [-1.0f32, 1.0] {
+            b.box_rot(
+                vec3(side * 0.045, y, z),
+                vec3(width * 0.55, 0.026, 0.045),
+                Quat::from_rotation_z(-side * 0.22),
+                p.skin_dark,
+            );
+        }
+    }
+    b.box_full(
+        vec3(0.0, 1.735, 0.078),
+        vec3(0.036, 0.060, 0.040),
+        p.skin_dark,
+    );
+
+    // Eyes, nose, mouth and pointed ears.
+    for side in [-1.0f32, 1.0] {
+        b.sphere_smooth(vec3(side * 0.045, 1.668, 0.112), 0.016, 6, 4, p.eye, true);
+        b.box_full(
+            vec3(side * 0.045, 1.666, 0.128),
+            vec3(0.016, 0.012, 0.008),
+            p.armour_dark,
+        );
+        b.cone_smooth_between(
+            vec3(side * 0.112, 1.645, 0.0),
+            vec3(side * 0.140, 1.685, -0.010),
+            0.032,
+            0.006,
+            5,
+            p.skin,
+            false,
+        );
+    }
+    b.box_rot(
+        vec3(0.0, 1.635, 0.118),
+        vec3(0.040, 0.075, 0.045),
+        Quat::from_rotation_x(0.20),
+        p.skin,
+    );
+    b.box_full(
+        vec3(0.0, 1.585, 0.118),
+        vec3(0.078, 0.012, 0.020),
+        p.armour_dark,
+    );
+
+    // Slicked-back dark hair cap plus a short ponytail.
+    b.sphere_sector_smooth(
+        vec3(0.0, 1.670, -0.025),
+        0.122,
+        12,
+        4,
+        0.0,
+        1.50,
+        p.hair,
+        false,
+    );
+    b.cone_smooth_between(
+        vec3(0.0, 1.640, -0.120),
+        vec3(0.0, 1.480, -0.160),
+        0.042,
+        0.024,
+        6,
+        p.hair,
+        false,
+    );
+    for side in [-1.0f32, 1.0] {
+        b.box_full(
+            vec3(side * 0.108, 1.610, -0.030),
+            vec3(0.028, 0.110, 0.070),
+            p.hair,
+        );
+    }
+}
+
+fn add_batleth(b: &mut MeshBuilder, p: &KlingonPalette) {
+    let mut bat = MeshBuilder::new();
+
+    // Central grip and guard.
+    bat.box_full(Vec3::ZERO, vec3(0.120, 0.048, 0.055), p.leather);
+    bat.box_full(
+        vec3(0.0, 0.046, 0.0),
+        vec3(0.190, 0.030, 0.050),
+        p.blade_dark,
+    );
+    for side in [-1.0f32, 1.0] {
+        bat.box_full(
+            vec3(side * 0.072, 0.020, 0.0),
+            vec3(0.040, 0.062, 0.058),
+            p.bronze_dark,
+        );
+    }
+
+    // Two swept blades, built as a chain of tangent boxes along a quadratic
+    // curve so the crescent reads clearly against the sky.
+    for side in [-1.0f32, 1.0] {
+        let p0 = vec3(side * 0.060, 0.040, 0.0);
+        let p1 = vec3(side * 0.300, -0.105, 0.0);
+        let p2 = vec3(side * 0.455, 0.300, 0.0);
+        let steps = 4;
+        let mut prev = p0;
+        for i in 1..=steps {
+            let t = i as f32 / steps as f32;
+            let q = p0 * (1.0 - t) * (1.0 - t) + p1 * (2.0 * (1.0 - t) * t) + p2 * (t * t);
+            let mid = prev.lerp(q, 0.5);
+            let seg = q - prev;
+            let len = seg.length();
+            let tangent = seg.normalize_or_zero();
+            let rot =
+                Quat::from_rotation_z(tangent.y.atan2(tangent.x) - std::f32::consts::FRAC_PI_2);
+            let width = 0.090 - 0.026 * t;
+            let color = if i % 2 == 0 { p.blade } else { p.blade_dark };
+            bat.box_rot(mid, vec3(width, len + 0.012, 0.040), rot, color);
+            prev = q;
+        }
+
+        // Pointed tip continuing the final tangent.
+        let tip_dir = (p2 - prev).normalize_or_zero();
+        let tip = p2 + tip_dir * 0.135;
+        bat.cone_smooth_between(p2, tip, 0.034, 0.004, 6, p.blade, false);
+
+        // Inner barb near the handle.
+        let barb = p0 + vec3(side * 0.050, 0.085, 0.0);
+        bat.cone_smooth_between(p0, barb, 0.026, 0.004, 5, p.blade_dark, false);
+    }
+
+    // Strapped high on the back, tilted slightly for a more alien silhouette.
+    let mat = Mat4::from_translation(vec3(0.0, 1.300, -0.280)) * Mat4::from_rotation_z(-0.10);
+    b.append(&bat, mat);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1571,6 +2093,9 @@ mod tests {
     fn dalek_meshes_fit_u16_and_triangle_budget() {
         let mut total_tris = 0usize;
         for kind in DalekKind::ALL {
+            if kind == DalekKind::Klingon {
+                continue;
+            }
             let mesh = build_dalek(kind);
             let tris = mesh.indices.len() / 3;
             total_tris += tris;
@@ -1592,6 +2117,9 @@ mod tests {
 
         let mut lod_tris = 0usize;
         for kind in DalekKind::ALL {
+            if kind == DalekKind::Klingon {
+                continue;
+            }
             let mesh = build_dalek_lod(kind);
             let tris = mesh.indices.len() / 3;
             lod_tris += tris;
@@ -1612,5 +2140,47 @@ mod tests {
             phaser.indices.len() / 3
         );
         assert!(phaser.vertices.len() <= u16::MAX as usize);
+    }
+
+    #[test]
+    fn klingon_warrior_fits_u16_and_triangle_budget() {
+        let mesh = build_klingon();
+        let tris = mesh.indices.len() / 3;
+        println!(
+            "{:<22} {:>6} verts {:>6} tris",
+            "KLINGON WARRIOR",
+            mesh.vertices.len(),
+            tris
+        );
+
+        assert!(!mesh.vertices.is_empty(), "Klingon mesh has no vertices");
+        assert!(!mesh.indices.is_empty(), "Klingon mesh has no triangles");
+        assert!(
+            mesh.vertices.len() <= u16::MAX as usize,
+            "Klingon mesh exceeds the u16 vertex limit"
+        );
+        assert!(
+            (2_000..=5_000).contains(&tris),
+            "Klingon mesh triangle budget exceeded: {tris}"
+        );
+
+        let min_y = mesh
+            .vertices
+            .iter()
+            .map(|v| v.position.y)
+            .fold(f32::INFINITY, f32::min);
+        let max_y = mesh
+            .vertices
+            .iter()
+            .map(|v| v.position.y)
+            .fold(f32::NEG_INFINITY, f32::max);
+        println!("KLINGON bounds y {min_y:.3}..{max_y:.3}");
+        assert!(min_y.abs() < 0.02, "Klingon feet are not at y=0: {min_y}");
+        assert!(
+            (1.75..=1.90).contains(&max_y),
+            "Klingon height out of range: {max_y}"
+        );
+        assert_eq!(DalekKind::Klingon.index(), 8);
+        assert_eq!(DalekKind::Klingon.name(), "KLINGON WARRIOR");
     }
 }
