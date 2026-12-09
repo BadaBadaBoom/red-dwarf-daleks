@@ -33,6 +33,8 @@ embedded UI font; every game asset is generated in code.)
   contest it, and reinforcements arrive until the console is secured.
 - **Combo scoring**: chain kills quickly to build a score multiplier; taking damage
   cuts it back down.
+- **Proximity scanner**: the bottom-centre HUD radar tracks nearby Daleks, the
+  navigation console and the current objective.
 - **TOS-style Type-II phaser** view model, hitscan beam, recoil, muzzle flash and a
   bonus for hitting the eyestalk. Missed beams ricochet visibly off walls, posts and
   crates with surface-correct tracer deflection and sparks.

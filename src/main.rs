@@ -1738,6 +1738,7 @@ impl App {
         ui::draw_vignette(&self.assets.tex.vignette, WHITE);
         self.game.draw_enemy_bars(&cam);
         self.game.draw_hud(&self.assets);
+        self.draw_scanner();
         if self.settings.show_fps {
             let (w, _) = ui::dimensions();
             let text = if self.fps > 0.0 {
@@ -1764,6 +1765,93 @@ impl App {
             };
             font::stencil_text(&text, x, 132.0, px, with_alpha(col, 0.9));
         }
+    }
+
+    fn draw_scanner(&self) {
+        let (w, h) = ui::dimensions();
+        let cx = w * 0.5;
+        let cy = h - 110.0;
+        let r = 78.0;
+        let p = &self.game.player;
+        let sy = p.yaw.sin();
+        let cyaw = p.yaw.cos();
+        let scale = r / 22.0;
+
+        draw_circle(cx, cy, r + 5.0, Color::new(0.0, 0.008, 0.012, 0.5));
+        draw_circle_lines(cx, cy, r, 1.0, with_alpha(pal::CYAN, 0.22));
+        draw_circle_lines(cx, cy, r * 0.55, 1.0, with_alpha(pal::CYAN, 0.09));
+        draw_line(cx - r, cy, cx + r, cy, 1.0, with_alpha(pal::CYAN, 0.07));
+        draw_line(cx, cy - r, cx, cy + r, 1.0, with_alpha(pal::CYAN, 0.07));
+        let sweep = self.time * 1.2;
+        draw_line(
+            cx,
+            cy,
+            cx + sweep.cos() * r,
+            cy + sweep.sin() * r,
+            1.2,
+            with_alpha(pal::CYAN, 0.18),
+        );
+        draw_triangle(
+            vec2(cx, cy - 5.0),
+            vec2(cx - 3.5, cy + 4.0),
+            vec2(cx + 3.5, cy + 4.0),
+            with_alpha(pal::CYAN, 0.9),
+        );
+
+        let to_radar = |pos: Vec3| {
+            let dx = pos.x - p.pos.x;
+            let dz = pos.z - p.pos.z;
+            let rx = dx * cyaw + dz * sy;
+            let rz = dx * sy - dz * cyaw;
+            let dist = (dx * dx + dz * dz).sqrt();
+            let mut ox = rx * scale;
+            let mut oy = -rz * scale;
+            let len = (ox * ox + oy * oy).sqrt();
+            if len > r - 5.0 {
+                ox *= (r - 5.0) / len;
+                oy *= (r - 5.0) / len;
+            }
+            (ox, oy, dist)
+        };
+
+        for e in &self.game.enemies {
+            if e.spawn_t < 0.55 {
+                continue;
+            }
+            let (ox, oy, dist) = to_radar(e.pos);
+            if dist > 26.0 {
+                continue;
+            }
+            let alpha = (1.0 - dist / 26.0).clamp(0.2, 0.85);
+            let (col, size) = match e.kind {
+                DalekKind::Supreme => (Color::new(1.0, 0.15, 0.1, alpha), 3.4),
+                DalekKind::Heavy => (Color::new(1.0, 0.5, 0.1, alpha), 3.0),
+                DalekKind::Recon => (with_alpha(pal::AMBER, alpha), 2.2),
+                _ => (with_alpha(pal::RED, alpha), 2.2),
+            };
+            draw_circle(cx + ox, cy + oy, size, col);
+        }
+
+        if let Some(o) = &self.game.objective {
+            if o.active {
+                let (ox, oy, _) = to_radar(o.center);
+                let col = if o.contested {
+                    with_alpha(pal::RED, 0.95)
+                } else {
+                    with_alpha(pal::CYAN, 0.9)
+                };
+                draw_circle_lines(cx + ox, cy + oy, 5.0, 1.5, col);
+                draw_circle(cx + ox, cy + oy, 1.8, col);
+            }
+        }
+
+        font::stencil_text_centered(
+            "PROXIMITY SCAN",
+            cx,
+            cy - r - 18.0,
+            1.1,
+            with_alpha(pal::WHITE, 0.28),
+        );
     }
 
     fn draw_paused(&mut self) {
