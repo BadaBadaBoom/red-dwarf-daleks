@@ -68,6 +68,7 @@ enum Screen {
 enum Arena {
     CargoBay,
     DriveRoom,
+    ObservationDeck,
 }
 
 impl Arena {
@@ -75,6 +76,7 @@ impl Arena {
         match self {
             Arena::CargoBay => "CARGO BAY 3",
             Arena::DriveRoom => "DRIVE ROOM",
+            Arena::ObservationDeck => "OBSERVATION DECK",
         }
     }
 
@@ -82,6 +84,7 @@ impl Arena {
         match self {
             Arena::CargoBay => "DECK 3 // CARGO BAY",
             Arena::DriveRoom => "DECK 2 // DRIVE ROOM",
+            Arena::ObservationDeck => "DECK 1 // OBSERVATION DECK",
         }
     }
 }
@@ -230,13 +233,12 @@ impl App {
         match std::env::var("RD_ARENA").ok().as_deref() {
             Some("drive") => Arena::DriveRoom,
             Some("cargo") => Arena::CargoBay,
-            _ => {
-                if self.rng.chance(0.5) {
-                    Arena::DriveRoom
-                } else {
-                    Arena::CargoBay
-                }
-            }
+            Some("observation") | Some("obs") => Arena::ObservationDeck,
+            _ => match self.rng.usize(3) {
+                0 => Arena::CargoBay,
+                1 => Arena::DriveRoom,
+                _ => Arena::ObservationDeck,
+            },
         }
     }
 
@@ -245,6 +247,9 @@ impl App {
         self.world = match self.arena {
             Arena::CargoBay => World::generate(&self.assets.tex, &mut self.rng),
             Arena::DriveRoom => World::generate_drive_room(&self.assets.tex, &mut self.rng),
+            Arena::ObservationDeck => {
+                World::generate_observation_deck(&self.assets.tex, &mut self.rng)
+            }
         };
         self.game = Game::new(
             self.world.player_spawn,
@@ -1176,6 +1181,18 @@ impl App {
                 "Hold the console through the second assault wave.",
                 "Defend the drive room. Do not be exterminated.",
             ],
+            Arena::ObservationDeck => [
+                "Deep space. The mining ship Red Dwarf is on silent running.",
+                "",
+                "Lister is in stasis. The Cat is asleep. Kryten is polishing",
+                "something. Rimmer is... being Rimmer.",
+                "",
+                "A Dalek boarding pod has cut through the hull and seized",
+                "the observation deck. The ship's star charts are exposed.",
+                "",
+                "Hold the gallery. Protect the navigation records.",
+                "Survive. Do not be exterminated.",
+            ],
         };
         let full: String = lines.join("\n");
         let reveal = (self.briefing_t * 62.0) as usize;
@@ -1215,6 +1232,7 @@ impl App {
                 match self.arena {
                     Arena::CargoBay => "HOLD FOR 5 WAVES",
                     Arena::DriveRoom => "DEFEND NAV CONSOLE",
+                    Arena::ObservationDeck => "HOLD FOR 5 WAVES",
                 },
             ),
             ("LOADOUT", "TYPE-II PHASER"),
@@ -1265,6 +1283,7 @@ impl App {
             match self.arena {
                 Arena::CargoBay => "ENGAGEMENT: 5 WAVES",
                 Arena::DriveRoom => "OBJECTIVE: NAV CONSOLE",
+                Arena::ObservationDeck => "ENGAGEMENT: 5 WAVES",
             },
             rx + 26.0,
             py + ph - 116.0,
@@ -2199,6 +2218,7 @@ impl App {
             match self.arena {
                 Arena::CargoBay => "RETRY TO RE-ENTER THE BAY",
                 Arena::DriveRoom => "RETRY TO HOLD THE CONSOLE",
+                Arena::ObservationDeck => "RETRY TO HOLD THE DECK",
             },
             w * 0.5,
             h - 42.0,
@@ -2216,6 +2236,7 @@ impl App {
         let title = match self.arena {
             Arena::CargoBay => "BAY SECURED",
             Arena::DriveRoom => "CONSOLE SECURED",
+            Arena::ObservationDeck => "DECK SECURED",
         };
         font::stencil_text_glitch(
             title,
@@ -2229,6 +2250,7 @@ impl App {
             match self.arena {
                 Arena::CargoBay => "THE DRIVE ROOM HAS VENTED CARGO BAY 3",
                 Arena::DriveRoom => "THE DRIVE ROOM HOLDS // DALEKS PURGED",
+                Arena::ObservationDeck => "THE OBSERVATION DECK HOLDS // DALEKS PURGED",
             },
             w * 0.5,
             h * 0.07 + 100.0,

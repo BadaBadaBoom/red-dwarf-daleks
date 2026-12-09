@@ -4,10 +4,10 @@
 
 A small first-person 3D shooter written in Rust with [macroquad](https://macroquad.rs/).
 You are the last crew member on the mining ship *Red Dwarf*. A Dalek boarding pod has
-breached the ship, and you must hold one of two arenas for five assault waves before
-the drive room can vent the incursion. In the Drive Room, the Daleks converge on the
-navigation console during the second wave — hold it for 32 seconds or lose the ship's
-guidance system.
+breached the ship, and you must hold one of three arenas for five assault waves
+before the drive room can vent the incursion. In the Drive Room, the Daleks converge
+on the navigation console during the second wave — hold it for 32 seconds or lose the
+ship's guidance system.
 
 Everything authored for the game is built procedurally at startup: the cargo bay, the
 Drive Room, crates, wall textures, high-detail Dalek models, the Type-II phaser,
@@ -20,8 +20,8 @@ embedded UI font; every game asset is generated in code.)
 
 ## Features
 
-- **Wave-based FPS combat** across two procedural arenas: the cargo bay and the
-  Drive Room, chosen at the start of each run.
+- **Wave-based FPS combat** across three procedural arenas: the cargo bay, the
+  Drive Room and the Observation Deck, chosen at the start of each run.
 - **Between-wave upgrade draft**: choose one of three stacked field upgrades (damage,
   fire rate, piercing, explosive rounds, speed, armour, damage resistance, crits or
   repair-on-kill) to shape each run.
@@ -162,9 +162,10 @@ RD_CAPTURE_DIR=/tmp/rd-shots cargo run --release
 # Launch in a specific window size instead of fullscreen.
 RD_WINDOWED=1 RD_WINDOW_SIZE=1280x720 cargo run --release
 
-# Force a run to start in the Drive Room (or the cargo bay).
+# Force a run to start in the Drive Room, cargo bay or Observation Deck.
 RD_ARENA=drive cargo run --release
 RD_ARENA=cargo cargo run --release
+RD_ARENA=observation cargo run --release
 
 # Show the in-game FPS counter without changing the saved setting.
 RD_SHOW_FPS=1 cargo run --release
