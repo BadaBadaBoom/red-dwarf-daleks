@@ -21,7 +21,14 @@ embedded UI font; every game asset is generated in code.)
 ## Features
 
 - **Wave-based FPS combat** across three procedural arenas: the cargo bay, the
-  Drive Room and the Observation Deck, chosen at the start of each run.
+  Drive Room and the Observation Deck.
+- **Mini-Season campaign**: choose Lister, follow a three-node deck map and complete
+  Survive, Defend and Repair missions. Checkpoints save between nodes, and the route
+  branches at node two.
+- **Crew select**: Lister is playable now with a +10 hull / +5% fire-rate bonus;
+  Rimmer, the Cat and Kryten are visible as future crew.
+- **Starfleet Salvage**: a TOS homage layer with a Klingon patrol, a “STARFLEET
+  SURPLUS” placard in the cargo bay, and more references planned across the decks.
 - **Between-wave upgrade draft**: choose one of three stacked field upgrades (damage,
   fire rate, piercing, explosive rounds, speed, armour, damage resistance, crits or
   repair-on-kill) to shape each run.
@@ -52,9 +59,9 @@ embedded UI font; every game asset is generated in code.)
   animated glow billboards, generated rock music and synthesized SFX.
 - **Resolution-independent UI**: the interface is authored on a 1920×1080 canvas and
   scales to the window, from 720p laptops to 4K desktops.
-- **A complete screen flow**: Welcome, Mission Briefing, Field Manual (help), Settings,
-  Service Record (local high scores), Playing, Pause, Wave Intermission, Game Over and
-  Victory.
+- **A complete screen flow**: Welcome, Mini-Season Crew Select, Deck Map, Mission Briefing,
+  Field Manual, Settings, Service Record, Playing, Pause, Wave Intermission, Game Over
+  and Victory.
 - **Persistent settings and a local top-8 score table** in the platform config folder.
 - **Optional on-screen FPS counter**, toggled from Settings.
 - **Three difficulties**: Cadet, Standard and Exterminate.
@@ -73,6 +80,13 @@ fullscreen. To play windowed, press `Esc`, open **Settings**, and turn **Fullscr
 off. The same screen has an **FPS Display** toggle if you want a live counter while
 playing, and a **Render Scale** option (100/75/50%) if you need more frame rate on an
 integrated GPU. 75% is a good starting point at 1080p.
+
+The title screen offers two ways to play:
+
+- **MINI-SEASON** — the campaign prototype: choose Lister, follow the deck map through
+  Cargo Bay → Drive Room or Observation Deck → Bridge, and complete the missions.
+  Checkpoints save between nodes; select MINI-SEASON again to continue.
+- **FREE PLAY** — the original five-wave arena rotation.
 
 On hybrid-graphics laptops, launch through `prime-run` to use the discrete GPU:
 
@@ -125,20 +139,23 @@ seconds.
 
 | | |
 | --- | --- |
-| ![Observation Deck](screenshots/gameplay.jpg) | ![Console defence](screenshots/objective.jpg) |
-| ![Cargo bay](screenshots/cargo_bay.jpg) | ![Intermission draft](screenshots/intermission.jpg) |
-| ![Field manual](screenshots/help.jpg) | ![Victory](screenshots/victory.jpg) |
-| ![Settings](screenshots/settings.jpg) | ![Game over](screenshots/game_over.jpg) |
+| ![Observation Deck](screenshots/gameplay.jpg) | ![Starfleet Salvage](screenshots/salvage.jpg) |
+| ![Crew select](screenshots/crew_select.jpg) | ![Deck map](screenshots/deck_map.jpg) |
+| ![Cargo bay](screenshots/cargo_bay.jpg) | ![Console defence](screenshots/objective.jpg) |
+| ![Field manual](screenshots/help.jpg) | ![Intermission draft](screenshots/intermission.jpg) |
+| ![Victory](screenshots/victory.jpg) | ![Settings](screenshots/settings.jpg) |
+| ![Game over](screenshots/game_over.jpg) | |
 
 ## How it is put together
 
 | File | Purpose |
 | --- | --- |
 | `src/main.rs` | Screen state machine, 2D UI, menu navigation, capture/autoplay helpers |
+| `src/campaign.rs` | Mini-Season crew, deck-map route, mission definitions and checkpoint save |
 | `src/game.rs` | Player, Dalek AI, projectiles, ricochets, waves, upgrades, objective logic, scoring, HUD |
 | `src/upgrades.rs` | Field-upgrade definitions and card presentation data |
 | `src/world.rs` | Procedural cargo-bay and Drive Room layouts, crates, collision, raycasting, spawn markers |
-| `src/models.rs` | High-detail Dalek variants, Type-II phaser and medkit meshes |
+| `src/models.rs` | High-detail Dalek variants, Klingon warrior, Type-II phaser and medkit meshes |
 | `src/gfx.rs` | Mesh builder, vertex lighting, transformed model drawing, billboards |
 | `src/textures.rs` | Pixel-generated metal, grating, crates, signage, starfield, glow and vignette maps |
 | `src/audio.rs` | Procedural 1970s rock loop, ambient engine loop, all SFX, WAV encoding |
@@ -184,8 +201,17 @@ RD_SHOW_FPS=1 cargo run --release
 # Force a 3D render scale for a performance test (0.5-1.0).
 RD_RENDER_SCALE=0.75 cargo run --release
 
+# Mute only the game's audio; other system audio is unaffected.
+RD_MUTE_AUDIO=1 cargo run --release
+
 # Let a simple bot play and print wave/score telemetry (god mode optional).
 RD_AUTOPLAY=1 RD_AUTOPLAY_GOD=1 RD_AUTOPLAY_SECS=90 cargo run --release
+
+# Let the bot play the Mini-Season; force the Observation/Repair route if desired.
+RD_AUTOPLAY=1 RD_CAMPAIGN=1 RD_CAMPAIGN_BRANCH=observation cargo run --release
+
+# Resume the last Mini-Season checkpoint in autoplay.
+RD_AUTOPLAY=1 RD_CAMPAIGN=1 RD_CAMPAIGN_RESUME=1 cargo run --release
 ```
 
 ## Fan project
