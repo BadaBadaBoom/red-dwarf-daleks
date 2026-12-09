@@ -8,14 +8,18 @@ pub enum DalekKind {
     Silver,
     Special,
     Supreme,
+    Recon,
+    Heavy,
 }
 
 impl DalekKind {
-    pub const ALL: [DalekKind; 4] = [
+    pub const ALL: [DalekKind; 6] = [
         DalekKind::Drone,
         DalekKind::Silver,
         DalekKind::Special,
         DalekKind::Supreme,
+        DalekKind::Recon,
+        DalekKind::Heavy,
     ];
 
     pub fn index(self) -> usize {
@@ -24,6 +28,8 @@ impl DalekKind {
             DalekKind::Silver => 1,
             DalekKind::Special => 2,
             DalekKind::Supreme => 3,
+            DalekKind::Recon => 4,
+            DalekKind::Heavy => 5,
         }
     }
 
@@ -33,6 +39,8 @@ impl DalekKind {
             DalekKind::Silver => "SILVER DALEK",
             DalekKind::Special => "SPECIAL WEAPONS DALEK",
             DalekKind::Supreme => "SUPREME DALEK",
+            DalekKind::Recon => "RECON DALEK",
+            DalekKind::Heavy => "HEAVY WEAPONS DALEK",
         }
     }
 }
@@ -88,6 +96,24 @@ fn palette(kind: DalekKind) -> Palette {
             shoulder_dark: col(113, 86, 30),
             eye: col(82, 255, 122),
             gun: col(30, 29, 25),
+        },
+        DalekKind::Recon => Palette {
+            body: col(54, 58, 62),
+            body_light: col(86, 92, 98),
+            dark: col(22, 24, 28),
+            shoulder: col(102, 108, 116),
+            shoulder_dark: col(52, 56, 62),
+            eye: col(255, 96, 40),
+            gun: col(30, 32, 36),
+        },
+        DalekKind::Heavy => Palette {
+            body: col(120, 104, 54),
+            body_light: col(158, 138, 74),
+            dark: col(42, 38, 28),
+            shoulder: col(146, 122, 52),
+            shoulder_dark: col(88, 72, 30),
+            eye: col(255, 60, 40),
+            gun: col(52, 46, 34),
         },
     }
 }

@@ -180,6 +180,28 @@ fn kind_stats(kind: DalekKind) -> KindStats {
             range: 10.0,
             burst: 3,
         },
+        DalekKind::Recon => KindStats {
+            hp: 46.0,
+            speed: 3.4,
+            fire_interval: 2.2,
+            damage: 7.0,
+            scale: 0.86,
+            proj_speed: 18.0,
+            score: 150,
+            range: 4.5,
+            burst: 1,
+        },
+        DalekKind::Heavy => KindStats {
+            hp: 240.0,
+            speed: 1.15,
+            fire_interval: 4.2,
+            damage: 22.0,
+            scale: 1.28,
+            proj_speed: 11.0,
+            score: 450,
+            range: 13.0,
+            burst: 1,
+        },
     }
 }
 
@@ -1589,20 +1611,26 @@ fn composition(wave: u32) -> Vec<DalekKind> {
         1 => v.extend([DalekKind::Drone; 3]),
         2 => {
             v.extend([DalekKind::Drone; 4]);
-            v.push(DalekKind::Silver);
+            v.push(DalekKind::Recon);
         }
         3 => {
-            v.extend([DalekKind::Drone; 5]);
+            v.extend([DalekKind::Drone; 4]);
             v.extend([DalekKind::Silver; 2]);
+            v.extend([DalekKind::Recon; 2]);
         }
         4 => {
-            v.extend([DalekKind::Drone; 5]);
+            v.extend([DalekKind::Drone; 4]);
             v.extend([DalekKind::Silver; 2]);
-            v.extend([DalekKind::Special; 2]);
+            v.push(DalekKind::Special);
+            v.extend([DalekKind::Recon; 2]);
+            v.push(DalekKind::Heavy);
         }
         _ => {
-            v.extend([DalekKind::Drone; 4]);
-            v.extend([DalekKind::Special; 2]);
+            v.extend([DalekKind::Drone; 3]);
+            v.extend([DalekKind::Silver; 2]);
+            v.push(DalekKind::Special);
+            v.extend([DalekKind::Recon; 2]);
+            v.push(DalekKind::Heavy);
             v.push(DalekKind::Supreme);
         }
     }

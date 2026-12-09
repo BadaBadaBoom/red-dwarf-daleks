@@ -5,7 +5,7 @@ use crate::textures::Textures;
 
 pub struct Assets {
     pub tex: Textures,
-    pub dalek: [Mesh; 4],
+    pub dalek: [Mesh; 6],
     pub phaser: Mesh,
     pub medkit: Mesh,
 }
