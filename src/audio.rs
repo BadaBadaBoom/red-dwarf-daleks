@@ -22,9 +22,10 @@ pub enum Sfx {
     Spawn,
     Heartbeat,
     Victory,
+    Ricochet,
 }
 
-pub const SFX_COUNT: usize = 14;
+pub const SFX_COUNT: usize = 15;
 
 pub struct Audio {
     music: Option<Sound>,
@@ -53,6 +54,7 @@ impl Audio {
         sfx.push(load_wav(&make_spawn()).await);
         sfx.push(load_wav(&make_heartbeat()).await);
         sfx.push(load_wav(&make_victory()).await);
+        sfx.push(load_wav(&make_ricochet()).await);
         Self {
             music: load_wav(&music_samples).await,
             ambient: load_wav(&ambient_samples).await,
@@ -772,12 +774,31 @@ fn make_victory() -> Vec<f32> {
     out
 }
 
+fn make_ricochet() -> Vec<f32> {
+    let dur = 0.22f32;
+    let n = (dur * SR) as usize;
+    let mut out = vec![0.0f32; n];
+    let mut noise = Noise::new(0x5e1f_7701);
+    let mut p1 = 0.0f32;
+    let mut p2 = 0.0f32;
+    for i in 0..n {
+        let t = i as f32 / SR;
+        p1 = (p1 + (1850.0 - 900.0 * t) / SR) % 1.0;
+        p2 = (p2 + (2900.0 - 1400.0 * t) / SR) % 1.0;
+        let env = (t / 0.002).min(1.0) * (-t * 18.0).exp();
+        let ring = (p1 * TAU).sin() * 0.35 + (p2 * TAU).sin() * 0.18;
+        let click = noise.next() * (-t * 90.0).exp() * 0.35;
+        out[i] = (ring + click) * env * 0.4;
+    }
+    out
+}
+
 /// Generate every soundtrack/SFX buffer and write them to WAV files.
 /// This is a development helper for auditioning the procedural audio.
 pub fn dump_audio(dir: &str) -> std::io::Result<()> {
     use std::fs;
     fs::create_dir_all(dir)?;
-    let items: [(&str, Vec<f32>); 16] = [
+    let items: [(&str, Vec<f32>); 17] = [
         ("music_70s_rock", make_music()),
         ("ambient_engine", make_ambient()),
         ("phaser", make_phaser()),
@@ -794,6 +815,7 @@ pub fn dump_audio(dir: &str) -> std::io::Result<()> {
         ("spawn", make_spawn()),
         ("heartbeat", make_heartbeat()),
         ("victory", make_victory()),
+        ("ricochet", make_ricochet()),
     ];
     for (name, samples) in items {
         fs::write(format!("{dir}/{name}.wav"), wav_bytes(&samples))?;

@@ -149,6 +149,15 @@ struct Bolt {
     aoe: f32,
 }
 
+/// A short-lived tracer that sprays off a surface when a phaser beam misses.
+struct Ricochet {
+    pos: Vec3,
+    vel: Vec3,
+    life: f32,
+    max_life: f32,
+    color: Color,
+}
+
 struct Pickup {
     pos: Vec3,
     t: f32,
@@ -265,6 +274,7 @@ pub struct Game {
     pub player: Player,
     pub enemies: Vec<Enemy>,
     bolts: Vec<Bolt>,
+    ricochets: Vec<Ricochet>,
     pickups: Vec<Pickup>,
     particles: Vec<Particle>,
     beams: Vec<Beam>,
@@ -294,6 +304,7 @@ pub struct Game {
     pub last_upgrade: Option<Upgrade>,
     pub objective: Option<Objective>,
     pub objective_anchor: Option<Vec3>,
+    pub arena_label: &'static str,
     pub boss_phase: u8,
     pub combo: f32,
     combo_timer: f32,
@@ -326,6 +337,7 @@ impl Game {
             },
             enemies: Vec::new(),
             bolts: Vec::new(),
+            ricochets: Vec::new(),
             pickups: Vec::new(),
             particles: Vec::new(),
             beams: Vec::new(),
@@ -359,6 +371,7 @@ impl Game {
             last_upgrade: None,
             objective: None,
             objective_anchor: None,
+            arena_label: "DECK 3 // CARGO BAY",
             boss_phase: 0,
             combo: 1.0,
             combo_timer: 0.0,
@@ -367,6 +380,10 @@ impl Game {
 
     pub fn set_objective_anchor(&mut self, anchor: Option<Vec3>) {
         self.objective_anchor = anchor;
+    }
+
+    pub fn set_arena_label(&mut self, label: &'static str) {
+        self.arena_label = label;
     }
 
     pub fn fire_interval(&self) -> f32 {
@@ -488,6 +505,7 @@ impl Game {
     pub fn clear_effects(&mut self) {
         self.enemies.clear();
         self.bolts.clear();
+        self.ricochets.clear();
         self.beams.clear();
         self.pickups.clear();
         self.particles.clear();
@@ -551,6 +569,7 @@ impl Game {
         if !self.showcase {
             self.update_enemies(dt, world, audio);
             self.update_bolts(dt, world, audio);
+            self.update_ricochets(dt, world);
             self.update_pickups(dt, audio);
             self.update_spawning(dt, world, audio);
         } else {
@@ -878,6 +897,30 @@ impl Game {
                 Color::new(1.0, 0.35, 0.06, 1.0)
             },
         });
+
+        // a miss that strikes the bay steels the beam off the surface
+        if !hit_any && wall_t < max_t - 0.01 {
+            let point = origin + dir * wall_t;
+            let normal = surface_normal(world, point, dir);
+            let mut bounce = dir - normal * (2.0 * dir.dot(normal));
+            bounce = (bounce.normalize_or_zero()
+                + normal * 0.04
+                + vec3(
+                    self.rng.range(-0.06, 0.06),
+                    self.rng.range(0.0, 0.08),
+                    self.rng.range(-0.06, 0.06),
+                ))
+            .normalize_or_zero();
+            self.ricochets.push(Ricochet {
+                pos: point + normal * 0.03,
+                vel: bounce * self.rng.range(15.0, 21.0),
+                life: 0.32,
+                max_life: 0.32,
+                color: Color::new(1.0, 0.76, 0.32, 1.0),
+            });
+            self.spawn_burst(point, Color::new(1.0, 0.8, 0.42, 1.0), 12, 3.4, 0.045, 5.5);
+            audio.play_scaled(Sfx::Ricochet, 0.35);
+        }
     }
 
     fn kill_enemy(&mut self, idx: usize, audio: &Audio) {
@@ -1317,6 +1360,53 @@ impl Game {
         }
     }
 
+    fn update_ricochets(&mut self, dt: f32, world: &World) {
+        let mut bounce_sites: Vec<Vec3> = Vec::new();
+        let mut i = 0;
+        while i < self.ricochets.len() {
+            let dead;
+            {
+                let r = &mut self.ricochets[i];
+                r.vel.y -= 12.0 * dt;
+                r.pos += r.vel * dt;
+                r.life -= dt;
+                dead = r.life <= 0.0 || r.vel.length_squared() < 0.5;
+                if r.pos.y < 0.04 {
+                    r.pos.y = 0.04;
+                    r.vel.y = r.vel.y.abs() * 0.38;
+                    r.vel.x *= 0.62;
+                    r.vel.z *= 0.62;
+                    r.life = r.life.min(0.16);
+                    bounce_sites.push(r.pos);
+                }
+                let lim_x = world.half_x - 0.05;
+                if r.pos.x > lim_x {
+                    r.pos.x = lim_x;
+                    r.vel.x = -r.vel.x.abs() * 0.45;
+                } else if r.pos.x < -lim_x {
+                    r.pos.x = -lim_x;
+                    r.vel.x = r.vel.x.abs() * 0.45;
+                }
+                let lim_z = world.half_z - 0.05;
+                if r.pos.z > lim_z {
+                    r.pos.z = lim_z;
+                    r.vel.z = -r.vel.z.abs() * 0.45;
+                } else if r.pos.z < -lim_z {
+                    r.pos.z = -lim_z;
+                    r.vel.z = r.vel.z.abs() * 0.45;
+                }
+            }
+            if dead {
+                self.ricochets.swap_remove(i);
+            } else {
+                i += 1;
+            }
+        }
+        for site in bounce_sites {
+            self.spawn_burst(site, Color::new(1.0, 0.78, 0.4, 1.0), 4, 1.9, 0.032, 3.0);
+        }
+    }
+
     fn update_pickups(&mut self, dt: f32, audio: &Audio) {
         let mut i = 0;
         while i < self.pickups.len() {
@@ -1561,9 +1651,16 @@ impl Game {
     }
 
     pub fn draw_world(&self, assets: &Assets, world: &World) {
+        let cam = self.camera();
+        let view_dir = (cam.target - cam.position).normalize_or_zero();
         for e in &self.enemies {
             let scale_anim = smoothstep(0.0, 0.65, e.spawn_t);
             if scale_anim <= 0.001 {
+                continue;
+            }
+            // Skip models well behind the camera; they would only burn CPU
+            // transforming vertices.
+            if (e.pos - cam.position).dot(view_dir) < -2.2 * e.scale {
                 continue;
             }
             let bob = (self.time * 2.3 + e.phase).sin() * 0.012;
@@ -1625,9 +1722,24 @@ impl Game {
             draw_mesh(&mesh);
         }
 
+        for r in &self.ricochets {
+            let a = (r.life / r.max_life).clamp(0.0, 1.0);
+            let tail = r.pos - r.vel.normalize_or_zero() * (0.16 + 0.30 * a);
+            let mut mb = MeshBuilder::new();
+            mb.cylinder_between(
+                tail,
+                r.pos,
+                0.009,
+                5,
+                Color::new(r.color.r, r.color.g, r.color.b, a * 0.85),
+                true,
+            );
+            let mesh = mb.dynamic_mesh(None);
+            draw_mesh(&mesh);
+        }
+
         gfx::draw_model(&assets.phaser, self.gun_transform(), WHITE);
 
-        let cam = self.camera();
         let mut items = world.glow_billboards(self.time);
         for e in &self.enemies {
             if e.spawn_t < 0.55 {
@@ -1681,6 +1793,14 @@ impl Game {
                 pos: b.end,
                 size: 0.30,
                 color: Color::new(1.0, 0.5, 0.12, 0.4),
+            });
+        }
+        for r in &self.ricochets {
+            let a = (r.life / r.max_life).clamp(0.0, 1.0);
+            items.push(Billboard {
+                pos: r.pos,
+                size: 0.11,
+                color: Color::new(r.color.r, r.color.g, r.color.b, a * 0.55),
             });
         }
         if let Some(o) = &self.objective {
@@ -1985,7 +2105,7 @@ impl Game {
             crate::gfx::pal::RED,
         );
         crate::font::stencil_text(
-            "DECK 3 // CARGO BAY",
+            self.arena_label,
             44.0,
             h - 124.0,
             1.8,
@@ -2316,6 +2436,54 @@ fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// Approximate outward normal of whatever surface a hitscan struck.
+fn surface_normal(world: &World, point: Vec3, dir: Vec3) -> Vec3 {
+    let eps = 0.12;
+    if point.x <= -world.half_x + eps {
+        return Vec3::X;
+    }
+    if point.x >= world.half_x - eps {
+        return -Vec3::X;
+    }
+    if point.z <= -world.half_z + eps {
+        return Vec3::Z;
+    }
+    if point.z >= world.half_z - eps {
+        return -Vec3::Z;
+    }
+    if point.y <= eps {
+        return Vec3::Y;
+    }
+    if point.y >= world.wall_h - eps {
+        return -Vec3::Y;
+    }
+
+    let mut best: Option<(f32, Vec3)> = None;
+    for a in &world.obstacles {
+        let clamped = point.clamp(a.min, a.max);
+        if (point - clamped).length() > 0.45 {
+            continue;
+        }
+        let faces = [
+            ((point.x - a.min.x).abs(), -Vec3::X),
+            ((a.max.x - point.x).abs(), Vec3::X),
+            ((point.y - a.min.y).abs(), -Vec3::Y),
+            ((a.max.y - point.y).abs(), Vec3::Y),
+            ((point.z - a.min.z).abs(), -Vec3::Z),
+            ((a.max.z - point.z).abs(), Vec3::Z),
+        ];
+        for (dist, n) in faces {
+            if best.map_or(true, |(bd, _)| dist < bd) {
+                best = Some((dist, n));
+            }
+        }
+    }
+    if let Some((_, n)) = best {
+        return n;
+    }
+    -dir
+}
+
 fn angle_lerp(a: f32, b: f32, t: f32) -> f32 {
     let mut d =
         (b - a + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
@@ -2323,4 +2491,48 @@ fn angle_lerp(a: f32, b: f32, t: f32) -> f32 {
         d += std::f32::consts::TAU;
     }
     a + d * t.clamp(0.0, 1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::Aabb;
+
+    fn test_world() -> World {
+        World {
+            half_x: 18.5,
+            half_z: 12.5,
+            wall_h: 4.8,
+            obstacles: vec![Aabb {
+                min: vec3(-1.0, 0.0, -1.0),
+                max: vec3(1.0, 2.0, 1.0),
+            }],
+            meshes: Vec::new(),
+            glows: Vec::new(),
+            vents: Vec::new(),
+            player_spawn: Vec3::ZERO,
+            nav_console: None,
+            enemy_spawn_markers: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn wall_and_crate_normals_face_outward() {
+        let w = test_world();
+        assert_eq!(surface_normal(&w, vec3(-18.5, 1.0, 0.0), Vec3::X), Vec3::X);
+        assert_eq!(surface_normal(&w, vec3(18.5, 1.0, 0.0), -Vec3::X), -Vec3::X);
+        assert_eq!(surface_normal(&w, vec3(0.0, 0.1, 0.0), Vec3::Y), Vec3::Y);
+        assert_eq!(surface_normal(&w, vec3(0.0, 4.8, 0.0), -Vec3::Y), -Vec3::Y);
+        // crate side and top faces
+        assert_eq!(surface_normal(&w, vec3(-1.0, 1.0, 0.0), Vec3::X), -Vec3::X);
+        assert_eq!(surface_normal(&w, vec3(0.0, 2.0, 0.0), Vec3::Y), Vec3::Y);
+    }
+
+    #[test]
+    fn ricochet_reflects_across_the_surface_normal() {
+        let normal = -Vec3::X;
+        let dir = Vec3::X;
+        let bounce = dir - normal * (2.0 * dir.dot(normal));
+        assert!((bounce - Vec3::NEG_X).length() < 1e-5);
+    }
 }

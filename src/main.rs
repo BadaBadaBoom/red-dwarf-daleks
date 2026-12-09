@@ -64,6 +64,28 @@ enum Screen {
     Victory,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Arena {
+    CargoBay,
+    DriveRoom,
+}
+
+impl Arena {
+    fn label(self) -> &'static str {
+        match self {
+            Arena::CargoBay => "CARGO BAY 3",
+            Arena::DriveRoom => "DRIVE ROOM",
+        }
+    }
+
+    fn hud(self) -> &'static str {
+        match self {
+            Arena::CargoBay => "DECK 3 // CARGO BAY",
+            Arena::DriveRoom => "DECK 2 // DRIVE ROOM",
+        }
+    }
+}
+
 struct CaptureScript {
     step: usize,
     timer: f32,
@@ -78,6 +100,7 @@ struct App {
     scores: Scores,
     world: World,
     game: Game,
+    arena: Arena,
     rng: Rng,
     screen: Screen,
     return_screen: Screen,
@@ -119,6 +142,7 @@ impl App {
             scores,
             world,
             game,
+            arena: Arena::CargoBay,
             rng,
             screen: Screen::Welcome,
             return_screen: Screen::Welcome,
@@ -183,13 +207,33 @@ impl App {
         }
     }
 
+    fn choose_arena(&mut self) -> Arena {
+        match std::env::var("RD_ARENA").ok().as_deref() {
+            Some("drive") => Arena::DriveRoom,
+            Some("cargo") => Arena::CargoBay,
+            _ => {
+                if self.rng.chance(0.5) {
+                    Arena::DriveRoom
+                } else {
+                    Arena::CargoBay
+                }
+            }
+        }
+    }
+
     fn start_new_run(&mut self, briefing: bool) {
-        self.world = World::generate(&self.assets.tex, &mut self.rng);
+        self.arena = self.choose_arena();
+        self.world = match self.arena {
+            Arena::CargoBay => World::generate(&self.assets.tex, &mut self.rng),
+            Arena::DriveRoom => World::generate_drive_room(&self.assets.tex, &mut self.rng),
+        };
         self.game = Game::new(
             self.world.player_spawn,
             self.settings.difficulty,
             self.rng.next_u64(),
         );
+        self.game.set_arena_label(self.arena.hud());
+        self.game.set_objective_anchor(self.world.nav_console);
         self.last_stats = RunStats::default();
         self.new_high_score = false;
         self.intermission_timer = 0.0;
@@ -622,7 +666,7 @@ impl App {
                     if self.autoplay_log <= 0.0 {
                         self.autoplay_log = 2.0;
                         println!(
-                            "AUTO t={:.1} wave={} enemies={} hp={:.0} score={} kills={} bolts={} nearest={:.1} pos=({:.1},{:.1},{:.1})",
+                            "AUTO t={:.1} wave={} enemies={} hp={:.0} score={} kills={} bolts={} nearest={:.1} obj={:.0}/{:.0}{} pos=({:.1},{:.1},{:.1})",
                             self.autoplay_timer,
                             self.game.wave,
                             self.game.enemies.len(),
@@ -631,6 +675,13 @@ impl App {
                             self.game.kills,
                             self.game.bolt_count(),
                             self.game.nearest_bolt_distance(),
+                            self.game.objective.as_ref().map_or(0.0, |o| o.elapsed),
+                            self.game.objective.as_ref().map_or(0.0, |o| o.duration),
+                            if self.game.objective.as_ref().map_or(false, |o| o.contested) {
+                                " CONTESTED"
+                            } else {
+                                ""
+                            },
                             self.game.player.pos.x,
                             self.game.player.pos.y,
                             self.game.player.pos.z,
@@ -1005,7 +1056,7 @@ impl App {
 
         let by = h - 96.0;
         font::stencil_text(
-            "SURVIVE FIVE ASSAULT WAVES // CARGO BAY 3",
+            &format!("SURVIVE FIVE ASSAULT WAVES // {}", self.arena.label()),
             w * 0.07,
             by,
             1.7,
@@ -1047,7 +1098,7 @@ impl App {
             self.time,
         );
         font::stencil_text(
-            "RED DWARF // CARGO BAY 3 // DECK 3",
+            &format!("RED DWARF // {} // DECK 3", self.arena.label()),
             w * 0.072,
             102.0,
             2.0,
@@ -1075,19 +1126,32 @@ impl App {
             with_alpha(pal::AMBER, 0.3),
         );
 
-        let lines = [
-            "Deep space. The mining ship Red Dwarf is on silent running.",
-            "",
-            "Lister is in stasis. The Cat is asleep. Kryten is polishing",
-            "something. Rimmer is... being Rimmer.",
-            "",
-            "A Dalek boarding pod has breached the outer hull and",
-            "seized Cargo Bay 3. Emergency venting is authorised in",
-            "five assault waves.",
-            "",
-            "Hold the bay. Protect the drive room.",
-            "Survive. Do not be exterminated.",
-        ];
+        let lines: [&str; 10] = match self.arena {
+            Arena::CargoBay => [
+                "Deep space. The mining ship Red Dwarf is on silent running.",
+                "",
+                "Lister is in stasis. The Cat is asleep. Kryten is polishing",
+                "something. Rimmer is... being Rimmer.",
+                "",
+                "A Dalek boarding pod has breached the outer hull and",
+                "seized Cargo Bay 3. Emergency venting is authorised in",
+                "five assault waves.",
+                "",
+                "Hold the bay. Protect the drive room. Do not be exterminated.",
+            ],
+            Arena::DriveRoom => [
+                "Deep space. The mining ship Red Dwarf is on silent running.",
+                "",
+                "Lister is in stasis. The Cat is asleep. Kryten is polishing",
+                "something. Rimmer is... being Rimmer.",
+                "",
+                "A Dalek boarding pod has cut through the hull and seized",
+                "the Drive Room. Their target is the navigation console.",
+                "",
+                "Hold the console through the second assault wave.",
+                "Defend the drive room. Do not be exterminated.",
+            ],
+        };
         let full: String = lines.join("\n");
         let reveal = (self.briefing_t * 62.0) as usize;
         let shown: String = full.chars().take(reveal).collect();
@@ -1121,7 +1185,13 @@ impl App {
             with_alpha(pal::AMBER, 0.7),
         );
         let params = [
-            ("OBJECTIVE", "HOLD FOR 5 WAVES"),
+            (
+                "OBJECTIVE",
+                match self.arena {
+                    Arena::CargoBay => "HOLD FOR 5 WAVES",
+                    Arena::DriveRoom => "DEFEND NAV CONSOLE",
+                },
+            ),
             ("LOADOUT", "TYPE-II PHASER"),
             ("SUPPORT", "HULL PATCHES"),
         ];
@@ -1167,11 +1237,21 @@ impl App {
         );
         font::stencil_text("THREAT: EXTREME", rx + 26.0, py + 144.0, 1.6, pal::RED);
         font::stencil_text(
-            "ENGAGEMENT: 5 WAVES",
+            match self.arena {
+                Arena::CargoBay => "ENGAGEMENT: 5 WAVES",
+                Arena::DriveRoom => "OBJECTIVE: NAV CONSOLE",
+            },
             rx + 26.0,
             py + ph - 116.0,
             1.4,
-            with_alpha(pal::WHITE, 0.5),
+            with_alpha(
+                if self.arena == Arena::DriveRoom {
+                    pal::AMBER
+                } else {
+                    pal::WHITE
+                },
+                0.5,
+            ),
         );
         font::stencil_text(
             "EVAC: NOT AUTHORISED",
@@ -1287,7 +1367,7 @@ impl App {
             with_alpha(pal::AMBER, 0.25),
         );
         ui::draw_wrapped(
-            "Dalek plasma bolts are slow enough to dodge. Strafe constantly; solid cargo blocks their line of sight.\n\nA Dalek's eyestalk is its weak point. Precision hits deal double damage.\n\nRecon Daleks rush in and self-destruct. Drop them before they close.\n\nHeavy Weapons Daleks lob mortars. Watch the arc and leave the blast radius.\n\nThe Supreme Dalek fires three-round bursts and calls in escorts as it takes damage.\n\nBetween waves, install one of three field upgrades. Upgrades stack for the run.\n\nHull patches restore 28 integrity. The bay repairs 22 hull between waves.\n\nSurvive five waves and the drive room will vent the cargo bay.",
+            "Dalek plasma bolts are slow enough to dodge. Strafe constantly; solid cargo blocks their line of sight.\n\nA Dalek's eyestalk is its weak point. Precision hits deal double damage.\n\nRecon Daleks rush in and self-destruct. Drop them before they close.\n\nHeavy Weapons Daleks lob mortars. Watch the arc and leave the blast radius.\n\nThe Supreme Dalek fires three-round bursts and calls in escorts as it takes damage.\n\nBetween waves, install one of three field upgrades. Upgrades stack for the run.\n\nHull patches restore 28 integrity. The bay repairs 22 hull between waves.\n\nIn the Drive Room, hold the navigation console for 32 seconds during wave 2.\n\nSurvive five waves and the drive room will vent the incursion.",
             right_x,
             top + 72.0,
             580.0,
@@ -1667,7 +1747,7 @@ impl App {
         ui::draw_panel(px, py, pw, ph, 0.82);
         font::stencil_text_glitch("PAUSED", px + 50.0, py + 40.0, 5.2, pal::WHITE, self.time);
         font::stencil_text(
-            "MISSION SUSPENDED // CARGO BAY 3",
+            &format!("MISSION SUSPENDED // {}", self.arena.label()),
             px + 52.0,
             py + 106.0,
             1.9,
@@ -1983,7 +2063,7 @@ impl App {
             self.time,
         );
         font::stencil_text_centered(
-            "THE DALEKS HAVE SEIZED CARGO BAY 3",
+            &format!("THE DALEKS HAVE SEIZED {}", self.arena.label()),
             w * 0.5,
             h * 0.075 + 100.0,
             2.4,
@@ -1996,7 +2076,10 @@ impl App {
         self.over_menu
             .draw(w * 0.5 - 240.0, py + 230.0, 480.0, 52.0, 8.0);
         font::stencil_text_centered(
-            "RETRY TO RE-ENTER THE BAY",
+            match self.arena {
+                Arena::CargoBay => "RETRY TO RE-ENTER THE BAY",
+                Arena::DriveRoom => "RETRY TO HOLD THE CONSOLE",
+            },
             w * 0.5,
             h - 42.0,
             1.7,
@@ -2010,7 +2093,10 @@ impl App {
         ui::draw_vignette(&self.assets.tex.vignette, WHITE);
         let (w, h) = ui::dimensions();
         draw_rectangle(0.0, 0.0, w, h, Color::new(0.0, 0.02, 0.005, 0.66));
-        let title = "BAY SECURED";
+        let title = match self.arena {
+            Arena::CargoBay => "BAY SECURED",
+            Arena::DriveRoom => "CONSOLE SECURED",
+        };
         font::stencil_text_glitch(
             title,
             (w - font::stencil_width(title, 9.5)) * 0.5,
@@ -2020,7 +2106,10 @@ impl App {
             self.time,
         );
         font::stencil_text_centered(
-            "THE DRIVE ROOM HAS VENTED CARGO BAY 3",
+            match self.arena {
+                Arena::CargoBay => "THE DRIVE ROOM HAS VENTED CARGO BAY 3",
+                Arena::DriveRoom => "THE DRIVE ROOM HOLDS // DALEKS PURGED",
+            },
             w * 0.5,
             h * 0.07 + 100.0,
             2.4,
