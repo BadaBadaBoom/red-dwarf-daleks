@@ -15,38 +15,59 @@ They are a reference point, not a guaranteed minimum.
 
 ## Fullscreen 1920×1080 (normal gameplay)
 
-FPS sampled every 2 seconds during a 26-second god-mode autoplay run.
+FPS sampled during god-mode autoplay runs.
 
-| GPU | Cargo Bay | Drive Room |
-| --- | --- | --- |
-| Intel HD 620 | 33–40 FPS | 32–38 FPS |
-| NVIDIA 940MX via `prime-run` | 60 FPS (vsync cap) | 60 FPS (vsync cap) |
-
-## Windowed 1280×720 (NVIDIA, vsync disabled)
-
-Three-second combat samples through `prime-run`:
-
-| Arena | FPS range |
+| GPU | FPS |
 | --- | --- |
-| Cargo Bay | 122–151 FPS |
-| Drive Room | 116–147 FPS |
+| Intel HD 620 | 33–40 FPS |
+| NVIDIA 940MX via `prime-run` | 60 FPS (vsync cap) |
 
-The 940MX has substantial headroom at 1080p; it is normally limited by the
-60 Hz presentation interval. The HD 620 is the limiting part at native
-resolution. Playing windowed at 1280×720 gives the integrated GPU comfortable
-headroom.
+With vsync disabled, the 940MX reaches roughly 166–196 FPS. The HD 620 is
+GPU-bound at native 1080p.
+
+## Render scale (Intel HD 620, fullscreen 1080p)
+
+The **Settings → Render Scale** option renders the 3D scene at a lower internal
+resolution and upscales it while keeping the HUD sharp.
+
+| Render scale | FPS (median of three 3-second samples) |
+| --- | --- |
+| 100% | 36 FPS |
+| 75% | 43 FPS |
+| 50% | 43 FPS |
+
+75% is the sweet spot on this machine: it recovers about 20% frame rate without
+the blur of 50%. The 940MX is CPU-bound at these frame rates, so render scale
+does not change its performance much.
+
+## Windowed 1280×720
+
+Under a fixed 1280×720 output, the HD 620 settles around 60 FPS in combat
+after the first wave; the 940MX is vsync-capped at 60. With vsync disabled the
+940MX reaches 120–150 FPS depending on the arena.
+
+## What the renderer does to keep up
+
+- **Automatic model LOD.** Daleks beyond 9.5–12 m (further for the Supreme) use a
+  low-detail silhouette mesh; close enemies keep the full high-detail model.
+  The LOD set is about 9,500 triangles for all eight Dalek variants, versus
+  roughly 126,000 for the full set.
+- **Behind-camera culling** for enemy models.
+- **Capped tribble population** (10) with a low-poly mesh.
+- **Render scale** for the integrated GPU.
 
 ## How to check on your machine
 
-1. Open **Settings** and turn **FPS Display** on (it is also visible in the
-   playing HUD at the top right).
-2. On hybrid-graphics laptops, launch through the discrete GPU:
+1. Open **Settings** and turn **FPS Display** on (also visible in the playing
+   HUD at the top right).
+2. If the frame rate is low, set **Render Scale** to 75%.
+3. On hybrid-graphics laptops, launch through the discrete GPU:
 
    ```bash
    prime-run cargo run --release
    ```
 
-3. For automated runs, the bot prints FPS telemetry:
+4. For automated runs, the bot prints FPS telemetry:
 
    ```bash
    RD_AUTOPLAY=1 RD_AUTOPLAY_GOD=1 RD_AUTOPLAY_SECS=60 \
@@ -54,8 +75,5 @@ headroom.
    ```
 
    Each sample includes `fps=`, and the final `AUTO RESULT` line reports
-   min/median/max FPS.
-
-The high-detail Dalek and phaser meshes are transformed on the CPU each frame,
-so model-heavy scenes are CPU-bound on the integrated GPU. Models behind the
-camera are culled before vertex transformation to keep combat frame rates up.
+   min/median/max FPS. Set `RD_RENDER_SCALE=0.75` to force a scale for a test
+   without changing saved settings.

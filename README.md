@@ -44,7 +44,10 @@ embedded UI font; every game asset is generated in code.)
   crates with surface-correct tracer deflection and sparks.
 - **High-detail procedural models**: smooth normal-shaded Dalek variants with skirt
   hemispheres, panel seams, rivets, eyestalk lenses and variant silhouettes, plus a
-  detailed phaser view model — all built from code at launch.
+  detailed phaser view model — all built from code at launch. Distant Daleks switch
+  to a low-detail LOD mesh automatically.
+- **Performance controls**: an optional render scale (100/75/50%) for integrated
+  GPUs, plus automatic behind-camera culling and a capped tribble population.
 - **Procedural everything**: smooth- and flat-shaded meshes from code, pixel-painted textures,
   animated glow billboards, generated rock music and synthesized SFX.
 - **Resolution-independent UI**: the interface is authored on a 1920×1080 canvas and
@@ -68,7 +71,8 @@ cargo run --release
 The first full build takes a few minutes; later launches are fast. The game starts
 fullscreen. To play windowed, press `Esc`, open **Settings**, and turn **Fullscreen**
 off. The same screen has an **FPS Display** toggle if you want a live counter while
-playing.
+playing, and a **Render Scale** option (100/75/50%) if you need more frame rate on an
+integrated GPU. 75% is a good starting point at 1080p.
 
 On hybrid-graphics laptops, launch through `prime-run` to use the discrete GPU:
 
@@ -121,7 +125,7 @@ seconds.
 
 | | |
 | --- | --- |
-| ![Drive Room](screenshots/gameplay.jpg) | ![Console defence](screenshots/objective.jpg) |
+| ![Observation Deck](screenshots/gameplay.jpg) | ![Console defence](screenshots/objective.jpg) |
 | ![Cargo bay](screenshots/cargo_bay.jpg) | ![Intermission draft](screenshots/intermission.jpg) |
 | ![Field manual](screenshots/help.jpg) | ![Victory](screenshots/victory.jpg) |
 | ![Settings](screenshots/settings.jpg) | ![Game over](screenshots/game_over.jpg) |
@@ -176,6 +180,9 @@ RD_ARENA=observation cargo run --release
 
 # Show the in-game FPS counter without changing the saved setting.
 RD_SHOW_FPS=1 cargo run --release
+
+# Force a 3D render scale for a performance test (0.5-1.0).
+RD_RENDER_SCALE=0.75 cargo run --release
 
 # Let a simple bot play and print wave/score telemetry (god mode optional).
 RD_AUTOPLAY=1 RD_AUTOPLAY_GOD=1 RD_AUTOPLAY_SECS=90 cargo run --release
