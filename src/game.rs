@@ -1,0 +1,1650 @@
+use macroquad::camera::Camera as _;
+use macroquad::prelude::*;
+
+use crate::assets::Assets;
+use crate::audio::{Audio, Sfx};
+use crate::gfx::{self, Billboard, MeshBuilder, with_alpha};
+use crate::models::DalekKind;
+use crate::rng::Rng;
+use crate::settings::{Difficulty, RunStats};
+use crate::world::{World, ray_sphere};
+
+pub const MAX_WAVES: u32 = 5;
+const EYE_HEIGHT: f32 = 1.62;
+const PLAYER_RADIUS: f32 = 0.34;
+
+#[derive(Clone, Copy, Default)]
+pub struct InputState {
+    pub forward: f32,
+    pub strafe: f32,
+    pub jump: bool,
+    pub sprint: bool,
+    pub fire: bool,
+    pub look: Vec2,
+    pub look_keys: Vec2,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    None,
+    WaveCleared,
+    PlayerDied,
+    Victory,
+}
+
+pub struct Player {
+    pub pos: Vec3,
+    pub vx: f32,
+    pub vz: f32,
+    pub vy: f32,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub health: f32,
+    pub max_health: f32,
+    pub on_ground: bool,
+    pub fire_cd: f32,
+    pub recoil: f32,
+    pub bob_phase: f32,
+    pub bob_amp: f32,
+    pub moving: bool,
+    pub damage_flash: f32,
+    pub hitmarker: f32,
+    pub shots: u32,
+    pub hits: u32,
+    pub alive: bool,
+    pub aim_spread: f32,
+}
+
+impl Player {
+    pub fn eye_offset(&self) -> f32 {
+        EYE_HEIGHT + (self.bob_phase * 2.0).sin() * 0.032 * self.bob_amp
+    }
+
+    pub fn eye(&self) -> Vec3 {
+        self.pos + vec3(0.0, self.eye_offset(), 0.0)
+    }
+
+    pub fn forward(&self) -> Vec3 {
+        let cp = self.pitch.cos();
+        vec3(self.yaw.sin() * cp, self.pitch.sin(), -self.yaw.cos() * cp).normalize()
+    }
+}
+
+pub struct Enemy {
+    pub kind: DalekKind,
+    pub pos: Vec3,
+    pub yaw: f32,
+    pub hp: f32,
+    pub max_hp: f32,
+    pub fire_timer: f32,
+    pub windup: f32,
+    pub spawn_t: f32,
+    pub phase: f32,
+    pub hit_flash: f32,
+    pub scale: f32,
+    pub strafe_dir: f32,
+}
+
+struct Bolt {
+    pos: Vec3,
+    vel: Vec3,
+    damage: f32,
+    color: Color,
+    life: f32,
+}
+
+struct Pickup {
+    pos: Vec3,
+    t: f32,
+}
+
+struct Particle {
+    pos: Vec3,
+    vel: Vec3,
+    life: f32,
+    max_life: f32,
+    size: f32,
+    color: Color,
+    gravity: f32,
+    drag: f32,
+}
+
+struct Beam {
+    start: Vec3,
+    end: Vec3,
+    life: f32,
+    max_life: f32,
+    color: Color,
+}
+
+struct Toast {
+    text: String,
+    life: f32,
+}
+
+struct KindStats {
+    hp: f32,
+    speed: f32,
+    fire_interval: f32,
+    damage: f32,
+    scale: f32,
+    proj_speed: f32,
+    score: u32,
+    range: f32,
+    burst: u32,
+}
+
+fn kind_stats(kind: DalekKind) -> KindStats {
+    match kind {
+        DalekKind::Drone => KindStats {
+            hp: 62.0,
+            speed: 2.0,
+            fire_interval: 2.6,
+            damage: 9.0,
+            scale: 1.0,
+            proj_speed: 15.0,
+            score: 100,
+            range: 7.0,
+            burst: 1,
+        },
+        DalekKind::Silver => KindStats {
+            hp: 108.0,
+            speed: 2.2,
+            fire_interval: 2.3,
+            damage: 11.0,
+            scale: 1.03,
+            proj_speed: 16.0,
+            score: 200,
+            range: 8.0,
+            burst: 1,
+        },
+        DalekKind::Special => KindStats {
+            hp: 175.0,
+            speed: 1.65,
+            fire_interval: 3.0,
+            damage: 20.0,
+            scale: 1.17,
+            proj_speed: 13.0,
+            score: 350,
+            range: 9.0,
+            burst: 1,
+        },
+        DalekKind::Supreme => KindStats {
+            hp: 640.0,
+            speed: 1.55,
+            fire_interval: 1.9,
+            damage: 13.0,
+            scale: 1.45,
+            proj_speed: 15.0,
+            score: 1500,
+            range: 10.0,
+            burst: 3,
+        },
+    }
+}
+
+pub struct Game {
+    pub player: Player,
+    pub enemies: Vec<Enemy>,
+    bolts: Vec<Bolt>,
+    pickups: Vec<Pickup>,
+    particles: Vec<Particle>,
+    beams: Vec<Beam>,
+    toasts: Vec<Toast>,
+    pub wave: u32,
+    pub wave_active: bool,
+    spawn_queue: Vec<DalekKind>,
+    spawn_timer: f32,
+    pub score: u32,
+    pub kills: u32,
+    pub run_time: f32,
+    pub shake: f32,
+    shake_offset: Vec3,
+    pub time: f32,
+    pub rng: Rng,
+    pub difficulty: Difficulty,
+    pub wave_banner: f32,
+    pub boss_alive: bool,
+    pub aim_enemy: bool,
+    pub aim_head: bool,
+    heartbeat_timer: f32,
+    ambient_timer: f32,
+    pub showcase: bool,
+}
+
+impl Game {
+    pub fn new(spawn: Vec3, difficulty: Difficulty, seed: u64) -> Self {
+        Self {
+            player: Player {
+                pos: vec3(spawn.x, 0.0, spawn.z),
+                vx: 0.0,
+                vz: 0.0,
+                vy: 0.0,
+                yaw: 0.0,
+                pitch: 0.0,
+                health: 100.0,
+                max_health: 100.0,
+                on_ground: true,
+                fire_cd: 0.5,
+                recoil: 0.0,
+                bob_phase: 0.0,
+                bob_amp: 0.0,
+                moving: false,
+                damage_flash: 0.0,
+                hitmarker: 0.0,
+                shots: 0,
+                hits: 0,
+                alive: true,
+                aim_spread: 0.0,
+            },
+            enemies: Vec::new(),
+            bolts: Vec::new(),
+            pickups: Vec::new(),
+            particles: Vec::new(),
+            beams: Vec::new(),
+            toasts: Vec::new(),
+            wave: 0,
+            wave_active: false,
+            spawn_queue: Vec::new(),
+            spawn_timer: 0.0,
+            score: 0,
+            kills: 0,
+            run_time: 0.0,
+            shake: 0.0,
+            shake_offset: Vec3::ZERO,
+            time: 0.0,
+            rng: Rng::new(seed),
+            difficulty,
+            wave_banner: 0.0,
+            boss_alive: false,
+            aim_enemy: false,
+            aim_head: false,
+            heartbeat_timer: 0.0,
+            ambient_timer: 0.0,
+            showcase: false,
+        }
+    }
+
+    pub fn stats(&self) -> RunStats {
+        RunStats {
+            score: self.score,
+            wave: self.wave,
+            kills: self.kills,
+            shots: self.player.shots,
+            hits: self.player.hits,
+            seconds: self.run_time,
+        }
+    }
+
+    pub fn start_wave(&mut self, wave: u32, audio: &Audio) {
+        self.wave = wave;
+        self.wave_active = true;
+        self.spawn_queue = composition(wave);
+        self.rng.shuffle(&mut self.spawn_queue);
+        if wave == MAX_WAVES {
+            // the Supreme Dalek makes its entrance last
+            if let Some(pos) = self
+                .spawn_queue
+                .iter()
+                .position(|k| *k == DalekKind::Supreme)
+            {
+                let k = self.spawn_queue.remove(pos);
+                self.spawn_queue.push(k);
+            }
+        }
+        self.spawn_timer = 0.6;
+        self.wave_banner = 3.6;
+        self.boss_alive = false;
+        self.push_toast(format!("WAVE {} // DALEK INCURSION", wave));
+        audio.play(Sfx::Klaxon);
+    }
+
+    pub fn heal_between_waves(&mut self) {
+        self.player.health = (self.player.health + 22.0).min(self.player.max_health);
+    }
+
+    pub fn clear_effects(&mut self) {
+        self.enemies.clear();
+        self.bolts.clear();
+        self.beams.clear();
+        self.pickups.clear();
+        self.particles.clear();
+    }
+
+    pub fn bolt_count(&self) -> usize {
+        self.bolts.len()
+    }
+
+    pub fn nearest_bolt_distance(&self) -> f32 {
+        let p = self.player.pos + vec3(0.0, 1.1, 0.0);
+        self.bolts
+            .iter()
+            .map(|b| (b.pos - p).length())
+            .fold(f32::INFINITY, f32::min)
+    }
+
+    pub fn boss(&self) -> Option<&Enemy> {
+        self.enemies.iter().find(|e| e.kind == DalekKind::Supreme)
+    }
+
+    pub fn update(
+        &mut self,
+        dt: f32,
+        world: &World,
+        audio: &Audio,
+        input: Option<&InputState>,
+    ) -> Outcome {
+        self.time += dt;
+        self.run_time += dt;
+        self.wave_banner = (self.wave_banner - dt).max(0.0);
+        self.player.fire_cd = (self.player.fire_cd - dt).max(0.0);
+        self.player.recoil = (self.player.recoil - dt * 5.5).max(0.0);
+        self.player.damage_flash = (self.player.damage_flash - dt * 1.7).max(0.0);
+        self.player.hitmarker = (self.player.hitmarker - dt * 7.0).max(0.0);
+        self.shake = (self.shake - dt * 2.6).max(0.0);
+        self.shake_offset = if self.shake > 0.001 {
+            vec3(
+                self.rng.range(-1.0, 1.0),
+                self.rng.range(-1.0, 1.0),
+                self.rng.range(-1.0, 1.0),
+            ) * self.shake
+        } else {
+            Vec3::ZERO
+        };
+        for t in &mut self.toasts {
+            t.life -= dt;
+        }
+        self.toasts.retain(|t| t.life > 0.0);
+
+        if let Some(input) = input {
+            if self.player.alive && !self.showcase {
+                self.update_player(dt, world, audio, input);
+            }
+        }
+
+        if !self.showcase {
+            self.update_enemies(dt, world, audio);
+            self.update_bolts(dt, world, audio);
+            self.update_pickups(dt, audio);
+            self.update_spawning(dt, world, audio);
+        } else {
+            for e in &mut self.enemies {
+                e.spawn_t = (e.spawn_t + dt).min(2.0);
+                e.yaw += dt * 0.25;
+            }
+        }
+
+        self.update_particles(dt);
+        for b in &mut self.beams {
+            b.life -= dt;
+        }
+        self.beams.retain(|b| b.life > 0.0);
+
+        // ambient steam from floor vents
+        self.ambient_timer -= dt;
+        if self.ambient_timer <= 0.0 {
+            self.ambient_timer = self.rng.range(0.18, 0.45);
+            if !world.vents.is_empty() {
+                let v = world.vents[self.rng.usize(world.vents.len())];
+                let p = v + vec3(self.rng.range(-0.4, 0.4), 0.1, self.rng.range(-0.4, 0.4));
+                self.particles.push(Particle {
+                    pos: p,
+                    vel: vec3(
+                        self.rng.range(-0.06, 0.06),
+                        self.rng.range(0.16, 0.35),
+                        self.rng.range(-0.06, 0.06),
+                    ),
+                    life: self.rng.range(1.8, 3.2),
+                    max_life: 3.2,
+                    size: self.rng.range(0.22, 0.45),
+                    color: Color::new(0.55, 0.58, 0.6, 0.10),
+                    gravity: -0.03,
+                    drag: 0.8,
+                });
+            }
+        }
+
+        self.update_aim(world);
+
+        if self.player.health <= 25.0 && self.player.alive {
+            self.heartbeat_timer -= dt;
+            if self.heartbeat_timer <= 0.0 {
+                self.heartbeat_timer = 1.15;
+                audio.play_scaled(Sfx::Heartbeat, 0.9);
+            }
+        }
+
+        if !self.player.alive {
+            return Outcome::PlayerDied;
+        }
+        if self.wave_active && self.spawn_queue.is_empty() && self.enemies.is_empty() {
+            self.wave_active = false;
+            if self.wave >= MAX_WAVES {
+                return Outcome::Victory;
+            }
+            return Outcome::WaveCleared;
+        }
+        Outcome::None
+    }
+
+    fn update_player(&mut self, dt: f32, world: &World, audio: &Audio, input: &InputState) {
+        let should_fire;
+        {
+            let p = &mut self.player;
+            p.yaw += input.look.x + input.look_keys.x * 1.9 * dt;
+            p.pitch = (p.pitch + input.look.y + input.look_keys.y * 1.3 * dt).clamp(-1.42, 1.42);
+
+            let fwd = vec3(p.yaw.sin(), 0.0, -p.yaw.cos());
+            let right = vec3(p.yaw.cos(), 0.0, p.yaw.sin());
+            let mut wish = fwd * input.forward + right * input.strafe;
+            if wish.length_squared() > 1.0 {
+                wish = wish.normalize();
+            }
+            let speed = if input.sprint { 6.2 } else { 4.15 };
+            let blend = 1.0 - (-12.0 * dt).exp();
+            p.vx += (wish.x * speed - p.vx) * blend;
+            p.vz += (wish.z * speed - p.vz) * blend;
+            p.pos.x += p.vx * dt;
+            p.pos.z += p.vz * dt;
+            world.collide(&mut p.pos, PLAYER_RADIUS);
+
+            if input.jump && p.on_ground {
+                p.vy = 4.6;
+                p.on_ground = false;
+            }
+            if !p.on_ground {
+                p.vy -= 13.0 * dt;
+                p.pos.y += p.vy * dt;
+                if p.pos.y <= 0.0 {
+                    p.pos.y = 0.0;
+                    p.vy = 0.0;
+                    p.on_ground = true;
+                }
+            }
+
+            let planar_speed = (p.vx * p.vx + p.vz * p.vz).sqrt();
+            p.moving = planar_speed > 0.6;
+            let want_amp = if p.moving && p.on_ground { 1.0 } else { 0.0 };
+            p.bob_amp += (want_amp - p.bob_amp) * (1.0 - (-8.0 * dt).exp());
+            p.bob_phase += planar_speed * dt * 1.9;
+            p.aim_spread += (planar_speed * 0.004 - p.aim_spread) * (1.0 - (-5.0 * dt).exp());
+            should_fire = input.fire && p.fire_cd <= 0.0;
+        }
+        if should_fire {
+            self.fire(world, audio);
+        }
+    }
+
+    fn fire(&mut self, world: &World, audio: &Audio) {
+        let origin = self.player.eye();
+        let dir = self.player.forward();
+        let max_t = 70.0;
+        let mut best_t = world.raycast(origin, dir, max_t);
+        let mut hit: Option<(usize, bool, Vec3)> = None;
+
+        for (i, e) in self.enemies.iter().enumerate() {
+            if e.spawn_t < 0.55 {
+                continue;
+            }
+            let body_c = e.pos + vec3(0.0, 0.80 * e.scale, 0.0);
+            if let Some(t) = ray_sphere(origin, dir, body_c, 0.52 * e.scale) {
+                if t < best_t {
+                    best_t = t;
+                    hit = Some((i, false, origin + dir * t));
+                }
+            }
+            let head_c = e.pos
+                + Mat4::from_rotation_y(e.yaw).transform_vector3(vec3(
+                    0.0,
+                    1.40 * e.scale,
+                    0.22 * e.scale,
+                ));
+            if let Some(t) = ray_sphere(origin, dir, head_c, 0.24 * e.scale) {
+                if t < best_t {
+                    best_t = t;
+                    hit = Some((i, true, origin + dir * t));
+                }
+            }
+        }
+
+        self.player.fire_cd = 0.255;
+        self.player.recoil = 1.0;
+        self.player.shots += 1;
+        self.player.aim_spread = (self.player.aim_spread + 0.01).min(0.05);
+        self.shake = (self.shake + 0.025).min(0.16);
+        audio.play(Sfx::Phaser);
+
+        if let Some((idx, headshot, point)) = hit {
+            self.player.hits += 1;
+            self.player.hitmarker = 0.2;
+            let damage = if headshot { 52.0 } else { 27.0 };
+            let mut killed = false;
+            if let Some(e) = self.enemies.get_mut(idx) {
+                e.hp -= damage;
+                e.hit_flash = 0.16;
+                killed = e.hp <= 0.0;
+            }
+            self.spawn_burst(
+                point,
+                if headshot {
+                    Color::new(1.0, 0.9, 0.45, 1.0)
+                } else {
+                    Color::new(1.0, 0.55, 0.15, 1.0)
+                },
+                if headshot { 16 } else { 9 },
+                3.5,
+                0.07,
+                7.0,
+            );
+            audio.play_scaled(Sfx::Hit, 0.55);
+            if headshot {
+                self.score += 20;
+                self.push_toast("EYESTALK HIT +20");
+            }
+            if killed {
+                self.kill_enemy(idx, audio);
+            }
+        }
+
+        let start = self.muzzle_position();
+        let end = origin + dir * best_t;
+        self.beams.push(Beam {
+            start,
+            end,
+            life: 0.085,
+            max_life: 0.085,
+            color: Color::new(1.0, 0.35, 0.06, 1.0),
+        });
+    }
+
+    fn kill_enemy(&mut self, idx: usize, audio: &Audio) {
+        if idx >= self.enemies.len() {
+            return;
+        }
+        let e = self.enemies.swap_remove(idx);
+        let stats = kind_stats(e.kind);
+        self.kills += 1;
+        self.score += stats.score;
+        self.push_toast(format!("{} DESTROYED +{}", e.kind.name(), stats.score));
+        let dist = (e.pos - self.player.pos).length();
+        audio.play_scaled(Sfx::Explosion, att(dist));
+        if e.kind == DalekKind::Supreme {
+            self.boss_alive = false;
+            audio.play(Sfx::DalekVoice);
+            self.shake = 0.5;
+            for _ in 0..3 {
+                self.spawn_burst(
+                    e.pos + vec3(0.0, 1.0, 0.0),
+                    Color::new(1.0, 0.55, 0.12, 1.0),
+                    28,
+                    6.0,
+                    0.16,
+                    5.0,
+                );
+            }
+            for i in 0..2 {
+                self.pickups.push(Pickup {
+                    pos: e.pos + vec3(if i == 0 { -0.6 } else { 0.6 }, 0.0, 0.0),
+                    t: i as f32,
+                });
+            }
+        } else {
+            self.spawn_burst(
+                e.pos + vec3(0.0, 0.8, 0.0),
+                Color::new(1.0, 0.5, 0.12, 1.0),
+                30,
+                5.0,
+                0.14,
+                6.0,
+            );
+            self.spawn_burst(
+                e.pos + vec3(0.0, 0.9, 0.0),
+                Color::new(0.3, 0.3, 0.32, 1.0),
+                12,
+                2.2,
+                0.30,
+                -0.4,
+            );
+            if self.rng.chance(0.28) {
+                self.pickups.push(Pickup { pos: e.pos, t: 0.0 });
+            }
+        }
+        self.shake = (self.shake + 0.12).min(0.4);
+    }
+
+    fn update_enemies(&mut self, dt: f32, world: &World, audio: &Audio) {
+        let player_eye = self.player.eye();
+        for i in 0..self.enemies.len() {
+            let (kind, spawn_t, mut pos, mut yaw, phase) = {
+                let e = &self.enemies[i];
+                (e.kind, e.spawn_t, e.pos, e.yaw, e.phase)
+            };
+            let stats = kind_stats(kind);
+            let scale = stats.scale;
+            self.enemies[i].spawn_t = (spawn_t + dt).min(3.0);
+            self.enemies[i].hit_flash = (self.enemies[i].hit_flash - dt * 5.0).max(0.0);
+            if spawn_t < 0.65 {
+                continue;
+            }
+            let to = pos - self.player.pos;
+            let dist = (to.x * to.x + to.z * to.z).sqrt();
+            let target_yaw = if dist > 0.01 {
+                to.x.atan2(to.z) + std::f32::consts::PI
+            } else {
+                yaw
+            };
+            yaw = angle_lerp(yaw, target_yaw, 1.0 - (-5.5 * dt).exp());
+            self.enemies[i].yaw = yaw;
+
+            let los = world.line_of_sight(pos + vec3(0.0, 1.2 * scale, 0.0), player_eye);
+            let player_delta = self.player.pos - pos;
+            let player_dist =
+                (player_delta.x * player_delta.x + player_delta.z * player_delta.z).sqrt();
+            let move_vec;
+            let preferred = stats.range;
+            if player_dist > preferred || (!los && player_dist > 3.0) {
+                let desired = vec2(player_delta.x, player_delta.z).normalize_or_zero();
+                move_vec = steer_around(world, pos, desired, 0.55 * scale);
+            } else if player_dist < 3.0 {
+                move_vec = vec2(-player_delta.x, -player_delta.z).normalize_or_zero();
+            } else {
+                let side = if self.enemies[i].strafe_dir >= 0.0 {
+                    vec2(-player_delta.z, player_delta.x)
+                } else {
+                    vec2(player_delta.z, -player_delta.x)
+                };
+                move_vec = side.normalize_or_zero() * 0.7;
+                if phase.sin() > 0.985 {
+                    self.enemies[i].strafe_dir = -self.enemies[i].strafe_dir;
+                }
+            }
+            // keep a little distance between Daleks
+            let speed = stats.speed;
+            pos.x += move_vec.x * speed * dt;
+            pos.z += move_vec.y * speed * dt;
+            if phase.sin() > 0.9 && !los {
+                pos.x += move_vec.y * speed * dt * 0.4;
+                pos.z -= move_vec.x * speed * dt * 0.4;
+            }
+            world.collide(&mut pos, 0.42 * scale);
+            let pd = pos - self.player.pos;
+            let pd2 = pd.x * pd.x + pd.z * pd.z;
+            if pd2 < 0.9 * 0.9 && pd2 > 1e-6 {
+                let d = pd2.sqrt();
+                pos.x += pd.x / d * (0.9 - d);
+                pos.z += pd.z / d * (0.9 - d);
+            }
+            self.enemies[i].pos = pos;
+            self.enemies[i].phase = phase + dt * 0.55;
+
+            // fire control
+            if self.player.alive {
+                let windup = self.enemies[i].windup;
+                let mut timer = self.enemies[i].fire_timer;
+                timer -= dt;
+                if los && player_dist < 27.0 {
+                    if windup > 0.0 {
+                        let w = windup + dt;
+                        if w >= 0.42 {
+                            self.fire_bolt(i, audio);
+                            self.enemies[i].windup = 0.0;
+                            self.enemies[i].fire_timer = stats.fire_interval
+                                * self.difficulty.fire_mul()
+                                * self.rng.range(0.85, 1.3);
+                        } else {
+                            self.enemies[i].windup = w;
+                            self.enemies[i].fire_timer = timer;
+                        }
+                    } else if timer <= 0.0 {
+                        self.enemies[i].windup = 0.0001;
+                        self.enemies[i].fire_timer = 0.0;
+                    } else {
+                        self.enemies[i].fire_timer = timer;
+                    }
+                } else {
+                    self.enemies[i].windup = 0.0;
+                    self.enemies[i].fire_timer = timer.max(0.5);
+                }
+            }
+        }
+
+        // separation
+        for i in 0..self.enemies.len() {
+            for j in (i + 1)..self.enemies.len() {
+                let a = self.enemies[i].pos;
+                let b = self.enemies[j].pos;
+                let dx = b.x - a.x;
+                let dz = b.z - a.z;
+                let d2 = dx * dx + dz * dz;
+                let min_d = (self.enemies[i].scale + self.enemies[j].scale) * 0.38;
+                if d2 < min_d * min_d && d2 > 1e-5 {
+                    let d = d2.sqrt();
+                    let push = (min_d - d) * 0.5;
+                    let nx = dx / d;
+                    let nz = dz / d;
+                    self.enemies[i].pos.x -= nx * push;
+                    self.enemies[i].pos.z -= nz * push;
+                    self.enemies[j].pos.x += nx * push;
+                    self.enemies[j].pos.z += nz * push;
+                }
+            }
+        }
+    }
+
+    fn fire_bolt(&mut self, enemy_idx: usize, audio: &Audio) {
+        let e = &self.enemies[enemy_idx];
+        let stats = kind_stats(e.kind);
+        let scale = stats.scale;
+        let rot = Mat4::from_rotation_y(e.yaw);
+        let muzzle = e.pos + rot.transform_vector3(vec3(0.31 * scale, 1.06 * scale, 0.47 * scale));
+        let dist = (e.pos - self.player.pos).length();
+        let flight = (dist / stats.proj_speed).clamp(0.0, 1.2);
+        let target = self.player.eye() + vec3(self.player.vx, 0.0, self.player.vz) * flight * 0.65;
+        let base = (target - muzzle).normalize_or_zero();
+        let count = stats.burst;
+        for shot in 0..count {
+            let spread = if count == 1 {
+                self.rng.range(-0.025, 0.025)
+            } else {
+                (shot as f32 - (count as f32 - 1.0) * 0.5) * 0.06
+            };
+            let right = base.cross(Vec3::Y).normalize_or_zero();
+            let dir = (base + right * spread + Vec3::Y * self.rng.range(-0.012, 0.012)).normalize();
+            self.bolts.push(Bolt {
+                pos: muzzle,
+                vel: dir * stats.proj_speed,
+                damage: stats.damage * self.difficulty.damage_mul(),
+                color: if e.kind == DalekKind::Special {
+                    Color::new(1.0, 0.35, 0.08, 1.0)
+                } else {
+                    Color::new(0.65, 0.9, 1.0, 1.0)
+                },
+                life: 6.0,
+            });
+        }
+        audio.play_scaled(Sfx::DalekShot, att(dist));
+    }
+
+    fn update_bolts(&mut self, dt: f32, world: &World, audio: &Audio) {
+        let mut damage_total = 0.0f32;
+        let mut i = 0;
+        let player_center = self.player.pos + vec3(0.0, 0.95, 0.0);
+        let player_head = self.player.pos + vec3(0.0, 1.55, 0.0);
+        while i < self.bolts.len() {
+            let (remove, end_pos, damage) = {
+                let b = &mut self.bolts[i];
+                let prev = b.pos;
+                b.pos += b.vel * dt;
+                b.life -= dt;
+                let mut remove = b.life <= 0.0;
+                if b.pos.x.abs() > world.half_x + 0.1
+                    || b.pos.z.abs() > world.half_z + 0.1
+                    || b.pos.y < -0.1
+                    || b.pos.y > world.wall_h + 0.1
+                {
+                    remove = true;
+                }
+                if !remove {
+                    for a in &world.obstacles {
+                        if b.pos.x > a.min.x
+                            && b.pos.x < a.max.x
+                            && b.pos.z > a.min.z
+                            && b.pos.z < a.max.z
+                            && b.pos.y > a.min.y
+                            && b.pos.y < a.max.y
+                        {
+                            remove = true;
+                            break;
+                        }
+                    }
+                }
+                let mut damage = 0.0;
+                if !remove && self.player.alive {
+                    let seg = b.pos - prev;
+                    let seg_len = seg.length();
+                    if seg_len > 1e-5 {
+                        let dir = seg / seg_len;
+                        let body_hit =
+                            ray_sphere(prev, dir, player_center, 0.55).filter(|t| *t <= seg_len);
+                        let head_hit =
+                            ray_sphere(prev, dir, player_head, 0.36).filter(|t| *t <= seg_len);
+                        if body_hit.is_some() || head_hit.is_some() {
+                            damage = b.damage;
+                            remove = true;
+                        }
+                    }
+                }
+                (remove, b.pos, damage)
+            };
+            if remove {
+                self.spawn_burst(end_pos, Color::new(0.7, 0.9, 1.0, 1.0), 6, 2.4, 0.07, 3.0);
+                self.bolts.swap_remove(i);
+                damage_total += damage;
+            } else {
+                i += 1;
+            }
+        }
+        if damage_total > 0.0 {
+            self.damage_player(damage_total, audio);
+        }
+    }
+
+    fn update_pickups(&mut self, dt: f32, audio: &Audio) {
+        let mut i = 0;
+        while i < self.pickups.len() {
+            self.pickups[i].t += dt;
+            let d = self.pickups[i].pos - self.player.pos;
+            if (d.x * d.x + d.z * d.z).sqrt() < 1.2
+                && self.player.alive
+                && self.player.health < self.player.max_health
+            {
+                let pos = self.pickups[i].pos;
+                self.player.health = (self.player.health + 28.0).min(self.player.max_health);
+                self.spawn_burst(
+                    pos + vec3(0.0, 0.4, 0.0),
+                    Color::new(0.4, 1.0, 0.55, 1.0),
+                    18,
+                    2.5,
+                    0.09,
+                    1.0,
+                );
+                self.pickups.swap_remove(i);
+                self.push_toast("HULL PATCH +28");
+                audio.play(Sfx::Pickup);
+            } else {
+                i += 1;
+            }
+        }
+    }
+
+    fn update_spawning(&mut self, dt: f32, world: &World, audio: &Audio) {
+        if !self.wave_active || self.spawn_queue.is_empty() {
+            return;
+        }
+        let active_limit = 4 + (self.wave / 3) as usize;
+        if self.enemies.len() >= active_limit.min(6) {
+            return;
+        }
+        self.spawn_timer -= dt;
+        if self.spawn_timer > 0.0 {
+            return;
+        }
+        self.spawn_timer = if self.wave >= 4 { 0.85 } else { 1.15 };
+        let kind = self.spawn_queue.remove(0);
+        let stats = kind_stats(kind);
+        let spawn = world.spawn_position(&mut self.rng, self.player.pos);
+        let hp = stats.hp * self.difficulty.hp_mul();
+        self.enemies.push(Enemy {
+            kind,
+            pos: spawn,
+            yaw: 0.0,
+            hp,
+            max_hp: hp,
+            fire_timer: self.rng.range(1.2, 2.6),
+            windup: 0.0,
+            spawn_t: 0.0,
+            phase: self.rng.range(0.0, 10.0),
+            hit_flash: 0.0,
+            scale: stats.scale,
+            strafe_dir: self.rng.sign(),
+        });
+        let dist = (spawn - self.player.pos).length();
+        audio.play_scaled(Sfx::Spawn, att(dist));
+        self.spawn_burst(
+            spawn + vec3(0.0, 1.0, 0.0),
+            Color::new(0.4, 0.75, 1.0, 1.0),
+            22,
+            3.0,
+            0.12,
+            0.0,
+        );
+        if kind == DalekKind::Supreme {
+            self.boss_alive = true;
+            audio.play(Sfx::DalekVoice);
+            self.push_toast("WARNING: SUPREME DALEK DETECTED");
+        }
+    }
+
+    fn damage_player(&mut self, amount: f32, audio: &Audio) {
+        if self.showcase || !self.player.alive {
+            return;
+        }
+        if std::env::var("RD_AUTOPLAY_GOD").is_ok() {
+            return;
+        }
+        self.player.health = (self.player.health - amount).max(0.0);
+        self.player.damage_flash = (self.player.damage_flash + amount * 0.035).min(1.0);
+        self.shake = (self.shake + amount * 0.008).min(0.3);
+        audio.play_scaled(Sfx::Hurt, 0.8);
+        if self.player.health <= 0.0 {
+            self.player.alive = false;
+            audio.play(Sfx::DalekVoice);
+        }
+    }
+
+    fn update_particles(&mut self, dt: f32) {
+        for p in &mut self.particles {
+            p.life -= dt;
+            p.vel.y -= p.gravity * dt;
+            let drag = (1.0 - p.drag * dt).clamp(0.0, 1.0);
+            p.vel *= drag;
+            p.pos += p.vel * dt;
+        }
+        self.particles.retain(|p| p.life > 0.0);
+    }
+
+    fn spawn_burst(
+        &mut self,
+        pos: Vec3,
+        color: Color,
+        count: usize,
+        speed: f32,
+        size: f32,
+        gravity: f32,
+    ) {
+        for _ in 0..count {
+            let dir = vec3(
+                self.rng.range(-1.0, 1.0),
+                self.rng.range(-0.35, 1.0),
+                self.rng.range(-1.0, 1.0),
+            )
+            .normalize_or_zero();
+            let s = speed * self.rng.range(0.25, 1.0);
+            let life = self.rng.range(0.35, 1.0);
+            self.particles.push(Particle {
+                pos,
+                vel: dir * s,
+                life,
+                max_life: life,
+                size: size * self.rng.range(0.5, 1.4),
+                color,
+                gravity,
+                drag: 1.8,
+            });
+        }
+    }
+
+    fn update_aim(&mut self, world: &World) {
+        self.aim_enemy = false;
+        self.aim_head = false;
+        if !self.player.alive {
+            return;
+        }
+        let origin = self.player.eye();
+        let dir = self.player.forward();
+        let wall_t = world.raycast(origin, dir, 70.0);
+        for e in &self.enemies {
+            if e.spawn_t < 0.55 {
+                continue;
+            }
+            let body = e.pos + vec3(0.0, 0.80 * e.scale, 0.0);
+            if let Some(t) = ray_sphere(origin, dir, body, 0.52 * e.scale) {
+                if t < wall_t {
+                    self.aim_enemy = true;
+                }
+            }
+            let head = e.pos
+                + Mat4::from_rotation_y(e.yaw).transform_vector3(vec3(
+                    0.0,
+                    1.40 * e.scale,
+                    0.22 * e.scale,
+                ));
+            if let Some(t) = ray_sphere(origin, dir, head, 0.24 * e.scale) {
+                if t < wall_t {
+                    self.aim_enemy = true;
+                    self.aim_head = true;
+                }
+            }
+        }
+    }
+
+    fn push_toast(&mut self, text: impl Into<String>) {
+        self.toasts.push(Toast {
+            text: text.into(),
+            life: 3.8,
+        });
+        if self.toasts.len() > 4 {
+            self.toasts.remove(0);
+        }
+    }
+
+    pub fn camera(&self) -> Camera3D {
+        let eye = self.player.eye() + self.shake_offset;
+        let f = self.player.forward();
+        Camera3D {
+            position: eye,
+            target: eye + f,
+            up: Vec3::Y,
+            fovy: 74.0f32.to_radians(),
+            z_near: 0.035,
+            z_far: 140.0,
+            ..Default::default()
+        }
+    }
+
+    pub fn gun_transform(&self) -> Mat4 {
+        let p = &self.player;
+        let f = p.forward();
+        let r = f.cross(Vec3::Y).normalize_or_zero();
+        let u = r.cross(f);
+        let eye = p.eye();
+        let bob_x = (p.bob_phase).sin() * 0.006 * p.bob_amp;
+        let bob_y = (p.bob_phase * 2.0).cos() * 0.005 * p.bob_amp;
+        let recoil = p.recoil;
+        let pos = eye + r * (0.255 + bob_x) + u * (-0.235 + bob_y) + f * (0.54 - recoil * 0.035);
+        let rot = Mat4::from_cols(
+            r.extend(0.0),
+            u.extend(0.0),
+            (-f).extend(0.0),
+            vec4(0.0, 0.0, 0.0, 1.0),
+        );
+        let local = Mat4::from_rotation_y(-0.035)
+            * Mat4::from_rotation_x(recoil * 0.10)
+            * Mat4::from_rotation_z(0.025)
+            * Mat4::from_scale(Vec3::splat(0.82));
+        Mat4::from_translation(pos) * rot * local
+    }
+
+    pub fn muzzle_position(&self) -> Vec3 {
+        self.gun_transform()
+            .transform_point3(vec3(0.0, 0.058, -0.352))
+    }
+
+    pub fn draw_world(&self, assets: &Assets, world: &World) {
+        for e in &self.enemies {
+            let scale_anim = smoothstep(0.0, 0.65, e.spawn_t);
+            if scale_anim <= 0.001 {
+                continue;
+            }
+            let bob = (self.time * 2.3 + e.phase).sin() * 0.012;
+            let model = Mat4::from_translation(e.pos + vec3(0.0, bob, 0.0))
+                * Mat4::from_rotation_y(e.yaw)
+                * Mat4::from_scale(Vec3::splat(e.scale * scale_anim));
+            let tint = if e.hit_flash > 0.0 {
+                Color::new(2.2, 2.2, 2.0, 1.0)
+            } else {
+                WHITE
+            };
+            gfx::draw_model(&assets.dalek[e.kind.index()], model, tint);
+        }
+
+        for p in &self.pickups {
+            let bob = (self.time * 2.0 + p.t).sin() * 0.05;
+            let model = Mat4::from_translation(p.pos + vec3(0.0, 0.22 + bob, 0.0))
+                * Mat4::from_rotation_y(self.time * 1.8 + p.t * 2.0)
+                * Mat4::from_scale(Vec3::splat(1.0));
+            gfx::draw_model(&assets.medkit, model, WHITE);
+        }
+
+        for b in &self.bolts {
+            let mut mb = MeshBuilder::new();
+            let tail = b.pos - b.vel * 0.035;
+            mb.cylinder_between(
+                tail,
+                b.pos,
+                0.045,
+                6,
+                Color::new(b.color.r, b.color.g, b.color.b, 0.28),
+                true,
+            );
+            mb.cylinder_between(tail, b.pos, 0.018, 6, b.color, true);
+            let mesh = mb.dynamic_mesh(None);
+            draw_mesh(&mesh);
+        }
+
+        for b in &self.beams {
+            let a = (b.life / b.max_life).clamp(0.0, 1.0);
+            let mut mb = MeshBuilder::new();
+            mb.cylinder_between(
+                b.start,
+                b.end,
+                0.022,
+                8,
+                Color::new(b.color.r, b.color.g, b.color.b, a * 0.12),
+                true,
+            );
+            mb.cylinder_between(
+                b.start,
+                b.end,
+                0.006,
+                6,
+                Color::new(1.0, 0.92, 0.72, a),
+                true,
+            );
+            let mesh = mb.dynamic_mesh(None);
+            draw_mesh(&mesh);
+        }
+
+        gfx::draw_model(&assets.phaser, self.gun_transform(), WHITE);
+
+        let cam = self.camera();
+        let mut items = world.glow_billboards(self.time);
+        for e in &self.enemies {
+            if e.spawn_t < 0.55 {
+                continue;
+            }
+            let rot = Mat4::from_rotation_y(e.yaw);
+            let eye = e.pos
+                + rot.transform_point3(vec3(0.0, 1.42, 0.32) * e.scale)
+                + vec3(0.0, (self.time * 2.3 + e.phase).sin() * 0.012, 0.0);
+            let charge = (e.windup / 0.42).clamp(0.0, 1.0);
+            items.push(Billboard {
+                pos: eye,
+                size: 0.10 + charge * 0.10,
+                color: if e.kind == DalekKind::Supreme {
+                    Color::new(0.4, 1.0, 0.5, 0.35 + charge * 0.5)
+                } else {
+                    Color::new(0.4, 0.85, 1.0, 0.28 + charge * 0.55)
+                },
+            });
+        }
+        for p in &self.pickups {
+            items.push(Billboard {
+                pos: p.pos + vec3(0.0, 0.05, 0.0),
+                size: 0.55,
+                color: Color::new(0.3, 1.0, 0.45, 0.16),
+            });
+        }
+        for b in &self.bolts {
+            items.push(Billboard {
+                pos: b.pos,
+                size: 0.16,
+                color: with_alpha(b.color, 0.55),
+            });
+        }
+        if self.player.recoil > 0.45 {
+            items.push(Billboard {
+                pos: self.muzzle_position(),
+                size: 0.16,
+                color: Color::new(1.0, 0.65, 0.2, 0.85),
+            });
+        }
+        for b in &self.beams {
+            items.push(Billboard {
+                pos: b.end,
+                size: 0.30,
+                color: Color::new(1.0, 0.5, 0.12, 0.4),
+            });
+        }
+        gfx::draw_billboards(&items, cam.position, cam.target, &assets.tex.glow);
+
+        self.draw_particles(cam.position, cam.target, assets);
+    }
+
+    fn draw_particles(&self, cam_pos: Vec3, cam_target: Vec3, assets: &Assets) {
+        let mut items = Vec::with_capacity(self.particles.len());
+        for p in &self.particles {
+            let a = (p.life / p.max_life).clamp(0.0, 1.0);
+            let c = p.color;
+            items.push(Billboard {
+                pos: p.pos,
+                size: p.size * (0.6 + 0.4 * a),
+                color: Color::new(c.r, c.g, c.b, c.a * a),
+            });
+        }
+        gfx::draw_billboards(&items, cam_pos, cam_target, &assets.tex.glow);
+    }
+
+    pub fn draw_enemy_bars(&self, cam: &Camera3D) {
+        let mat = cam.matrix();
+        for e in &self.enemies {
+            if e.spawn_t < 0.8 || (e.hp >= e.max_hp && e.kind != DalekKind::Supreme) {
+                continue;
+            }
+            let world_pos = e.pos + vec3(0.0, 1.85 * e.scale, 0.0);
+            let clip = mat * vec4(world_pos.x, world_pos.y, world_pos.z, 1.0);
+            if clip.w <= 0.02 {
+                continue;
+            }
+            let ndc = vec3(clip.x / clip.w, clip.y / clip.w, clip.z / clip.w);
+            if ndc.x < -1.0
+                || ndc.x > 1.0
+                || ndc.y < -1.0
+                || ndc.y > 1.0
+                || ndc.z < -1.0
+                || ndc.z > 1.0
+            {
+                continue;
+            }
+            let (vw, vh) = crate::ui::dimensions();
+            let x = (ndc.x * 0.5 + 0.5) * vw;
+            let y = (1.0 - (ndc.y * 0.5 + 0.5)) * vh;
+            let w = 54.0f32;
+            let h = 4.0f32;
+            let frac = (e.hp / e.max_hp).clamp(0.0, 1.0);
+            draw_rectangle(
+                x - w / 2.0 - 1.0,
+                y - 1.0,
+                w + 2.0,
+                h + 2.0,
+                Color::new(0.0, 0.0, 0.0, 0.65),
+            );
+            draw_rectangle(
+                x - w / 2.0,
+                y,
+                w * frac,
+                h,
+                if frac > 0.5 {
+                    crate::gfx::pal::AMBER
+                } else {
+                    crate::gfx::pal::RED
+                },
+            );
+        }
+    }
+
+    pub fn draw_hud(&self, assets: &Assets) {
+        let (w, h) = crate::ui::dimensions();
+        let p = &self.player;
+
+        // HUD backing plates keep the readouts legible against the dark bay
+        draw_rectangle(
+            24.0,
+            h - 136.0,
+            500.0,
+            118.0,
+            Color::new(0.0, 0.008, 0.012, 0.30),
+        );
+        draw_rectangle(
+            w - 540.0,
+            h - 136.0,
+            516.0,
+            118.0,
+            Color::new(0.0, 0.008, 0.012, 0.30),
+        );
+        draw_rectangle(
+            24.0,
+            22.0,
+            330.0,
+            100.0,
+            Color::new(0.0, 0.008, 0.012, 0.26),
+        );
+        draw_rectangle(
+            w - 300.0,
+            22.0,
+            276.0,
+            100.0,
+            Color::new(0.0, 0.008, 0.012, 0.26),
+        );
+
+        // crosshair
+        let cx = w * 0.5;
+        let cy = h * 0.5;
+        let spread = 7.0 + p.aim_spread * 220.0 + if p.moving { 3.0 } else { 0.0 };
+        let col = if self.aim_enemy {
+            if self.aim_head {
+                crate::gfx::pal::AMBER
+            } else {
+                crate::gfx::pal::RED
+            }
+        } else {
+            Color::new(0.85, 0.9, 0.85, 0.75)
+        };
+        for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
+            let sx = cx + dx * (spread + 6.0);
+            let sy = cy + dy * (spread + 6.0);
+            draw_line(
+                sx,
+                sy,
+                sx + dx * 8.0,
+                sy + dy * 8.0,
+                4.0,
+                Color::new(0.0, 0.0, 0.0, 0.55),
+            );
+            draw_line(sx, sy, sx + dx * 8.0, sy + dy * 8.0, 2.0, col);
+        }
+        draw_circle(cx, cy, 2.4, Color::new(0.0, 0.0, 0.0, 0.6));
+        draw_circle(cx, cy, 1.5, col);
+        if p.hitmarker > 0.0 {
+            let a = (p.hitmarker / 0.2).clamp(0.0, 1.0);
+            let c = Color::new(1.0, 0.85, 0.45, a);
+            for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+                draw_line(
+                    cx + dx * 8.0,
+                    cy + dy * 8.0,
+                    cx + dx * 16.0,
+                    cy + dy * 16.0,
+                    4.0,
+                    Color::new(0.0, 0.0, 0.0, a * 0.5),
+                );
+                draw_line(
+                    cx + dx * 8.0,
+                    cy + dy * 8.0,
+                    cx + dx * 16.0,
+                    cy + dy * 16.0,
+                    2.0,
+                    c,
+                );
+            }
+        }
+
+        // health
+        let bx = 48.0;
+        let by = h - 86.0;
+        let bw = 360.0;
+        let bh = 24.0;
+        crate::font::stencil_text("HULL INTEGRITY", bx, by - 30.0, 3.0, crate::gfx::pal::AMBER);
+        draw_rectangle(
+            bx - 2.0,
+            by - 2.0,
+            bw + 4.0,
+            bh + 4.0,
+            Color::new(0.01, 0.02, 0.02, 0.8),
+        );
+        draw_rectangle(bx, by, bw, bh, Color::new(0.12, 0.03, 0.03, 0.9));
+        let frac = (p.health / p.max_health).clamp(0.0, 1.0);
+        let hc = if frac > 0.6 {
+            crate::gfx::pal::GREEN
+        } else if frac > 0.3 {
+            crate::gfx::pal::AMBER
+        } else {
+            crate::gfx::pal::RED
+        };
+        draw_rectangle(bx, by, bw * frac, bh, hc);
+        for i in 1..10 {
+            let x = bx + bw * i as f32 / 10.0;
+            draw_line(x, by, x, by + bh, 1.0, Color::new(0.0, 0.0, 0.0, 0.4));
+        }
+        crate::font::stencil_text(
+            &format!("{:03}", p.health.ceil() as i32),
+            bx + bw + 18.0,
+            by - 4.0,
+            3.8,
+            hc,
+        );
+
+        // weapon
+        let wx = w - 470.0;
+        let wy = h - 86.0;
+        crate::font::stencil_text("PHASER II", wx, wy - 30.0, 3.0, crate::gfx::pal::AMBER);
+        let ready = 1.0 - (p.fire_cd / 0.255).clamp(0.0, 1.0);
+        draw_rectangle(wx, wy, 360.0, 14.0, Color::new(0.02, 0.03, 0.04, 0.85));
+        draw_rectangle(wx, wy, 360.0 * ready, 14.0, crate::gfx::pal::CYAN);
+        crate::font::stencil_text(
+            if ready > 0.995 {
+                "BEAM READY"
+            } else {
+                "CHARGING"
+            },
+            wx,
+            wy + 26.0,
+            2.1,
+            crate::gfx::pal::CYAN,
+        );
+        crate::font::stencil_text(
+            "LMB FIRE",
+            wx + 360.0 - crate::font::stencil_width("LMB FIRE", 1.8),
+            wy + 26.0,
+            1.8,
+            with_alpha(crate::gfx::pal::WHITE, 0.5),
+        );
+
+        // score / wave
+        crate::font::stencil_text("SCORE", 44.0, 42.0, 2.3, Color::new(0.55, 0.6, 0.56, 0.9));
+        crate::font::stencil_text(
+            &format!("{:06}", self.score),
+            44.0,
+            68.0,
+            5.2,
+            crate::gfx::pal::WHITE,
+        );
+        let wave_label = format!("WAVE {}/{}", self.wave.min(MAX_WAVES), MAX_WAVES);
+        crate::font::stencil_text(
+            &wave_label,
+            w * 0.5 - crate::font::stencil_width(&wave_label, 3.8) * 0.5,
+            42.0,
+            3.8,
+            crate::gfx::pal::AMBER,
+        );
+        let rem = self.enemies.len() + self.spawn_queue.len();
+        crate::font::stencil_text(
+            "DALEKS",
+            w - 270.0,
+            42.0,
+            2.3,
+            Color::new(0.55, 0.6, 0.56, 0.9),
+        );
+        crate::font::stencil_text(
+            &format!("{:02}", rem),
+            w - 270.0,
+            68.0,
+            5.2,
+            crate::gfx::pal::RED,
+        );
+        crate::font::stencil_text(
+            "DECK 3 // CARGO BAY",
+            44.0,
+            h - 124.0,
+            1.8,
+            Color::new(0.45, 0.52, 0.5, 0.8),
+        );
+
+        // toasts
+        for (i, t) in self.toasts.iter().enumerate() {
+            let a = (t.life / 0.6).clamp(0.0, 1.0).min(0.95);
+            crate::font::stencil_text(
+                &t.text,
+                w - 44.0 - crate::font::stencil_width(&t.text, 2.2),
+                h * 0.32 + i as f32 * 30.0,
+                2.2,
+                Color::new(1.0, 0.75, 0.35, a),
+            );
+        }
+
+        // boss bar
+        if let Some(boss) = self.boss() {
+            let bw = w * 0.5;
+            let bx = (w - bw) * 0.5;
+            let by = 92.0;
+            crate::font::stencil_text_centered(
+                "SUPREME DALEK",
+                w * 0.5,
+                by - 32.0,
+                2.8,
+                crate::gfx::pal::RED,
+            );
+            draw_rectangle(bx, by, bw, 12.0, Color::new(0.08, 0.01, 0.01, 0.9));
+            draw_rectangle(
+                bx,
+                by,
+                bw * (boss.hp / boss.max_hp).clamp(0.0, 1.0),
+                12.0,
+                crate::gfx::pal::RED,
+            );
+        }
+
+        // damage + vignette
+        if p.damage_flash > 0.0 {
+            draw_rectangle(
+                0.0,
+                0.0,
+                w,
+                h,
+                Color::new(0.75, 0.02, 0.01, p.damage_flash * 0.25),
+            );
+        }
+        if p.health < 30.0 && p.alive {
+            let pulse = 0.45 + 0.25 * (self.time * 5.0).sin();
+            crate::ui::draw_vignette(
+                &assets.tex.vignette,
+                Color::new(1.0, 0.05, 0.02, 0.55 * pulse),
+            );
+        }
+
+        if self.wave_banner > 0.0 && self.wave_active {
+            let a = (self.wave_banner / 0.6).clamp(0.0, 1.0).min(1.0);
+            let title = format!("WAVE {}", self.wave);
+            let tw = crate::font::stencil_width(&title, 7.0);
+            crate::font::stencil_text(
+                &title,
+                (w - tw) * 0.5,
+                h * 0.22,
+                7.0,
+                Color::new(1.0, 0.4, 0.15, a),
+            );
+            crate::font::stencil_text_centered(
+                if self.wave == MAX_WAVES {
+                    "SUPREME DALEK SIGNATURE DETECTED"
+                } else {
+                    "DALEK INCURSION // HOLD THE BAY"
+                },
+                w * 0.5,
+                h * 0.22 + 72.0,
+                2.4,
+                Color::new(0.85, 0.85, 0.8, a * 0.8),
+            );
+        }
+    }
+
+    pub fn setup_showcase(&mut self, world: &World) {
+        self.showcase = true;
+        self.wave = 2;
+        self.wave_active = false;
+        self.spawn_queue.clear();
+        self.score = 1450;
+        self.kills = 7;
+        self.player.health = 71.0;
+        self.player.shots = 48;
+        self.player.hits = 33;
+        self.player.fire_cd = 0.0;
+        self.player.pitch = 0.01;
+        self.wave_banner = 0.0;
+        self.enemies.clear();
+        let base = self.player.pos + vec3(0.0, 0.0, -8.0);
+        for (i, (kind, offset)) in [
+            (DalekKind::Drone, vec3(-3.0, 0.0, 0.0)),
+            (DalekKind::Special, vec3(2.6, 0.0, -1.7)),
+            (DalekKind::Silver, vec3(5.3, 0.0, 1.4)),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let stats = kind_stats(*kind);
+            let pos = base + *offset;
+            let mut pos = pos;
+            pos.y = 0.0;
+            world.collide(&mut pos, 0.5);
+            self.enemies.push(Enemy {
+                kind: *kind,
+                pos,
+                yaw: (self.player.pos.x - pos.x).atan2(self.player.pos.z - pos.z),
+                hp: stats.hp * 0.72 + i as f32 * 8.0,
+                max_hp: stats.hp,
+                fire_timer: 999.0,
+                windup: if i == 0 { 0.2 } else { 0.0 },
+                spawn_t: 2.0,
+                phase: i as f32 * 2.2,
+                hit_flash: 0.0,
+                scale: stats.scale,
+                strafe_dir: 1.0,
+            });
+        }
+        // a couple of deliberately placed effects, frozen for the screenshot
+        self.particles.clear();
+        self.spawn_burst(
+            base + vec3(-3.0, 1.0, 0.0),
+            Color::new(1.0, 0.55, 0.15, 1.0),
+            18,
+            2.0,
+            0.10,
+            2.0,
+        );
+        self.beams.push(Beam {
+            start: self.muzzle_position(),
+            end: base + vec3(-3.0, 1.0, 0.0),
+            life: 20.0,
+            max_life: 20.0,
+            color: Color::new(1.0, 0.35, 0.06, 1.0),
+        });
+        self.bolts.push(Bolt {
+            pos: self.player.pos + vec3(2.7, 1.25, -4.4),
+            vel: Vec3::ZERO,
+            damage: 0.0,
+            color: Color::new(0.65, 0.9, 1.0, 1.0),
+            life: 30.0,
+        });
+        for k in 0..26 {
+            let a = k as f32 / 26.0 * std::f32::consts::TAU;
+            let life = 4.0 + (k % 5) as f32 * 0.4;
+            self.particles.push(Particle {
+                pos: base + vec3(-3.0, 1.0, 0.0),
+                vel: vec3(a.cos() * 0.9, 0.4 + (k % 3) as f32 * 0.35, a.sin() * 0.9),
+                life,
+                max_life: life,
+                size: 0.09 + (k % 4) as f32 * 0.03,
+                color: Color::new(1.0, 0.55, 0.15, 1.0),
+                gravity: 0.2,
+                drag: 0.5,
+            });
+        }
+        self.player.recoil = 0.9;
+        self.player.damage_flash = 0.15;
+        self.push_toast("SPECIAL WEAPONS DALEK DESTROYED +350");
+    }
+}
+
+fn composition(wave: u32) -> Vec<DalekKind> {
+    let mut v = Vec::new();
+    match wave {
+        1 => v.extend([DalekKind::Drone; 3]),
+        2 => {
+            v.extend([DalekKind::Drone; 4]);
+            v.push(DalekKind::Silver);
+        }
+        3 => {
+            v.extend([DalekKind::Drone; 5]);
+            v.extend([DalekKind::Silver; 2]);
+        }
+        4 => {
+            v.extend([DalekKind::Drone; 5]);
+            v.extend([DalekKind::Silver; 2]);
+            v.extend([DalekKind::Special; 2]);
+        }
+        _ => {
+            v.extend([DalekKind::Drone; 4]);
+            v.extend([DalekKind::Special; 2]);
+            v.push(DalekKind::Supreme);
+        }
+    }
+    v
+}
+
+fn steer_around(world: &World, pos: Vec3, desired: Vec2, radius: f32) -> Vec2 {
+    if desired.length_squared() < 1e-6 {
+        return desired;
+    }
+    let probe = pos + vec3(desired.x, 0.0, desired.y) * 1.5;
+    if !world.point_blocked(probe, radius + 0.2) {
+        return desired;
+    }
+    for step in 1..=6 {
+        let a = step as f32 * 0.28;
+        for sign in [1.0f32, -1.0] {
+            let (s, c) = (a * sign).sin_cos();
+            let cand = vec2(desired.x * c - desired.y * s, desired.x * s + desired.y * c);
+            let probe = pos + vec3(cand.x, 0.0, cand.y) * 1.5;
+            if !world.point_blocked(probe, radius + 0.2) {
+                return cand;
+            }
+        }
+    }
+    desired
+}
+
+fn att(dist: f32) -> f32 {
+    (1.0 / (1.0 + dist * 0.10)).clamp(0.18, 1.0)
+}
+
+fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn angle_lerp(a: f32, b: f32, t: f32) -> f32 {
+    let mut d =
+        (b - a + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+    if d < -std::f32::consts::PI {
+        d += std::f32::consts::TAU;
+    }
+    a + d * t.clamp(0.0, 1.0)
+}

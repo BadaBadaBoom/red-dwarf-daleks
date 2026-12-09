@@ -1,0 +1,137 @@
+# RED DWARF // DALEK INCURSION
+
+A small first-person 3D shooter written in Rust with [macroquad](https://macroquad.rs/).
+You are the last crew member on the mining ship *Red Dwarf*. A Dalek boarding pod has
+breached Cargo Bay 3, and the drive room needs five waves of cover before it can vent
+the bay.
+
+Everything authored for the game is built procedurally at startup: the cargo bay,
+crates, wall textures, Dalek models, the Type-II phaser, particle effects, the custom
+dot-matrix display typeface, the 1970s hard-rock soundtrack and all sound effects.
+No image, model or audio files are shipped. (Paragraph body copy uses macroquad's
+embedded UI font; every game asset is generated in code.)
+
+![Welcome screen](screenshots/welcome.jpg)
+
+## Features
+
+- **Wave-based FPS combat** in a procedurally assembled Red Dwarf cargo bay.
+- **Dalek enemies**: bronze drones, silver Daleks, Special Weapons Daleks and a
+  Supreme Dalek boss with three-round bursts.
+- **TOS-style Type-II phaser** view model, hitscan beam, recoil, muzzle flash and a
+  bonus for hitting the eyestalk.
+- **Procedural everything**: flat-shaded meshes from code, pixel-painted textures,
+  animated glow billboards, generated rock music and synthesized SFX.
+- **Resolution-independent UI**: the interface is authored on a 1920×1080 canvas and
+  scales to the window, from 720p laptops to 4K desktops.
+- **A complete screen flow**: Welcome, Mission Briefing, Field Manual (help), Settings,
+  Service Record (local high scores), Playing, Pause, Wave Intermission, Game Over and
+  Victory.
+- **Persistent settings and a local top-8 score table** in the platform config folder.
+- **Optional on-screen FPS counter**, toggled from Settings.
+- **Three difficulties**: Cadet, Standard and Exterminate.
+- Cross-platform: Linux, Windows and macOS wherever macroquad can run.
+
+## Build and run
+
+Rust stable is required.
+
+```bash
+cargo run --release
+```
+
+The first full build takes a few minutes; later launches are fast. The game starts
+fullscreen. To play windowed, press `Esc`, open **Settings**, and turn **Fullscreen**
+off. The same screen has an **FPS Display** toggle if you want a live counter while
+playing.
+
+### Platform notes
+
+- **Linux**: the audio backend needs ALSA headers at build time. On Arch install
+  `alsa-lib`; Debian/Ubuntu `libasound2-dev`; Fedora `alsa-lib-devel`. If you use a
+  tiling window manager, keep fullscreen enabled or float the window to a 16:9 tile;
+  the UI scales to any window but looks best in widescreen.
+- **Windows/macOS**: install Rust with rustup and the usual platform C/C++ build
+  tools; no extra libraries or asset files are needed.
+- **Audio** is generated into memory at launch, so the first frame may take a fraction
+  of a second longer than later frames.
+
+## Controls
+
+| Input | Action |
+| --- | --- |
+| `W A S D` | Move / strafe |
+| Mouse | Look |
+| Left mouse button | Fire phaser |
+| `Shift` | Sprint |
+| `Space` | Jump |
+| `Esc` | Pause / back |
+| Arrow keys | Look in combat; navigate menus |
+| `Enter` / `Space` | Confirm menus |
+| `←` / `→` in Settings | Adjust values |
+
+Mouse look uses relative movement and is the primary way to aim; the arrow keys are a
+fallback if pointer capture is unavailable. Aim for the Dalek eyestalk for double damage.
+Plasma bolts can be strafed and blocked by cargo crates. Hull patches restore 28
+integrity; the bay restores 22 between waves. Survive five waves to win.
+
+## Screenshots
+
+| | |
+| --- | --- |
+| ![Gameplay](screenshots/gameplay.jpg) | ![Intermission](screenshots/intermission.jpg) |
+| ![Field manual](screenshots/help.jpg) | ![Victory](screenshots/victory.jpg) |
+| ![Settings](screenshots/settings.jpg) | ![Game over](screenshots/game_over.jpg) |
+
+## How it is put together
+
+| File | Purpose |
+| --- | --- |
+| `src/main.rs` | Screen state machine, 2D UI, menu navigation, capture/autoplay helpers |
+| `src/game.rs` | Player, Dalek AI, projectiles, waves, scoring, HUD |
+| `src/world.rs` | Procedural cargo-bay layout, crates, collision, raycasting, spawn points |
+| `src/models.rs` | Procedural Dalek, Type-II phaser and medkit meshes |
+| `src/gfx.rs` | Mesh builder, flat vertex lighting, transformed model drawing, billboards |
+| `src/textures.rs` | Pixel-generated metal, grating, crates, signage, glow and vignette maps |
+| `src/audio.rs` | Procedural 1970s rock loop, ambient engine loop, all SFX, WAV encoding |
+| `src/font.rs` | Hand-drawn 5×7 stencil/dot-matrix font and in-texture stamping |
+| `src/ui.rs` | Menu widget, panels, scanlines, starfield, 2D Dalek schematic |
+| `src/settings.rs` | Cross-platform config paths, persisted settings and score table |
+| `src/rng.rs` | Small deterministic PRNG used by every generator |
+
+All geometry is built from boxes, frustums, cylinders, spheres and quads. All textures
+are painted pixel-by-pixel into `Image` buffers. The music is synthesized sample-by-sample
+(two distorted guitar layers, bass, drums, organ stabs, lead with slapback delay), written
+into WAV bytes in memory and handed to macroquad's audio backend as a looping sound.
+
+The UI is drawn through a virtual 1920×1080 camera, so layout and input hit-testing stay
+consistent at every window size. The 3D world renders at the window's native resolution.
+Settings are stored in `$XDG_CONFIG_HOME/red-dwarf-daleks/settings.cfg` on Linux,
+`%APPDATA%\red-dwarf-daleks` on Windows and
+`~/Library/Application Support/red-dwarf-daleks` on macOS; the top-8 scores live beside
+them.
+
+## Developer flags
+
+These are optional diagnostics and are not needed to play.
+
+```bash
+# Write all procedural WAVs to a folder and exit.
+RD_DUMP_AUDIO=/tmp/rd-audio cargo run --release
+
+# Capture the main screens into PNGs and exit (forces fullscreen).
+RD_CAPTURE_DIR=/tmp/rd-shots cargo run --release
+
+# Launch in a specific window size instead of fullscreen.
+RD_WINDOWED=1 RD_WINDOW_SIZE=1280x720 cargo run --release
+
+# Let a simple bot play and print wave/score telemetry (god mode optional).
+RD_AUTOPLAY=1 RD_AUTOPLAY_GOD=1 RD_AUTOPLAY_SECS=90 cargo run --release
+```
+
+## Fan project
+
+This is a non-commercial fan tribute. *Red Dwarf* and *Doctor Who* and their associated
+characters and designs belong to their respective rights holders. This project is not
+affiliated with or endorsed by the BBC or the estate of Terry Nation. All code and
+procedurally generated assets in this repository are original.

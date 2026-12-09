@@ -1,0 +1,1981 @@
+mod assets;
+mod audio;
+mod font;
+mod game;
+mod gfx;
+mod models;
+mod rng;
+mod settings;
+mod textures;
+mod ui;
+mod world;
+
+use macroquad::prelude::*;
+
+use assets::Assets;
+use audio::{Audio, Sfx};
+use game::{Game, InputState, MAX_WAVES, Outcome};
+use gfx::{pal, with_alpha};
+use models::DalekKind;
+use rng::Rng;
+use settings::{Difficulty, RunStats, ScoreEntry, Scores, Settings};
+use ui::Menu;
+use world::World;
+
+fn window_conf() -> macroquad::conf::Conf {
+    let (mut width, mut height) = (1280, 720);
+    if let Ok(size) = std::env::var("RD_WINDOW_SIZE") {
+        if let Some((w, h)) = size.split_once('x') {
+            if let (Ok(w), Ok(h)) = (w.parse::<i32>(), h.parse::<i32>()) {
+                width = w.clamp(640, 7680);
+                height = h.clamp(360, 4320);
+            }
+        }
+    }
+    macroquad::conf::Conf {
+        miniquad_conf: Conf {
+            window_title: "RED DWARF // DALEK INCURSION".to_owned(),
+            window_width: width,
+            window_height: height,
+            high_dpi: false,
+            window_resizable: true,
+            sample_count: 4,
+            ..Default::default()
+        },
+        update_on: None,
+        default_filter_mode: FilterMode::Linear,
+        draw_call_vertex_capacity: 262_144,
+        draw_call_index_capacity: 393_216,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Screen {
+    Welcome,
+    Briefing,
+    Help,
+    Settings,
+    Scores,
+    Playing,
+    Paused,
+    Intermission,
+    GameOver,
+    Victory,
+}
+
+struct CaptureScript {
+    step: usize,
+    timer: f32,
+    waiting: bool,
+    dir: String,
+}
+
+struct App {
+    assets: Assets,
+    audio: Audio,
+    settings: Settings,
+    scores: Scores,
+    world: World,
+    game: Game,
+    rng: Rng,
+    screen: Screen,
+    return_screen: Screen,
+    welcome_menu: Menu,
+    pause_menu: Menu,
+    over_menu: Menu,
+    victory_menu: Menu,
+    scores_menu: Menu,
+    briefing_t: f32,
+    settings_index: usize,
+    settings_rects: Vec<Rect>,
+    intermission_timer: f32,
+    last_stats: RunStats,
+    new_high_score: bool,
+    time: f32,
+    mouse_locked: bool,
+    mouse_skip: i32,
+    capture: Option<CaptureScript>,
+    pending_shot: Option<String>,
+    autoplay: bool,
+    autoplay_timer: f32,
+    autoplay_log: f32,
+    fps: f32,
+    fps_window: f32,
+    fps_frames: u32,
+}
+
+impl App {
+    fn new(assets: Assets, audio: Audio, settings: Settings, scores: Scores) -> Self {
+        let mut rng = Rng::from_entropy();
+        let world = World::generate(&assets.tex, &mut rng);
+        let game = Game::new(world.player_spawn, settings.difficulty, rng.next_u64());
+        Self {
+            assets,
+            audio,
+            settings,
+            scores,
+            world,
+            game,
+            rng,
+            screen: Screen::Welcome,
+            return_screen: Screen::Welcome,
+            welcome_menu: Menu::new(&[
+                "START MISSION",
+                "FIELD MANUAL",
+                "SETTINGS",
+                "SERVICE RECORD",
+                "QUIT",
+            ]),
+            pause_menu: Menu::new(&[
+                "RESUME",
+                "SETTINGS",
+                "FIELD MANUAL",
+                "RESTART MISSION",
+                "ABORT TO TITLE",
+            ]),
+            over_menu: Menu::new(&["RETRY MISSION", "SERVICE RECORD", "TITLE SCREEN"]),
+            victory_menu: Menu::new(&["NEW MISSION", "SERVICE RECORD", "TITLE SCREEN"]),
+            scores_menu: Menu::new(&["BACK"]),
+            briefing_t: 0.0,
+            settings_index: 0,
+            settings_rects: Vec::new(),
+            intermission_timer: 0.0,
+            last_stats: RunStats::default(),
+            new_high_score: false,
+            time: 0.0,
+            mouse_locked: false,
+            mouse_skip: 0,
+            capture: None,
+            pending_shot: None,
+            autoplay: false,
+            autoplay_timer: 0.0,
+            autoplay_log: 0.0,
+            fps: 0.0,
+            fps_window: 0.0,
+            fps_frames: 0,
+        }
+    }
+
+    fn apply_volumes(&mut self) {
+        self.audio.set_music_volume(self.settings.music);
+        self.audio.set_sfx_volume(self.settings.sfx);
+    }
+
+    fn lock_mouse(&mut self) {
+        if !self.mouse_locked {
+            set_cursor_grab(true);
+            show_mouse(false);
+            self.mouse_locked = true;
+            self.mouse_skip = 2;
+        }
+    }
+
+    fn unlock_mouse(&mut self) {
+        if self.mouse_locked {
+            set_cursor_grab(false);
+            show_mouse(true);
+            self.mouse_locked = false;
+        }
+    }
+
+    fn start_new_run(&mut self, briefing: bool) {
+        self.world = World::generate(&self.assets.tex, &mut self.rng);
+        self.game = Game::new(
+            self.world.player_spawn,
+            self.settings.difficulty,
+            self.rng.next_u64(),
+        );
+        self.last_stats = RunStats::default();
+        self.new_high_score = false;
+        self.intermission_timer = 0.0;
+        self.briefing_t = 0.0;
+        if briefing {
+            self.screen = Screen::Briefing;
+            self.unlock_mouse();
+        } else {
+            self.game.start_wave(1, &self.audio);
+            self.screen = Screen::Playing;
+            self.lock_mouse();
+        }
+    }
+
+    fn deploy(&mut self) {
+        if self.game.wave == 0 {
+            self.game.start_wave(1, &self.audio);
+        }
+        self.screen = Screen::Playing;
+        self.lock_mouse();
+        self.audio.play(Sfx::UiSelect);
+    }
+
+    fn enter_pause(&mut self) {
+        if self.screen == Screen::Playing {
+            self.screen = Screen::Paused;
+            self.pause_menu.selected = 0;
+            self.unlock_mouse();
+            self.audio.play(Sfx::UiSelect);
+        }
+    }
+
+    fn resume(&mut self) {
+        self.screen = Screen::Playing;
+        self.lock_mouse();
+        self.audio.play(Sfx::UiBack);
+    }
+
+    fn go_title(&mut self) {
+        self.screen = Screen::Welcome;
+        self.unlock_mouse();
+        self.welcome_menu.selected = 0;
+    }
+
+    fn open_help(&mut self, from: Screen) {
+        self.return_screen = from;
+        self.screen = Screen::Help;
+        self.unlock_mouse();
+    }
+
+    fn open_settings(&mut self, from: Screen) {
+        self.return_screen = from;
+        self.screen = Screen::Settings;
+        self.settings_index = 0;
+        self.unlock_mouse();
+    }
+
+    fn open_scores(&mut self, from: Screen) {
+        self.return_screen = from;
+        self.screen = Screen::Scores;
+        self.scores_menu.selected = 0;
+        self.unlock_mouse();
+    }
+
+    fn go_back(&mut self) {
+        self.screen = self.return_screen;
+        if self.screen == Screen::Playing {
+            self.lock_mouse();
+        } else {
+            self.unlock_mouse();
+        }
+    }
+
+    fn enter_intermission(&mut self) {
+        self.game.heal_between_waves();
+        self.screen = Screen::Intermission;
+        self.intermission_timer = 0.0;
+        self.audio.play(Sfx::Pickup);
+    }
+
+    fn next_wave(&mut self) {
+        if self.game.wave < MAX_WAVES {
+            self.game.start_wave(self.game.wave + 1, &self.audio);
+            self.screen = Screen::Playing;
+            self.lock_mouse();
+        }
+    }
+
+    fn enter_game_over(&mut self) {
+        self.last_stats = self.game.stats();
+        self.new_high_score = self.scores.record(self.last_stats).is_some();
+        self.screen = Screen::GameOver;
+        self.over_menu.selected = 0;
+        self.unlock_mouse();
+        self.audio.play(Sfx::DalekVoice);
+        self.audio.play(Sfx::Explosion);
+    }
+
+    fn enter_victory(&mut self) {
+        self.last_stats = self.game.stats();
+        self.new_high_score = self.scores.record(self.last_stats).is_some();
+        self.screen = Screen::Victory;
+        self.victory_menu.selected = 0;
+        self.unlock_mouse();
+        self.audio.play(Sfx::Victory);
+    }
+
+    fn adjust_setting(&mut self, row: usize, dir: f32) {
+        match row {
+            0 => {
+                self.settings.sensitivity = (self.settings.sensitivity + dir * 0.1).clamp(0.2, 3.0);
+            }
+            1 => {
+                self.settings.music = (self.settings.music + dir * 0.05).clamp(0.0, 1.0);
+                self.audio.set_music_volume(self.settings.music);
+            }
+            2 => {
+                self.settings.sfx = (self.settings.sfx + dir * 0.05).clamp(0.0, 1.0);
+                self.audio.set_sfx_volume(self.settings.sfx);
+            }
+            3 => {
+                let idx = self.settings.difficulty.index() as i32 + dir.signum() as i32;
+                self.settings.difficulty = Difficulty::from_index(idx.rem_euclid(3) as usize);
+                self.game.difficulty = self.settings.difficulty;
+            }
+            5 => {
+                self.settings.show_fps = !self.settings.show_fps;
+            }
+            _ => {}
+        }
+        self.audio.play(Sfx::UiMove);
+    }
+
+    fn toggle_fullscreen(&mut self) {
+        self.settings.fullscreen = !self.settings.fullscreen;
+        set_fullscreen(self.settings.fullscreen);
+        self.audio.play(Sfx::UiMove);
+    }
+
+    fn finish_settings(&mut self) {
+        self.settings.save();
+        self.settings_index = 0;
+        self.screen = self.return_screen;
+        if self.screen == Screen::Playing {
+            self.lock_mouse();
+        } else {
+            self.unlock_mouse();
+        }
+        self.audio.play(Sfx::UiSelect);
+    }
+
+    fn update_settings(&mut self) {
+        let rows = 7;
+        let mut moved = false;
+        if is_key_pressed(KeyCode::Up) || is_key_pressed(KeyCode::W) {
+            self.settings_index = (self.settings_index + rows - 1) % rows;
+            moved = true;
+        }
+        if is_key_pressed(KeyCode::Down) || is_key_pressed(KeyCode::S) {
+            self.settings_index = (self.settings_index + 1) % rows;
+            moved = true;
+        }
+        if moved {
+            self.audio.play(Sfx::UiMove);
+        }
+        if matches!(self.settings_index, 0..=3 | 5) {
+            if is_key_pressed(KeyCode::Left) || is_key_pressed(KeyCode::A) {
+                self.adjust_setting(self.settings_index, -1.0);
+            }
+            if is_key_pressed(KeyCode::Right) || is_key_pressed(KeyCode::D) {
+                self.adjust_setting(self.settings_index, 1.0);
+            }
+        }
+        if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
+            if self.settings_index == 4 {
+                self.toggle_fullscreen();
+            } else if self.settings_index == 5 {
+                self.adjust_setting(5, 1.0);
+            } else if self.settings_index == 6 {
+                self.finish_settings();
+                return;
+            }
+        }
+        if is_key_pressed(KeyCode::Escape) {
+            self.finish_settings();
+            return;
+        }
+
+        let m = ui::virtual_mouse();
+        let (mx, my) = (m.x, m.y);
+        let clicked = is_mouse_button_pressed(MouseButton::Left);
+        if clicked {
+            let rects = self.settings_rects.clone();
+            for (i, r) in rects.iter().enumerate() {
+                if mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h {
+                    self.settings_index = i;
+                    if i == 6 {
+                        self.finish_settings();
+                        return;
+                    } else if i == 5 {
+                        self.adjust_setting(5, 1.0);
+                    } else if i == 4 {
+                        self.toggle_fullscreen();
+                    } else if i == 3 {
+                        self.adjust_setting(3, 1.0);
+                    } else {
+                        let dir = if mx < r.x + r.w * 0.5 { -1.0 } else { 1.0 };
+                        self.adjust_setting(i, dir);
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    fn autoplay_input(&mut self, dt: f32) -> InputState {
+        if std::env::var("RD_AUTOPLAY_IDLE").is_ok() {
+            return InputState::default();
+        }
+        let mut input = InputState {
+            forward: 0.65,
+            strafe: (self.time * 0.9).sin() * 0.7,
+            jump: ((self.time * 0.7).sin() > 0.97),
+            sprint: false,
+            fire: true,
+            look: Vec2::ZERO,
+            look_keys: Vec2::ZERO,
+        };
+        let eye = self.game.player.eye();
+        let mut best: Option<(f32, Vec3)> = None;
+        for e in &self.game.enemies {
+            if e.spawn_t < 0.8 {
+                continue;
+            }
+            let target = e.pos + vec3(0.0, 1.15, 0.0);
+            let d = (target - eye).length();
+            if best.map_or(true, |(bd, _)| d < bd) {
+                best = Some((d, target));
+            }
+        }
+        if let Some((_, target)) = best {
+            let d = target - eye;
+            let yaw = d.x.atan2(-d.z);
+            let pitch = (d.y / (d.x * d.x + d.z * d.z).sqrt().max(0.001)).atan();
+            self.game.player.yaw = yaw;
+            self.game.player.pitch = pitch.clamp(-1.0, 1.0);
+        } else {
+            self.game.player.yaw = (self.time * 0.4).sin() * 0.8;
+            self.game.player.pitch = 0.0;
+        }
+        input.fire = true;
+        input.forward = 0.55;
+        let _ = dt;
+        input
+    }
+
+    fn update(&mut self, dt: f32) {
+        self.time += dt;
+
+        self.fps_window += get_frame_time();
+        self.fps_frames += 1;
+        if self.fps_window >= 0.5 {
+            let measured = self.fps_frames as f32 / self.fps_window;
+            self.fps = if self.fps > 0.0 {
+                self.fps * 0.4 + measured * 0.6
+            } else {
+                measured
+            };
+            self.fps_window = 0.0;
+            self.fps_frames = 0;
+        }
+
+        if self.capture.is_some() {
+            let mut fire = false;
+            let mut path = None;
+            if let Some(cap) = &mut self.capture {
+                if cap.waiting {
+                    return;
+                }
+                cap.timer += dt;
+                if cap.timer >= capture_dwell(cap.step) {
+                    path = Some(format!(
+                        "{}/{:02}_{}.png",
+                        cap.dir,
+                        cap.step + 1,
+                        capture_name(cap.step)
+                    ));
+                    cap.waiting = true;
+                    fire = true;
+                }
+            }
+            if fire {
+                self.pending_shot = path;
+                return;
+            }
+            if self.screen != Screen::Playing {
+                return;
+            }
+        }
+
+        match self.screen {
+            Screen::Welcome => {
+                let prev = self.welcome_menu.selected;
+                if let Some(i) = self.welcome_menu.update() {
+                    self.audio.play(Sfx::UiSelect);
+                    match i {
+                        0 => self.start_new_run(true),
+                        1 => self.open_help(Screen::Welcome),
+                        2 => self.open_settings(Screen::Welcome),
+                        3 => self.open_scores(Screen::Welcome),
+                        4 => std::process::exit(0),
+                        _ => {}
+                    }
+                } else if prev != self.welcome_menu.selected {
+                    self.audio.play(Sfx::UiMove);
+                }
+            }
+            Screen::Briefing => {
+                self.briefing_t += dt;
+                if is_key_pressed(KeyCode::Escape) {
+                    self.go_title();
+                } else if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
+                    if self.briefing_t < 6.8 {
+                        self.briefing_t = 6.8;
+                        self.audio.play(Sfx::UiMove);
+                    } else {
+                        self.deploy();
+                    }
+                }
+            }
+            Screen::Help => {
+                if is_key_pressed(KeyCode::Escape)
+                    || is_key_pressed(KeyCode::Enter)
+                    || is_key_pressed(KeyCode::Space)
+                {
+                    self.audio.play(Sfx::UiBack);
+                    self.go_back();
+                }
+            }
+            Screen::Settings => self.update_settings(),
+            Screen::Scores => {
+                let prev = self.scores_menu.selected;
+                if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::Enter) {
+                    self.audio.play(Sfx::UiBack);
+                    self.go_back();
+                    return;
+                }
+                if self.scores_menu.update().is_some() {
+                    self.audio.play(Sfx::UiBack);
+                    self.go_back();
+                } else if prev != self.scores_menu.selected {
+                    self.audio.play(Sfx::UiMove);
+                }
+            }
+            Screen::Playing => {
+                if is_key_pressed(KeyCode::Escape) {
+                    self.enter_pause();
+                    return;
+                }
+                let mut input = InputState::default();
+                input.forward =
+                    (is_key_down(KeyCode::W) as i32 - is_key_down(KeyCode::S) as i32) as f32;
+                input.strafe =
+                    (is_key_down(KeyCode::D) as i32 - is_key_down(KeyCode::A) as i32) as f32;
+                input.jump = is_key_pressed(KeyCode::Space);
+                input.sprint = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
+                input.look_keys = vec2(
+                    (is_key_down(KeyCode::Right) as i32 - is_key_down(KeyCode::Left) as i32) as f32,
+                    (is_key_down(KeyCode::Up) as i32 - is_key_down(KeyCode::Down) as i32) as f32,
+                );
+                input.fire = self.mouse_locked && is_mouse_button_down(MouseButton::Left);
+                if self.mouse_locked {
+                    if self.mouse_skip > 0 {
+                        self.mouse_skip -= 1;
+                    } else {
+                        // mouse_delta_position is in normalised [-1, 1] units,
+                        // not pixels. Convert back to pixels before applying
+                        // the radian-per-pixel sensitivity.
+                        let raw = -mouse_delta_position();
+                        let mut pixels =
+                            vec2(raw.x * screen_width() * 0.5, raw.y * screen_height() * 0.5);
+                        if pixels.length() > 400.0 {
+                            // discard teleport-sized spikes
+                            pixels = Vec2::ZERO;
+                        }
+                        input.look = vec2(pixels.x, -pixels.y) * 0.0022 * self.settings.sensitivity;
+                    }
+                }
+                if self.autoplay {
+                    input = self.autoplay_input(dt);
+                }
+                let outcome = self.game.update(dt, &self.world, &self.audio, Some(&input));
+                match outcome {
+                    Outcome::WaveCleared => self.enter_intermission(),
+                    Outcome::PlayerDied => {
+                        self.enter_game_over();
+                        if self.autoplay {
+                            println!(
+                                "AUTO RESULT: player died wave={} score={} kills={} health={:.0}",
+                                self.game.wave,
+                                self.game.score,
+                                self.game.kills,
+                                self.game.player.health
+                            );
+                            std::process::exit(0);
+                        }
+                    }
+                    Outcome::Victory => {
+                        self.enter_victory();
+                        if self.autoplay {
+                            println!(
+                                "AUTO RESULT: victory score={} kills={} hits={}/{}",
+                                self.game.score,
+                                self.game.kills,
+                                self.game.player.hits,
+                                self.game.player.shots
+                            );
+                            std::process::exit(0);
+                        }
+                    }
+                    Outcome::None => {}
+                }
+                if self.autoplay {
+                    self.autoplay_timer += dt;
+                    self.autoplay_log -= dt;
+                    if self.autoplay_log <= 0.0 {
+                        self.autoplay_log = 2.0;
+                        println!(
+                            "AUTO t={:.1} wave={} enemies={} hp={:.0} score={} kills={} bolts={} nearest={:.1} pos=({:.1},{:.1},{:.1})",
+                            self.autoplay_timer,
+                            self.game.wave,
+                            self.game.enemies.len(),
+                            self.game.player.health,
+                            self.game.score,
+                            self.game.kills,
+                            self.game.bolt_count(),
+                            self.game.nearest_bolt_distance(),
+                            self.game.player.pos.x,
+                            self.game.player.pos.y,
+                            self.game.player.pos.z,
+                        );
+                    }
+                    let limit = std::env::var("RD_AUTOPLAY_SECS")
+                        .ok()
+                        .and_then(|v| v.parse::<f32>().ok())
+                        .unwrap_or(60.0);
+                    if self.autoplay_timer > limit {
+                        println!(
+                            "AUTO RESULT: timeout wave={} score={} kills={} health={:.0}",
+                            self.game.wave,
+                            self.game.score,
+                            self.game.kills,
+                            self.game.player.health
+                        );
+                        std::process::exit(0);
+                    }
+                }
+            }
+            Screen::Paused => {
+                if is_key_pressed(KeyCode::Escape) {
+                    self.resume();
+                    return;
+                }
+                let prev = self.pause_menu.selected;
+                if let Some(i) = self.pause_menu.update() {
+                    self.audio.play(Sfx::UiSelect);
+                    match i {
+                        0 => self.resume(),
+                        1 => self.open_settings(Screen::Paused),
+                        2 => self.open_help(Screen::Paused),
+                        3 => self.start_new_run(true),
+                        4 => self.go_title(),
+                        _ => {}
+                    }
+                } else if prev != self.pause_menu.selected {
+                    self.audio.play(Sfx::UiMove);
+                }
+            }
+            Screen::Intermission => {
+                self.intermission_timer += dt;
+                if is_key_pressed(KeyCode::Enter)
+                    || is_key_pressed(KeyCode::Space)
+                    || self.intermission_timer > 6.0
+                {
+                    self.next_wave();
+                }
+            }
+            Screen::GameOver => {
+                if is_key_pressed(KeyCode::Escape) {
+                    self.go_title();
+                    return;
+                }
+                let prev = self.over_menu.selected;
+                if let Some(i) = self.over_menu.update() {
+                    self.audio.play(Sfx::UiSelect);
+                    match i {
+                        0 => self.start_new_run(false),
+                        1 => self.open_scores(Screen::GameOver),
+                        2 => self.go_title(),
+                        _ => {}
+                    }
+                } else if prev != self.over_menu.selected {
+                    self.audio.play(Sfx::UiMove);
+                }
+            }
+            Screen::Victory => {
+                if is_key_pressed(KeyCode::Escape) {
+                    self.go_title();
+                    return;
+                }
+                let prev = self.victory_menu.selected;
+                if let Some(i) = self.victory_menu.update() {
+                    self.audio.play(Sfx::UiSelect);
+                    match i {
+                        0 => self.start_new_run(false),
+                        1 => self.open_scores(Screen::Victory),
+                        2 => self.go_title(),
+                        _ => {}
+                    }
+                } else if prev != self.victory_menu.selected {
+                    self.audio.play(Sfx::UiMove);
+                }
+            }
+        }
+    }
+
+    fn start_capture(&mut self, dir: String) {
+        let _ = std::fs::create_dir_all(&dir);
+        self.capture = Some(CaptureScript {
+            step: 0,
+            timer: 0.0,
+            waiting: false,
+            dir,
+        });
+        self.unlock_mouse();
+        self.setup_capture_step(0);
+    }
+
+    fn setup_capture_step(&mut self, step: usize) {
+        self.unlock_mouse();
+        match step {
+            0 => {
+                self.screen = Screen::Welcome;
+            }
+            1 => {
+                self.briefing_t = 6.8;
+                self.screen = Screen::Briefing;
+            }
+            2 => {
+                self.return_screen = Screen::Welcome;
+                self.screen = Screen::Help;
+            }
+            3 => {
+                self.return_screen = Screen::Welcome;
+                self.settings_index = 0;
+                self.screen = Screen::Settings;
+            }
+            4 => {
+                self.return_screen = Screen::Welcome;
+                self.screen = Screen::Scores;
+                self.scores.entries = vec![
+                    ScoreEntry {
+                        score: 9840,
+                        wave: 5,
+                        kills: 27,
+                        accuracy: 0.69,
+                        stamp: 1,
+                    },
+                    ScoreEntry {
+                        score: 6100,
+                        wave: 5,
+                        kills: 31,
+                        accuracy: 0.52,
+                        stamp: 2,
+                    },
+                    ScoreEntry {
+                        score: 4210,
+                        wave: 5,
+                        kills: 28,
+                        accuracy: 0.50,
+                        stamp: 3,
+                    },
+                    ScoreEntry {
+                        score: 1450,
+                        wave: 3,
+                        kills: 7,
+                        accuracy: 0.69,
+                        stamp: 4,
+                    },
+                ];
+            }
+            5 => {
+                self.start_new_run(false);
+                self.game.setup_showcase(&self.world);
+                self.screen = Screen::Playing;
+                self.unlock_mouse();
+            }
+            6 => {
+                self.screen = Screen::Paused;
+                self.pause_menu.selected = 0;
+            }
+            7 => {
+                self.screen = Screen::Intermission;
+                self.game.wave = 3;
+                self.game.score = 1450;
+                self.game.kills = 7;
+                self.game.clear_effects();
+                self.intermission_timer = 1.8;
+            }
+            8 => {
+                self.last_stats = self.game.stats();
+                self.last_stats.score = 1450;
+                self.last_stats.seconds = 512.0;
+                self.last_stats.kills = 7;
+                self.over_menu.selected = 0;
+                self.new_high_score = true;
+                self.screen = Screen::GameOver;
+            }
+            9 => {
+                self.last_stats = RunStats {
+                    score: 9840,
+                    wave: 5,
+                    kills: 27,
+                    shots: 151,
+                    hits: 104,
+                    seconds: 512.0,
+                };
+                self.victory_menu.selected = 0;
+                self.new_high_score = true;
+                self.game.clear_effects();
+                self.screen = Screen::Victory;
+            }
+            _ => {
+                std::process::exit(0);
+            }
+        }
+    }
+
+    fn capture_saved(&mut self) {
+        let next = {
+            let Some(cap) = &mut self.capture else {
+                return;
+            };
+            if !cap.waiting {
+                return;
+            }
+            cap.step += 1;
+            cap.timer = 0.0;
+            cap.waiting = false;
+            cap.step
+        };
+        if next >= 10 {
+            std::process::exit(0);
+        }
+        self.setup_capture_step(next);
+    }
+
+    // ------------------------------------------------------------------ draw
+
+    fn draw(&mut self) {
+        clear_background(Color::new(0.006, 0.008, 0.012, 1.0));
+        match self.screen {
+            Screen::Welcome => self.draw_welcome(),
+            Screen::Briefing => self.draw_briefing(),
+            Screen::Help => self.draw_help(),
+            Screen::Settings => self.draw_settings(),
+            Screen::Scores => self.draw_scores(),
+            Screen::Playing => self.draw_playing(),
+            Screen::Paused => self.draw_paused(),
+            Screen::Intermission => self.draw_intermission(),
+            Screen::GameOver => self.draw_game_over(),
+            Screen::Victory => self.draw_victory(),
+        }
+        ui::draw_scanlines(if self.screen == Screen::Playing {
+            0.028
+        } else {
+            0.05
+        });
+        ui::end_ui();
+    }
+
+    fn draw_demo_scene(&self) {
+        let t = self.time;
+        let pos = vec3(
+            -0.8 + (t * 0.12).sin() * 1.3,
+            2.55 + (t * 0.27).sin() * 0.08,
+            8.8 - (t * 0.05).sin() * 0.5,
+        );
+        let target = vec3(0.8, 1.2, 0.5);
+        let cam = Camera3D {
+            position: pos,
+            target,
+            up: Vec3::Y,
+            fovy: 60.0f32.to_radians(),
+            z_near: 0.05,
+            z_far: 120.0,
+            ..Default::default()
+        };
+        set_camera(&cam);
+        self.world.draw();
+
+        let model = Mat4::from_translation(vec3(2.4, 0.0, 0.5))
+            * Mat4::from_rotation_y(t * 0.22 + 0.7)
+            * Mat4::from_scale(Vec3::splat(1.22));
+        gfx::draw_model(&self.assets.dalek[DalekKind::Drone.index()], model, WHITE);
+        let model2 = Mat4::from_translation(vec3(-0.6, 0.0, -3.4))
+            * Mat4::from_rotation_y(0.9 + (t * 0.1).sin() * 0.1)
+            * Mat4::from_scale(Vec3::splat(1.0));
+        gfx::draw_model(&self.assets.dalek[DalekKind::Silver.index()], model2, WHITE);
+
+        let mut items = self.world.glow_billboards(t);
+        let eye_local = vec3(0.0, 1.42, 0.33) * 1.22;
+        let eye =
+            vec3(2.4, 0.0, 0.5) + Mat4::from_rotation_y(t * 0.22 + 0.7).transform_point3(eye_local);
+        items.push(gfx::Billboard {
+            pos: eye,
+            size: 0.13,
+            color: Color::new(0.35, 0.85, 1.0, 0.65),
+        });
+        gfx::draw_billboards(&items, cam.position, cam.target, &self.assets.tex.glow);
+        set_default_camera();
+    }
+
+    fn draw_welcome(&mut self) {
+        self.draw_demo_scene();
+        ui::begin_ui();
+        let (w, h) = ui::dimensions();
+        ui::draw_vignette(&self.assets.tex.vignette, WHITE);
+        ui::draw_sidebar_shade();
+        draw_rectangle(0.0, 0.0, w, h, Color::new(0.0, 0.0, 0.0, 0.14));
+
+        // header details
+        font::stencil_text(
+            "DEEP SPACE VESSEL // JMC",
+            w * 0.07,
+            h * 0.055,
+            1.8,
+            with_alpha(pal::AMBER, 0.7),
+        );
+        font::stencil_text(
+            "PROCEDURAL ASSET BUILD 01",
+            w - 370.0,
+            h * 0.055,
+            1.6,
+            with_alpha(pal::WHITE, 0.4),
+        );
+        draw_line(
+            w * 0.07,
+            h * 0.085,
+            w * 0.43,
+            h * 0.085,
+            2.0,
+            with_alpha(pal::RED, 0.8),
+        );
+
+        font::stencil_text_glitch("RED DWARF", w * 0.07, h * 0.12, 11.5, pal::WHITE, self.time);
+        font::stencil_text("DALEK INCURSION", w * 0.072, h * 0.255, 4.6, pal::AMBER);
+        draw_line(
+            w * 0.07,
+            h * 0.31,
+            w * 0.43,
+            h * 0.31,
+            1.0,
+            with_alpha(pal::AMBER, 0.4),
+        );
+
+        self.welcome_menu.draw(w * 0.07, h * 0.40, 480.0, 54.0, 8.0);
+
+        let by = h - 96.0;
+        font::stencil_text(
+            "SURVIVE FIVE ASSAULT WAVES // CARGO BAY 3",
+            w * 0.07,
+            by,
+            1.7,
+            with_alpha(pal::WHITE, 0.55),
+        );
+        font::stencil_text(
+            "WASD MOVE   MOUSE LOOK   LMB FIRE   ESC PAUSE",
+            w * 0.07,
+            by + 26.0,
+            1.6,
+            with_alpha(pal::WHITE, 0.38),
+        );
+        font::stencil_text(
+            "UP/DOWN SELECT // ENTER CONFIRM",
+            w * 0.07,
+            by + 52.0,
+            1.5,
+            with_alpha(pal::AMBER, 0.65),
+        );
+        font::stencil_text(
+            "A FAN TRIBUTE // ALL ASSETS GENERATED IN CODE",
+            w - 500.0,
+            h - 30.0,
+            1.3,
+            with_alpha(pal::WHITE, 0.28),
+        );
+    }
+
+    fn draw_briefing(&self) {
+        ui::begin_ui();
+        ui::draw_starfield(self.time);
+        let (w, h) = ui::dimensions();
+        font::stencil_text_glitch(
+            "MISSION BRIEFING",
+            w * 0.07,
+            42.0,
+            5.4,
+            pal::WHITE,
+            self.time,
+        );
+        font::stencil_text(
+            "RED DWARF // CARGO BAY 3 // DECK 3",
+            w * 0.072,
+            102.0,
+            2.0,
+            pal::AMBER,
+        );
+
+        let px = w * 0.07;
+        let py = 150.0;
+        let pw = w * 0.58;
+        let ph = h * 0.66;
+        ui::draw_panel(px, py, pw, ph, 0.72);
+        font::stencil_text(
+            "DISTRESS LOG // 03:14",
+            px + 34.0,
+            py + 28.0,
+            2.0,
+            with_alpha(pal::AMBER, 0.8),
+        );
+        draw_line(
+            px + 34.0,
+            py + 54.0,
+            px + pw - 34.0,
+            py + 54.0,
+            1.0,
+            with_alpha(pal::AMBER, 0.3),
+        );
+
+        let lines = [
+            "Deep space. The mining ship Red Dwarf is on silent running.",
+            "",
+            "Lister is in stasis. The Cat is asleep. Kryten is polishing",
+            "something. Rimmer is... being Rimmer.",
+            "",
+            "A Dalek boarding pod has breached the outer hull and",
+            "seized Cargo Bay 3. Emergency venting is authorised in",
+            "five assault waves.",
+            "",
+            "Hold the bay. Protect the drive room.",
+            "Survive. Do not be exterminated.",
+        ];
+        let full: String = lines.join("\n");
+        let reveal = (self.briefing_t * 62.0) as usize;
+        let shown: String = full.chars().take(reveal).collect();
+        ui::draw_wrapped(
+            &shown,
+            px + 34.0,
+            py + 92.0,
+            pw - 68.0,
+            26.0,
+            37.0,
+            pal::WHITE,
+        );
+        if reveal < full.chars().count() && ui::blinking(self.time) {
+            draw_rectangle(px + 34.0, py + ph - 64.0, 14.0, 24.0, pal::AMBER);
+        }
+
+        let band_y = py + ph - 160.0;
+        draw_line(
+            px + 34.0,
+            band_y,
+            px + pw - 34.0,
+            band_y,
+            1.0,
+            with_alpha(pal::AMBER, 0.25),
+        );
+        font::stencil_text(
+            "MISSION PARAMETERS",
+            px + 34.0,
+            band_y + 16.0,
+            1.8,
+            with_alpha(pal::AMBER, 0.7),
+        );
+        let params = [
+            ("OBJECTIVE", "HOLD FOR 5 WAVES"),
+            ("LOADOUT", "TYPE-II PHASER"),
+            ("SUPPORT", "HULL PATCHES"),
+        ];
+        for (i, (label, value)) in params.iter().enumerate() {
+            let cx = px + 34.0 + i as f32 * (pw - 68.0) / 3.0;
+            font::stencil_text(label, cx, band_y + 48.0, 1.4, with_alpha(pal::WHITE, 0.45));
+            font::stencil_text(value, cx, band_y + 70.0, 2.0, pal::WHITE);
+        }
+
+        let rx = w * 0.69;
+        let rw = w * 0.24;
+        ui::draw_panel(rx, py, rw, ph, 0.62);
+        font::stencil_text("THREAT PROFILE", rx + 26.0, py + 28.0, 2.0, pal::RED);
+        draw_line(
+            rx + 26.0,
+            py + 54.0,
+            rx + rw - 26.0,
+            py + 54.0,
+            1.0,
+            with_alpha(pal::RED, 0.3),
+        );
+        ui::draw_dalek_schematic(
+            rx + rw * 0.5,
+            py + ph - 92.0,
+            ph * 0.46,
+            pal::RED,
+            pal::AMBER,
+        );
+        font::stencil_text("DALEK DRONE", rx + 26.0, py + 72.0, 2.4, pal::WHITE);
+        font::stencil_text(
+            "ARMOUR: HEAVY",
+            rx + 26.0,
+            py + 100.0,
+            1.6,
+            with_alpha(pal::WHITE, 0.6),
+        );
+        font::stencil_text(
+            "WEAKNESS: EYESTALK",
+            rx + 26.0,
+            py + 122.0,
+            1.6,
+            with_alpha(pal::AMBER, 0.8),
+        );
+        font::stencil_text("THREAT: EXTREME", rx + 26.0, py + 144.0, 1.6, pal::RED);
+        font::stencil_text(
+            "ENGAGEMENT: 5 WAVES",
+            rx + 26.0,
+            py + ph - 116.0,
+            1.4,
+            with_alpha(pal::WHITE, 0.5),
+        );
+        font::stencil_text(
+            "EVAC: NOT AUTHORISED",
+            rx + 26.0,
+            py + ph - 94.0,
+            1.4,
+            with_alpha(pal::WHITE, 0.5),
+        );
+        font::stencil_text("STATUS: HOSTILE", rx + 26.0, py + ph - 72.0, 1.4, pal::RED);
+
+        let prompt = if self.briefing_t < 6.8 {
+            "ENTER TO SKIP TRANSMISSION"
+        } else {
+            "ENTER TO DEPLOY"
+        };
+        font::stencil_text_centered(prompt, w * 0.5, h - 66.0, 2.4, pal::AMBER);
+        font::stencil_text_centered(
+            "ESC TO STAND DOWN",
+            w * 0.5,
+            h - 34.0,
+            1.6,
+            with_alpha(pal::WHITE, 0.4),
+        );
+    }
+
+    fn draw_help(&self) {
+        ui::begin_ui();
+        ui::draw_starfield(self.time);
+        let (w, h) = ui::dimensions();
+        font::stencil_text_glitch("FIELD MANUAL", w * 0.06, 42.0, 5.4, pal::WHITE, self.time);
+        font::stencil_text(
+            "CREW SURVIVAL NOTES // TYPE-II PHASER",
+            w * 0.062,
+            102.0,
+            2.0,
+            pal::AMBER,
+        );
+
+        let px = w * 0.06;
+        let py = 140.0;
+        let pw = w * 0.88;
+        let ph = h - 300.0;
+        ui::draw_panel(px, py, pw, ph, 0.66);
+        let left_x = px + 44.0;
+        let right_x = px + pw * 0.51;
+        let top = py + 40.0;
+
+        font::stencil_text("MOVEMENT", left_x, top, 2.6, pal::AMBER);
+        draw_line(
+            left_x,
+            top + 32.0,
+            left_x + 560.0,
+            top + 32.0,
+            1.0,
+            with_alpha(pal::AMBER, 0.25),
+        );
+        ui::draw_keycap(left_x + 54.0, top + 52.0, "W", 36.0);
+        ui::draw_keycap(left_x + 12.0, top + 92.0, "A", 36.0);
+        ui::draw_keycap(left_x + 54.0, top + 92.0, "S", 36.0);
+        ui::draw_keycap(left_x + 96.0, top + 92.0, "D", 36.0);
+        ui::draw_wrapped(
+            "WALK / STRAFE\nSPRINT: HOLD SHIFT\nJUMP: SPACE\nLOOK: MOUSE / ARROWS",
+            left_x + 168.0,
+            top + 74.0,
+            360.0,
+            22.0,
+            31.0,
+            pal::WHITE,
+        );
+
+        font::stencil_text("COMBAT", left_x, top + 206.0, 2.6, pal::AMBER);
+        draw_line(
+            left_x,
+            top + 238.0,
+            left_x + 560.0,
+            top + 238.0,
+            1.0,
+            with_alpha(pal::AMBER, 0.25),
+        );
+        ui::draw_keycap(left_x + 12.0, top + 258.0, "LMB", 86.0);
+        font::stencil_text(
+            "FIRE TYPE-II PHASER",
+            left_x + 118.0,
+            top + 272.0,
+            1.9,
+            pal::WHITE,
+        );
+        ui::draw_keycap(left_x + 12.0, top + 304.0, "ESC", 86.0);
+        font::stencil_text(
+            "PAUSE / SYSTEM MENU",
+            left_x + 118.0,
+            top + 318.0,
+            1.9,
+            pal::WHITE,
+        );
+        ui::draw_wrapped(
+            "The beam is a hitscan weapon. Aim at the eyestalk for a damage bonus. Daleks are armoured: keep moving, use cargo crates for cover and watch for plasma bolts.",
+            left_x,
+            top + 374.0,
+            600.0,
+            22.0,
+            31.0,
+            with_alpha(pal::WHITE, 0.85),
+        );
+
+        font::stencil_text("TACTICAL NOTES", right_x, top, 2.6, pal::AMBER);
+        draw_line(
+            right_x,
+            top + 32.0,
+            right_x + 580.0,
+            top + 32.0,
+            1.0,
+            with_alpha(pal::AMBER, 0.25),
+        );
+        ui::draw_wrapped(
+            "Dalek plasma bolts are slow enough to dodge. Strafe constantly; solid cargo blocks their line of sight.\n\nA Dalek's eyestalk is its weak point. Precision hits deal double damage.\n\nThe Supreme Dalek fires three-round bursts. Break line of sight between volleys.\n\nHull patches restore 28 integrity. The bay repairs 22 hull between waves.\n\nSurvive five waves and the drive room will vent the cargo bay.",
+            right_x,
+            top + 72.0,
+            580.0,
+            23.0,
+            34.0,
+            pal::WHITE,
+        );
+
+        draw_line(
+            px + 40.0,
+            py + ph - 70.0,
+            px + pw - 40.0,
+            py + ph - 70.0,
+            1.0,
+            with_alpha(pal::RED, 0.35),
+        );
+        font::stencil_text(
+            "REMEMBER: KEEP MOVING // COVER BREAKS DALEK LINE OF SIGHT // AIM FOR THE EYESTALK",
+            px + 44.0,
+            py + ph - 48.0,
+            1.9,
+            with_alpha(pal::AMBER, 0.8),
+        );
+
+        font::stencil_text_centered("ENTER / ESC TO RETURN", w * 0.5, h - 54.0, 2.0, pal::AMBER);
+    }
+
+    fn draw_settings(&mut self) {
+        ui::begin_ui();
+        ui::draw_starfield(self.time);
+        let (w, h) = ui::dimensions();
+        font::stencil_text_glitch("SYSTEM CONFIG", w * 0.16, 42.0, 5.4, pal::WHITE, self.time);
+        font::stencil_text(
+            "HOLOGRAPHIC CONTROL INTERFACE",
+            w * 0.162,
+            102.0,
+            2.0,
+            pal::AMBER,
+        );
+
+        let px = w * 0.16;
+        let py = 140.0;
+        let pw = w * 0.68;
+        let ph = h * 0.62;
+        ui::draw_panel(px, py, pw, ph, 0.7);
+        self.settings_rects.clear();
+
+        let row_h = 62.0;
+        let gap = 8.0;
+        let start_y = py + 28.0;
+        for i in 0..7 {
+            let r = Rect::new(
+                px + 28.0,
+                start_y + i as f32 * (row_h + gap),
+                pw - 56.0,
+                row_h,
+            );
+            self.settings_rects.push(r);
+            let selected = i == self.settings_index;
+            if selected {
+                draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.35, 0.025, 0.02, 0.5));
+                draw_rectangle(r.x, r.y, 3.0, r.h, pal::RED);
+            }
+            let label = match i {
+                0 => "MOUSE SENSITIVITY",
+                1 => "MUSIC VOLUME",
+                2 => "EFFECTS VOLUME",
+                3 => "DALEK DIFFICULTY",
+                4 => "FULLSCREEN",
+                5 => "FPS DISPLAY",
+                _ => "SAVE & RETURN",
+            };
+            let label_col = if selected {
+                pal::WHITE
+            } else {
+                with_alpha(pal::WHITE, 0.6)
+            };
+            font::stencil_text(label, r.x + 24.0, r.y + 19.0, 2.4, label_col);
+
+            match i {
+                0 | 1 | 2 => {
+                    let (val, value) = match i {
+                        0 => (
+                            self.settings.sensitivity,
+                            format!("{:.1}", self.settings.sensitivity),
+                        ),
+                        1 => (
+                            self.settings.music,
+                            format!("{:03}%", (self.settings.music * 100.0) as i32),
+                        ),
+                        _ => (
+                            self.settings.sfx,
+                            format!("{:03}%", (self.settings.sfx * 100.0) as i32),
+                        ),
+                    };
+                    let frac = match i {
+                        0 => (val - 0.2) / 2.8,
+                        _ => val,
+                    };
+                    let bx = r.x + r.w - 470.0;
+                    let by = r.y + 24.0;
+                    let bw = 300.0;
+                    draw_rectangle(bx, by, bw, 12.0, Color::new(0.02, 0.03, 0.04, 0.9));
+                    draw_rectangle(
+                        bx,
+                        by,
+                        bw * frac.clamp(0.0, 1.0),
+                        12.0,
+                        if selected { pal::AMBER } else { pal::AMBER_DIM },
+                    );
+                    draw_rectangle(
+                        bx + bw * frac.clamp(0.0, 1.0) - 2.0,
+                        by - 5.0,
+                        5.0,
+                        22.0,
+                        pal::WHITE,
+                    );
+                    font::stencil_text(
+                        &value,
+                        r.x + r.w - 140.0,
+                        r.y + 19.0,
+                        2.2,
+                        if selected { pal::AMBER } else { pal::WHITE },
+                    );
+                }
+                3 => {
+                    let bx = r.x + r.w - 565.0;
+                    let labels = ["CADET", "STANDARD", "EXTERMINATE"];
+                    for (k, lab) in labels.iter().enumerate() {
+                        let active = k == self.settings.difficulty.index();
+                        let b = Rect::new(bx + k as f32 * 178.0, r.y + 16.0, 170.0, 30.0);
+                        draw_rectangle(
+                            b.x,
+                            b.y,
+                            b.w,
+                            b.h,
+                            if active {
+                                Color::new(0.5, 0.16, 0.06, 0.75)
+                            } else {
+                                Color::new(0.05, 0.07, 0.08, 0.8)
+                            },
+                        );
+                        draw_rectangle_lines(
+                            b.x,
+                            b.y,
+                            b.w,
+                            b.h,
+                            1.0,
+                            if active {
+                                pal::AMBER
+                            } else {
+                                with_alpha(pal::WHITE, 0.25)
+                            },
+                        );
+                        font::stencil_text(
+                            lab,
+                            b.x + (170.0 - font::stencil_width(lab, 1.9)) * 0.5,
+                            b.y + 10.0,
+                            1.9,
+                            if active {
+                                pal::WHITE
+                            } else {
+                                with_alpha(pal::WHITE, 0.55)
+                            },
+                        );
+                    }
+                }
+                4 | 5 => {
+                    let enabled = if i == 4 {
+                        self.settings.fullscreen
+                    } else {
+                        self.settings.show_fps
+                    };
+                    let value = if enabled { "ON" } else { "OFF" };
+                    font::stencil_text(
+                        value,
+                        r.x + r.w - 110.0,
+                        r.y + 19.0,
+                        2.4,
+                        if selected { pal::AMBER } else { pal::WHITE },
+                    );
+                }
+                _ => {
+                    font::stencil_text(
+                        "BACK",
+                        r.x + r.w - 120.0,
+                        r.y + 20.0,
+                        1.9,
+                        with_alpha(pal::WHITE, 0.55),
+                    );
+                }
+            }
+        }
+
+        let note_y = py + ph - 70.0;
+        draw_line(
+            px + 28.0,
+            note_y - 14.0,
+            px + pw - 28.0,
+            note_y - 14.0,
+            1.0,
+            with_alpha(pal::AMBER, 0.25),
+        );
+        ui::draw_wrapped(
+            self.settings.difficulty.description(),
+            px + 30.0,
+            note_y,
+            pw - 60.0,
+            20.0,
+            26.0,
+            with_alpha(pal::WHITE, 0.7),
+        );
+        font::stencil_text(
+            "UP/DOWN SELECT // LEFT/RIGHT ADJUST // ENTER CONFIRM // ESC BACK",
+            px + 30.0,
+            note_y + 38.0,
+            1.5,
+            with_alpha(pal::AMBER, 0.6),
+        );
+    }
+
+    fn draw_scores(&mut self) {
+        ui::begin_ui();
+        ui::draw_starfield(self.time);
+        let (w, h) = ui::dimensions();
+        font::stencil_text_glitch("SERVICE RECORD", w * 0.14, 42.0, 5.4, pal::WHITE, self.time);
+        font::stencil_text(
+            "RED DWARF CREW COMBAT LOG // TOP RUNS",
+            w * 0.142,
+            102.0,
+            2.0,
+            pal::AMBER,
+        );
+
+        let px = w * 0.14;
+        let py = 150.0;
+        let pw = w * 0.72;
+        let ph = h * 0.58;
+        ui::draw_panel(px, py, pw, ph, 0.7);
+
+        let cols = [
+            (px + 34.0, "RANK"),
+            (px + 150.0, "SCORE"),
+            (px + 360.0, "WAVE"),
+            (px + 500.0, "KILLS"),
+            (px + 650.0, "ACCURACY"),
+        ];
+        for (x, label) in cols {
+            font::stencil_text(label, x, py + 30.0, 2.0, with_alpha(pal::AMBER, 0.8));
+        }
+        draw_line(
+            px + 30.0,
+            py + 64.0,
+            px + pw - 30.0,
+            py + 64.0,
+            1.0,
+            with_alpha(pal::AMBER, 0.3),
+        );
+
+        if self.scores.entries.is_empty() {
+            font::stencil_text_centered(
+                "NO RUNS LOGGED // THE DALEKS ARE WAITING",
+                w * 0.5,
+                py + 210.0,
+                2.8,
+                with_alpha(pal::WHITE, 0.65),
+            );
+            font::stencil_text_centered(
+                "COMPLETE A MISSION TO APPEAR ON THE SERVICE RECORD",
+                w * 0.5,
+                py + 252.0,
+                1.6,
+                with_alpha(pal::AMBER, 0.55),
+            );
+            for i in 0..4 {
+                let ly = py + 300.0 + i as f32 * 44.0;
+                draw_line(
+                    px + 34.0,
+                    ly,
+                    px + pw - 34.0,
+                    ly,
+                    1.0,
+                    Color::new(0.2, 0.2, 0.18, 0.16),
+                );
+            }
+        } else {
+            for (i, e) in self.scores.entries.iter().enumerate() {
+                let y = py + 102.0 + i as f32 * 44.0;
+                let highlight = i == 0;
+                let c = if highlight { pal::AMBER } else { pal::WHITE };
+                if highlight {
+                    draw_rectangle(
+                        px + 22.0,
+                        y - 27.0,
+                        pw - 44.0,
+                        40.0,
+                        Color::new(0.35, 0.09, 0.02, 0.35),
+                    );
+                }
+                font::stencil_text(&format!("{:02}", i + 1), px + 48.0, y - 15.0, 2.2, c);
+                font::stencil_text(&format!("{:06}", e.score), px + 150.0, y - 15.0, 2.6, c);
+                font::stencil_text(
+                    &format!("{}/{}", e.wave, MAX_WAVES),
+                    px + 376.0,
+                    y - 15.0,
+                    2.2,
+                    c,
+                );
+                font::stencil_text(&format!("{:02}", e.kills), px + 516.0, y - 15.0, 2.2, c);
+                font::stencil_text(
+                    &format!("{:.0}%", e.accuracy * 100.0),
+                    px + 670.0,
+                    y - 15.0,
+                    2.2,
+                    c,
+                );
+            }
+        }
+
+        self.scores_menu
+            .draw(w * 0.5 - 190.0, h - 160.0, 380.0, 48.0, 0.0);
+        font::stencil_text_centered(
+            "ENTER / ESC TO RETURN",
+            w * 0.5,
+            h - 50.0,
+            1.6,
+            with_alpha(pal::WHITE, 0.55),
+        );
+    }
+
+    fn draw_game_scene(&self) -> Camera3D {
+        let cam = self.game.camera();
+        set_camera(&cam);
+        self.world.draw();
+        self.game.draw_world(&self.assets, &self.world);
+        set_default_camera();
+        cam
+    }
+
+    fn draw_playing(&self) {
+        let cam = self.draw_game_scene();
+        ui::begin_ui();
+        ui::draw_vignette(&self.assets.tex.vignette, WHITE);
+        self.game.draw_enemy_bars(&cam);
+        self.game.draw_hud(&self.assets);
+        if self.settings.show_fps {
+            let (w, _) = ui::dimensions();
+            let text = if self.fps > 0.0 {
+                format!("FPS {:.0}", self.fps)
+            } else {
+                "FPS --".to_owned()
+            };
+            let px = 1.8;
+            let tw = font::stencil_width(&text, px);
+            let x = w - 24.0 - tw;
+            draw_rectangle(
+                x - 8.0,
+                126.0,
+                tw + 16.0,
+                28.0,
+                Color::new(0.0, 0.008, 0.012, 0.32),
+            );
+            font::stencil_text(&text, x, 132.0, px, with_alpha(pal::CYAN, 0.85));
+        }
+    }
+
+    fn draw_paused(&mut self) {
+        let _ = self.draw_game_scene();
+        ui::begin_ui();
+        ui::draw_vignette(&self.assets.tex.vignette, WHITE);
+        let (w, h) = ui::dimensions();
+        draw_rectangle(0.0, 0.0, w, h, Color::new(0.0, 0.005, 0.01, 0.68));
+        let pw = 760.0;
+        let ph = 660.0;
+        let px = (w - pw) * 0.5;
+        let py = 120.0;
+        ui::draw_panel(px, py, pw, ph, 0.82);
+        font::stencil_text_glitch("PAUSED", px + 50.0, py + 40.0, 5.2, pal::WHITE, self.time);
+        font::stencil_text(
+            "MISSION SUSPENDED // CARGO BAY 3",
+            px + 52.0,
+            py + 106.0,
+            1.9,
+            with_alpha(pal::AMBER, 0.7),
+        );
+        draw_line(
+            px + 50.0,
+            py + 136.0,
+            px + pw - 50.0,
+            py + 136.0,
+            1.0,
+            with_alpha(pal::AMBER, 0.3),
+        );
+        self.pause_menu
+            .draw(px + 50.0, py + 170.0, pw - 100.0, 54.0, 8.0);
+        let sy = py + ph - 92.0;
+        draw_line(
+            px + 50.0,
+            sy - 18.0,
+            px + pw - 50.0,
+            sy - 18.0,
+            1.0,
+            with_alpha(pal::WHITE, 0.15),
+        );
+        font::stencil_text(
+            &format!(
+                "WAVE {}/{}   SCORE {:06}   HULL {:03}",
+                self.game.wave.max(1),
+                MAX_WAVES,
+                self.game.score,
+                self.game.player.health.ceil() as i32
+            ),
+            px + 50.0,
+            sy,
+            2.0,
+            with_alpha(pal::WHITE, 0.6),
+        );
+        font::stencil_text_centered(
+            "ESC TO RESUME",
+            w * 0.5,
+            h - 42.0,
+            1.8,
+            with_alpha(pal::AMBER, 0.65),
+        );
+    }
+
+    fn draw_intermission(&self) {
+        let _ = self.draw_game_scene();
+        ui::begin_ui();
+        ui::draw_vignette(&self.assets.tex.vignette, WHITE);
+        let (w, h) = ui::dimensions();
+        draw_rectangle(0.0, 0.0, w, h, Color::new(0.0, 0.005, 0.01, 0.58));
+        let pw = 940.0;
+        let ph = 440.0;
+        let px = (w - pw) * 0.5;
+        let py = 170.0;
+        ui::draw_panel(px, py, pw, ph, 0.84);
+        font::stencil_text_glitch(
+            &format!("WAVE {} CLEARED", self.game.wave),
+            px + 44.0,
+            py + 38.0,
+            4.8,
+            pal::WHITE,
+            self.time,
+        );
+        font::stencil_text(
+            "HULL PATCH APPLIED // +22 INTEGRITY",
+            px + 46.0,
+            py + 102.0,
+            2.0,
+            pal::AMBER,
+        );
+        draw_line(
+            px + 44.0,
+            py + 130.0,
+            px + pw - 44.0,
+            py + 130.0,
+            1.0,
+            with_alpha(pal::AMBER, 0.3),
+        );
+
+        let next = (self.game.wave + 1).min(MAX_WAVES);
+        font::stencil_text(
+            "NEXT",
+            px + 46.0,
+            py + 158.0,
+            1.8,
+            with_alpha(pal::WHITE, 0.45),
+        );
+        font::stencil_text(
+            &format!("WAVE {} // DALEK INCURSION", next),
+            px + 46.0,
+            py + 186.0,
+            3.0,
+            pal::AMBER,
+        );
+        if next == MAX_WAVES {
+            if ui::blinking(self.time) {
+                font::stencil_text(
+                    "WARNING: SUPREME DALEK SIGNATURE DETECTED",
+                    px + 46.0,
+                    py + 232.0,
+                    2.0,
+                    pal::RED,
+                );
+            }
+        } else {
+            font::stencil_text(
+                "DALEKS ARE REGROUPING. USE THIS TIME TO REPOSITION.",
+                px + 46.0,
+                py + 232.0,
+                1.5,
+                with_alpha(pal::WHITE, 0.5),
+            );
+        }
+
+        font::stencil_text(
+            &format!(
+                "SCORE {:06}   KILLS {:02}",
+                self.game.score, self.game.kills
+            ),
+            px + 46.0,
+            py + 274.0,
+            1.8,
+            with_alpha(pal::WHITE, 0.65),
+        );
+
+        let bw = pw - 92.0;
+        let by = py + 326.0;
+        draw_rectangle(px + 46.0, by, bw, 9.0, Color::new(0.02, 0.03, 0.04, 0.9));
+        let frac = (1.0 - self.intermission_timer / 6.0).clamp(0.0, 1.0);
+        draw_rectangle(px + 46.0, by, bw * frac, 9.0, pal::AMBER);
+        font::stencil_text(
+            &format!(
+                "AUTO-DEPLOY IN {:.1}",
+                (6.0 - self.intermission_timer).max(0.0)
+            ),
+            px + 46.0,
+            by + 24.0,
+            1.5,
+            with_alpha(pal::WHITE, 0.5),
+        );
+        font::stencil_text_centered(
+            "PRESS ENTER TO CONTINUE",
+            w * 0.5,
+            py + ph - 32.0,
+            2.1,
+            pal::AMBER,
+        );
+    }
+
+    fn draw_stats_panel(&self, px: f32, py: f32, pw: f32, ph: f32) {
+        ui::draw_panel(px, py, pw, ph, 0.72);
+        let stats = [
+            ("SCORE", format!("{:06}", self.last_stats.score)),
+            (
+                "WAVE",
+                format!("{}/{}", self.last_stats.wave.min(MAX_WAVES), MAX_WAVES),
+            ),
+            ("KILLS", format!("{:02}", self.last_stats.kills)),
+            (
+                "ACCURACY",
+                format!("{:.0}%", self.last_stats.accuracy() * 100.0),
+            ),
+            (
+                "TIME",
+                format!(
+                    "{:02}:{:02}",
+                    (self.last_stats.seconds as u32) / 60,
+                    (self.last_stats.seconds as u32) % 60
+                ),
+            ),
+        ];
+        let cols = 5;
+        let cell = pw / cols as f32;
+        for (i, (label, value)) in stats.iter().enumerate() {
+            let cx = px + cell * (i as f32 + 0.5);
+            font::stencil_text_centered(label, cx, py + 34.0, 1.8, with_alpha(pal::AMBER, 0.75));
+            let vw = font::stencil_width(value, 3.8);
+            font::stencil_text(value, cx - vw * 0.5, py + 64.0, 3.8, pal::WHITE);
+        }
+        if self.new_high_score {
+            font::stencil_text_centered(
+                "SERVICE RECORD UPDATED",
+                px + pw * 0.5,
+                py + ph - 24.0,
+                2.0,
+                pal::GREEN,
+            );
+        }
+    }
+
+    fn draw_game_over(&mut self) {
+        let _ = self.draw_game_scene();
+        ui::begin_ui();
+        ui::draw_vignette(&self.assets.tex.vignette, WHITE);
+        let (w, h) = ui::dimensions();
+        draw_rectangle(0.0, 0.0, w, h, Color::new(0.08, 0.0, 0.0, 0.72));
+        let title = "EXTERMINATED";
+        font::stencil_text_glitch(
+            title,
+            (w - font::stencil_width(title, 9.5)) * 0.5,
+            h * 0.075,
+            9.5,
+            pal::RED,
+            self.time,
+        );
+        font::stencil_text_centered(
+            "THE DALEKS HAVE SEIZED CARGO BAY 3",
+            w * 0.5,
+            h * 0.075 + 100.0,
+            2.4,
+            with_alpha(pal::WHITE, 0.7),
+        );
+        let pw = 900.0;
+        let px = (w - pw) * 0.5;
+        let py = h * 0.28;
+        self.draw_stats_panel(px, py, pw, 180.0);
+        self.over_menu
+            .draw(w * 0.5 - 240.0, py + 230.0, 480.0, 52.0, 8.0);
+        font::stencil_text_centered(
+            "RETRY TO RE-ENTER THE BAY",
+            w * 0.5,
+            h - 42.0,
+            1.7,
+            with_alpha(pal::AMBER, 0.6),
+        );
+    }
+
+    fn draw_victory(&mut self) {
+        let _ = self.draw_game_scene();
+        ui::begin_ui();
+        ui::draw_vignette(&self.assets.tex.vignette, WHITE);
+        let (w, h) = ui::dimensions();
+        draw_rectangle(0.0, 0.0, w, h, Color::new(0.0, 0.02, 0.005, 0.66));
+        let title = "BAY SECURED";
+        font::stencil_text_glitch(
+            title,
+            (w - font::stencil_width(title, 9.5)) * 0.5,
+            h * 0.07,
+            9.5,
+            pal::GREEN,
+            self.time,
+        );
+        font::stencil_text_centered(
+            "THE DRIVE ROOM HAS VENTED CARGO BAY 3",
+            w * 0.5,
+            h * 0.07 + 100.0,
+            2.4,
+            with_alpha(pal::WHITE, 0.7),
+        );
+        ui::draw_wrapped(
+            "The Daleks are gone. Lister can have his curry. The ship is safe... for now.",
+            w * 0.5 - 430.0,
+            h * 0.20,
+            860.0,
+            23.0,
+            31.0,
+            with_alpha(pal::AMBER, 0.8),
+        );
+        let pw = 900.0;
+        let px = (w - pw) * 0.5;
+        let py = h * 0.30;
+        self.draw_stats_panel(px, py, pw, 180.0);
+        self.victory_menu
+            .draw(w * 0.5 - 240.0, py + 230.0, 480.0, 52.0, 8.0);
+        font::stencil_text_centered(
+            "THE RED DWARF ENDURES",
+            w * 0.5,
+            h - 40.0,
+            1.8,
+            with_alpha(pal::GREEN, 0.65),
+        );
+    }
+}
+
+fn capture_dwell(step: usize) -> f32 {
+    match step {
+        0 => 1.2,
+        1 => 2.0,
+        2 => 1.0,
+        3 => 1.2,
+        4 => 1.0,
+        5 => 1.8,
+        6 => 1.0,
+        7 => 1.4,
+        8 => 1.2,
+        9 => 1.2,
+        _ => 0.5,
+    }
+}
+
+fn capture_name(step: usize) -> &'static str {
+    match step {
+        0 => "welcome",
+        1 => "briefing",
+        2 => "help",
+        3 => "settings",
+        4 => "scores",
+        5 => "gameplay",
+        6 => "pause",
+        7 => "intermission",
+        8 => "game_over",
+        9 => "victory",
+        _ => "shot",
+    }
+}
+
+#[macroquad::main(window_conf)]
+async fn main() {
+    if let Ok(dir) = std::env::var("RD_DUMP_AUDIO") {
+        match audio::dump_audio(&dir) {
+            Ok(()) => println!("wrote procedural audio to {dir}"),
+            Err(e) => eprintln!("audio dump failed: {e}"),
+        }
+        std::process::exit(0);
+    }
+    let settings = Settings::load();
+    let scores = Scores::load();
+    let assets = Assets::new();
+    let mut audio = Audio::new().await;
+    audio.set_music_volume(settings.music);
+    audio.set_sfx_volume(settings.sfx);
+    audio.start(settings.music);
+    let mut app = App::new(assets, audio, settings.clone(), scores);
+    app.apply_volumes();
+
+    let windowed = std::env::var("RD_WINDOWED").is_ok();
+    if let Ok(dir) = std::env::var("RD_CAPTURE_DIR") {
+        app.start_capture(dir);
+        if !windowed {
+            set_fullscreen(true);
+        }
+    } else if std::env::var("RD_AUTOPLAY").is_ok() {
+        app.autoplay = true;
+        app.start_new_run(false);
+        if !windowed {
+            set_fullscreen(true);
+        }
+    } else {
+        app.unlock_mouse();
+        if settings.fullscreen && !windowed {
+            set_fullscreen(true);
+        }
+    }
+
+    loop {
+        let dt = get_frame_time().min(0.05);
+        app.update(dt);
+        app.draw();
+        if let Some(path) = app.pending_shot.take() {
+            let mut image = get_screen_data();
+            for px in image.bytes.chunks_exact_mut(4) {
+                px[3] = 255;
+            }
+            image.export_png(&path);
+            app.capture_saved();
+        }
+        next_frame().await;
+    }
+}
