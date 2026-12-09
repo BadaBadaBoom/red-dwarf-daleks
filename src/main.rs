@@ -125,6 +125,7 @@ struct App {
     autoplay: bool,
     autoplay_timer: f32,
     autoplay_log: f32,
+    autoplay_fps_samples: Vec<f32>,
     fps: f32,
     fps_window: f32,
     fps_frames: u32,
@@ -182,6 +183,7 @@ impl App {
             autoplay: false,
             autoplay_timer: 0.0,
             autoplay_log: 0.0,
+            autoplay_fps_samples: Vec::new(),
             fps: 0.0,
             fps_window: 0.0,
             fps_frames: 0,
@@ -191,6 +193,20 @@ impl App {
     fn apply_volumes(&mut self) {
         self.audio.set_music_volume(self.settings.music);
         self.audio.set_sfx_volume(self.settings.sfx);
+    }
+
+    fn autoplay_fps_summary(&self) -> String {
+        if self.autoplay_fps_samples.is_empty() {
+            return "n/a".to_owned();
+        }
+        let mut v = self.autoplay_fps_samples.clone();
+        v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        format!(
+            "min {:.0} / median {:.0} / max {:.0}",
+            v[0],
+            v[v.len() / 2],
+            v[v.len() - 1]
+        )
     }
 
     fn lock_mouse(&mut self) {
@@ -652,11 +668,12 @@ impl App {
                         self.enter_victory();
                         if self.autoplay {
                             println!(
-                                "AUTO RESULT: victory score={} kills={} hits={}/{}",
+                                "AUTO RESULT: victory score={} kills={} hits={}/{} fps={}",
                                 self.game.score,
                                 self.game.kills,
                                 self.game.player.hits,
-                                self.game.player.shots
+                                self.game.player.shots,
+                                self.autoplay_fps_summary()
                             );
                             std::process::exit(0);
                         }
@@ -668,6 +685,9 @@ impl App {
                     self.autoplay_log -= dt;
                     if self.autoplay_log <= 0.0 {
                         self.autoplay_log = 2.0;
+                        if self.fps > 0.0 {
+                            self.autoplay_fps_samples.push(self.fps);
+                        }
                         println!(
                             "AUTO t={:.1} fps={:.0} wave={} enemies={} hp={:.0} score={} kills={} bolts={} nearest={:.1} obj={:.0}/{:.0}{} pos=({:.1},{:.1},{:.1})",
                             self.autoplay_timer,
@@ -697,11 +717,12 @@ impl App {
                         .unwrap_or(60.0);
                     if self.autoplay_timer > limit {
                         println!(
-                            "AUTO RESULT: timeout wave={} score={} kills={} health={:.0}",
+                            "AUTO RESULT: timeout wave={} score={} kills={} health={:.0} fps={}",
                             self.game.wave,
                             self.game.score,
                             self.game.kills,
-                            self.game.player.health
+                            self.game.player.health,
+                            self.autoplay_fps_summary()
                         );
                         std::process::exit(0);
                     }

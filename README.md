@@ -1,5 +1,7 @@
 # RED DWARF // DALEK INCURSION
 
+[![CI](https://github.com/BadaBadaBoom/red-dwarf-daleks/actions/workflows/ci.yml/badge.svg)](https://github.com/BadaBadaBoom/red-dwarf-daleks/actions/workflows/ci.yml)
+
 A small first-person 3D shooter written in Rust with [macroquad](https://macroquad.rs/).
 You are the last crew member on the mining ship *Red Dwarf*. A Dalek boarding pod has
 breached the ship, and you must hold one of two arenas for five assault waves before
@@ -67,6 +69,9 @@ On hybrid-graphics laptops, launch through `prime-run` to use the discrete GPU:
 ```bash
 prime-run cargo run --release
 ```
+
+Measured frame rates and the test method are in
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 ### Platform notes
 
