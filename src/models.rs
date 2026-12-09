@@ -10,16 +10,20 @@ pub enum DalekKind {
     Supreme,
     Recon,
     Heavy,
+    Sentinel,
+    Marksman,
 }
 
 impl DalekKind {
-    pub const ALL: [DalekKind; 6] = [
+    pub const ALL: [DalekKind; 8] = [
         DalekKind::Drone,
         DalekKind::Silver,
         DalekKind::Special,
         DalekKind::Supreme,
         DalekKind::Recon,
         DalekKind::Heavy,
+        DalekKind::Sentinel,
+        DalekKind::Marksman,
     ];
 
     pub fn index(self) -> usize {
@@ -30,6 +34,8 @@ impl DalekKind {
             DalekKind::Supreme => 3,
             DalekKind::Recon => 4,
             DalekKind::Heavy => 5,
+            DalekKind::Sentinel => 6,
+            DalekKind::Marksman => 7,
         }
     }
 
@@ -41,6 +47,8 @@ impl DalekKind {
             DalekKind::Supreme => "SUPREME DALEK",
             DalekKind::Recon => "RECON DALEK",
             DalekKind::Heavy => "HEAVY WEAPONS DALEK",
+            DalekKind::Sentinel => "SENTINEL DALEK",
+            DalekKind::Marksman => "MARKSMAN DALEK",
         }
     }
 }
@@ -115,6 +123,24 @@ fn palette(kind: DalekKind) -> Palette {
             eye: col(255, 60, 40),
             gun: col(52, 46, 34),
         },
+        DalekKind::Sentinel => Palette {
+            body: col(28, 34, 54),
+            body_light: col(58, 70, 104),
+            dark: col(10, 12, 20),
+            shoulder: col(46, 56, 88),
+            shoulder_dark: col(24, 30, 48),
+            eye: col(90, 205, 255),
+            gun: col(20, 24, 36),
+        },
+        DalekKind::Marksman => Palette {
+            body: col(64, 98, 92),
+            body_light: col(104, 138, 112),
+            dark: col(28, 36, 34),
+            shoulder: col(86, 118, 96),
+            shoulder_dark: col(48, 66, 56),
+            eye: col(255, 170, 60),
+            gun: col(40, 48, 42),
+        },
     }
 }
 
@@ -132,6 +158,8 @@ struct DalekStyle {
     heavy_armor: bool,
     twin_cannon: bool,
     recon_antenna: bool,
+    sentinel_shield: bool,
+    long_barrel: bool,
 }
 
 fn style(kind: DalekKind) -> DalekStyle {
@@ -146,6 +174,8 @@ fn style(kind: DalekKind) -> DalekStyle {
             heavy_armor: false,
             twin_cannon: false,
             recon_antenna: true,
+            sentinel_shield: false,
+            long_barrel: false,
         },
         DalekKind::Heavy => DalekStyle {
             girth: 1.08,
@@ -157,6 +187,34 @@ fn style(kind: DalekKind) -> DalekStyle {
             heavy_armor: true,
             twin_cannon: true,
             recon_antenna: false,
+            sentinel_shield: false,
+            long_barrel: false,
+        },
+        DalekKind::Sentinel => DalekStyle {
+            girth: 1.10,
+            shoulder_girth: 1.18,
+            dome_scale: 1.02,
+            hemisphere_count: 16,
+            hemisphere_rows: &[0.15, 0.34, 0.53, 0.72],
+            slat_count: 20,
+            heavy_armor: true,
+            twin_cannon: false,
+            recon_antenna: false,
+            sentinel_shield: true,
+            long_barrel: false,
+        },
+        DalekKind::Marksman => DalekStyle {
+            girth: 0.88,
+            shoulder_girth: 0.84,
+            dome_scale: 0.94,
+            hemisphere_count: 12,
+            hemisphere_rows: &[0.20, 0.56],
+            slat_count: 14,
+            heavy_armor: false,
+            twin_cannon: false,
+            recon_antenna: false,
+            sentinel_shield: false,
+            long_barrel: true,
         },
         _ => DalekStyle {
             girth: 1.0,
@@ -168,6 +226,8 @@ fn style(kind: DalekKind) -> DalekStyle {
             heavy_armor: false,
             twin_cannon: false,
             recon_antenna: false,
+            sentinel_shield: false,
+            long_barrel: false,
         },
     }
 }
@@ -224,6 +284,12 @@ pub fn build_dalek(kind: DalekKind) -> Mesh {
     }
     if s.recon_antenna {
         add_recon_sensors(&mut b, &p, &s);
+    }
+    if s.sentinel_shield {
+        add_sentinel_shield(&mut b, &p, &s);
+    }
+    if s.long_barrel {
+        add_marksman_scope(&mut b, &p, &s);
     }
 
     b.dynamic_mesh(None)
@@ -819,6 +885,25 @@ fn add_gun_arm(
             p.dark,
         );
         b.sphere_smooth(at(1.005), 0.014, 8, 4, p.eye, true);
+    } else if s.long_barrel {
+        // Marksman rifle: a long, slim barrel with a scope rail.
+        b.cone_smooth_between(at(0.18), at(0.52), 0.036, 0.028, 12, p.dark, false);
+        for (t, r) in [(0.32f32, 0.040f32), (0.44, 0.036)] {
+            b.cylinder_smooth_between(at(t), at(t + 0.050), r, 12, p.gun, false);
+        }
+        b.cone_smooth_between(at(0.52), at(1.34), 0.018, 0.013, 12, p.gun, false);
+        for t in [0.62f32, 0.80, 0.98, 1.16] {
+            b.cylinder_smooth_between(at(t), at(t + 0.030), 0.024, 10, p.dark, false);
+        }
+        b.cylinder_smooth_between(at(1.30), at(1.36), 0.026, 12, p.shoulder_dark, false);
+        b.sphere_smooth(at(1.355), 0.012, 8, 4, p.eye, true);
+        b.box_rot(
+            at(0.86) + Vec3::Y * 0.050,
+            vec3(0.020, 0.210, 0.020),
+            Quat::from_rotation_arc(Vec3::Y, dir),
+            p.dark,
+        );
+        b.sphere_smooth(at(0.96) + Vec3::Y * 0.050, 0.014, 8, 4, p.eye, true);
     } else {
         // Standard Dalek gun: bevelled housing, cooling rings and a muzzle.
         b.cone_smooth_between(at(0.18), at(0.56), 0.042, 0.034, 12, p.dark, false);
@@ -949,6 +1034,156 @@ fn add_recon_sensors(b: &mut MeshBuilder, p: &Palette, s: &DalekStyle) {
             p.shoulder_dark,
         );
     }
+}
+
+fn add_sentinel_shield(b: &mut MeshBuilder, p: &Palette, s: &DalekStyle) {
+    let g = s.girth;
+    let sg = s.shoulder_girth;
+
+    // Reinforced lower-front skirt plate.
+    let y = 0.48;
+    let r = skirt_radius(y) * g + 0.030;
+    let skirt_rot = Quat::from_rotation_x(-0.10);
+    b.box_rot(
+        vec3(0.0, y, r),
+        vec3(0.300, 0.340, 0.055),
+        skirt_rot,
+        p.shoulder_dark,
+    );
+    b.box_rot(
+        vec3(0.0, y + 0.150, r + 0.005),
+        vec3(0.310, 0.035, 0.062),
+        skirt_rot,
+        p.body_light,
+    );
+    for side in [-1.0f32, 1.0] {
+        b.sphere_smooth(
+            vec3(side * 0.100, y + 0.100, r + 0.035),
+            0.008,
+            6,
+            2,
+            p.body_light,
+            false,
+        );
+    }
+
+    // Extra bevelled armour across the front of the shoulder section.
+    for (i, a) in [-0.34f32, 0.0, 0.34].iter().enumerate() {
+        let radial = vec3(a.sin(), 0.0, a.cos());
+        let y = 1.000;
+        let r = profile_radius(SHOULDER_PROFILE, y) * sg + 0.026;
+        let rot = Quat::from_rotation_y(*a);
+        let size = if i == 1 {
+            vec3(0.190, 0.260, 0.055)
+        } else {
+            vec3(0.150, 0.240, 0.050)
+        };
+        b.box_rot(
+            vec3(radial.x * r, y, radial.z * r),
+            size,
+            rot,
+            p.shoulder_dark,
+        );
+        b.box_rot(
+            vec3(radial.x * (r + 0.006), y + 0.130, radial.z * (r + 0.006)),
+            vec3(size.x + 0.010, 0.035, 0.062),
+            rot,
+            p.body_light,
+        );
+    }
+
+    // Shield projector pods either side of the chest.
+    for side in [-1.0f32, 1.0] {
+        let a = side * 0.62;
+        let radial = vec3(a.sin(), 0.0, a.cos());
+        let y = 1.020;
+        let r = profile_radius(SHOULDER_PROFILE, y) * sg + 0.020;
+        let base = vec3(radial.x * r, y, radial.z * r);
+        b.cylinder_smooth_between(base, base + radial * 0.055, 0.040, 12, p.dark, false);
+        b.cylinder_smooth_between(
+            base + radial * 0.050,
+            base + radial * 0.064,
+            0.030,
+            12,
+            p.shoulder_dark,
+            false,
+        );
+        b.sphere_smooth(base + radial * 0.070, 0.018, 10, 5, p.eye, true);
+    }
+
+    // Emissive projector arc and a central emitter below the eye.
+    for i in -3..=3 {
+        let a = i as f32 * 0.20;
+        let radial = vec3(a.sin(), 0.0, a.cos());
+        let y = 1.075;
+        let r = profile_radius(SHOULDER_PROFILE, y) * sg + 0.014;
+        b.sphere_smooth(
+            vec3(radial.x * r, y, radial.z * r),
+            0.013,
+            8,
+            4,
+            p.eye,
+            true,
+        );
+    }
+    let y = 1.100;
+    let r = profile_radius(SHOULDER_PROFILE, y) * sg + 0.012;
+    b.cylinder_smooth_between(
+        vec3(0.0, y, r),
+        vec3(0.0, y, r + 0.035),
+        0.045,
+        12,
+        p.dark,
+        false,
+    );
+    b.sphere_smooth(vec3(0.0, y, r + 0.042), 0.026, 12, 6, p.eye, true);
+}
+
+fn add_marksman_scope(b: &mut MeshBuilder, p: &Palette, _s: &DalekStyle) {
+    // A long scoped sight runs beside the standard eyestalk.
+    let a = vec3(0.115, 1.430, 0.120);
+    let bnd = vec3(0.135, 1.448, 0.440);
+    b.cone_smooth_between(a, bnd, 0.030, 0.025, 10, p.dark, false);
+    b.cylinder_smooth_between(
+        a,
+        a + vec3(0.0, 0.0, 0.055),
+        0.034,
+        10,
+        p.shoulder_dark,
+        false,
+    );
+    b.cylinder_smooth_between(
+        bnd - vec3(0.0, 0.0, 0.055),
+        bnd,
+        0.032,
+        10,
+        p.shoulder_dark,
+        false,
+    );
+    b.sphere_smooth(bnd + vec3(0.0, 0.0, 0.008), 0.024, 10, 5, p.eye, true);
+    b.sphere_smooth(a - vec3(0.0, 0.0, 0.006), 0.019, 8, 4, p.eye, true);
+    b.cylinder_smooth_between(
+        vec3(0.100, 1.380, 0.180),
+        vec3(0.112, 1.425, 0.180),
+        0.008,
+        6,
+        p.dark,
+        false,
+    );
+
+    // Slim antenna mast for a taller, sharper silhouette.
+    let base = vec3(-0.085, 1.500, -0.040);
+    let top = vec3(-0.140, 1.735, -0.105);
+    b.cone_smooth_between(base, top, 0.006, 0.003, 6, p.dark, false);
+    b.sphere_smooth(top, 0.014, 8, 4, p.eye, true);
+    b.cylinder_smooth_between(
+        top,
+        top + vec3(-0.020, 0.055, 0.010),
+        0.002,
+        4,
+        p.dark,
+        false,
+    );
 }
 
 pub fn build_phaser() -> Mesh {
@@ -1201,7 +1436,8 @@ mod tests {
             );
         }
         println!("TOTAL {total_tris} tris");
-        assert!(total_tris < 100_000, "total Dalek triangle budget exceeded");
+        // Eight full Dalek models now share the prebuilt mesh budget.
+        assert!(total_tris < 150_000, "total Dalek triangle budget exceeded");
 
         let phaser = build_phaser();
         println!(
