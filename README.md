@@ -26,8 +26,12 @@ embedded UI font; every game asset is generated in code.)
   fire rate, piercing, explosive rounds, speed, armour, damage resistance, crits or
   repair-on-kill) to shape each run.
 - **Dalek enemies**: bronze drones, silver Daleks, Special Weapons Daleks, fast
-  self-destructing Recon Daleks and mortar-lobbing Heavy Weapons Daleks, plus a
-  Supreme Dalek boss that deploys escorts and enrages as its hull degrades.
+  self-destructing Recon Daleks, mortar-lobbing Heavy Weapons Daleks, shield-bearing
+  Sentinel Daleks and laser-sighting Marksman Daleks, plus a Supreme Dalek boss that
+  deploys escorts and enrages as its hull degrades.
+- **Tribbles**: a harmless furry infestation that rolls out of the vents, breeds up
+  to a cap, soaks the occasional Dalek bolt, and can be petted for a small score
+  bonus. A wave-3 tide event announces the infestation.
 - **Console defence objective**: in the Drive Room, wave 2 becomes a 32-second holdout
   around the navigation console. Daleks push the point, progress pauses while they
   contest it, and reinforcements arrive until the console is secured.
@@ -104,11 +108,14 @@ Measured frame rates and the test method are in
 Mouse look uses relative movement and is the primary way to aim; the arrow keys are a
 fallback if pointer capture is unavailable. Aim for the Dalek eyestalk for double damage.
 Plasma bolts can be strafed and blocked by cargo crates. Recon Daleks close in and
-detonate, while Heavy Weapons Daleks lob arcing mortars. Phaser misses leave a visible
-ricochet tracer and sparks. Hull patches restore 28 integrity; the bay restores 22
-between waves. Choose an upgrade after every wave and survive all five to win. In the
-Drive Room, keep Daleks out of the navigation console's 4 m capture ring during wave 2
-for 32 uninterrupted seconds.
+detonate, while Heavy Weapons Daleks lob arcing mortars. Sentinel Daleks shield their
+front — flank them or hit the eyestalk. Marksman Daleks paint a red laser before
+firing; keep moving. Phaser misses leave a visible ricochet tracer and sparks. Tribbles
+are harmless: pet them for a small score bonus, and they can soak a stray Dalek bolt.
+Hull patches restore 28 integrity; the bay restores 22 between waves. Choose an
+upgrade after every wave and survive all five to win. In the Drive Room, keep Daleks
+out of the navigation console's 4 m capture ring during wave 2 for 32 uninterrupted
+seconds.
 
 ## Screenshots
 

@@ -1412,12 +1412,12 @@ impl App {
             with_alpha(pal::AMBER, 0.25),
         );
         ui::draw_wrapped(
-            "Dalek plasma bolts are slow enough to dodge. Strafe constantly; solid cargo blocks their line of sight.\n\nA Dalek's eyestalk is its weak point. Precision hits deal double damage.\n\nRecon Daleks rush in and self-destruct. Drop them before they close.\n\nHeavy Weapons Daleks lob mortars. Watch the arc and leave the blast radius.\n\nThe Supreme Dalek fires three-round bursts and calls in escorts as it takes damage.\n\nBetween waves, install one of three field upgrades. Upgrades stack for the run.\n\nHull patches restore 28 integrity. The bay repairs 22 hull between waves.\n\nIn the Drive Room, hold the navigation console for 32 seconds during wave 2.\n\nSurvive five waves and the drive room will vent the incursion.",
+            "Plasma bolts are slow; strafe and use cargo for cover. The eyestalk is the weak point: double damage.\n\nRecon Daleks rush and self-destruct - drop them early. Heavy Daleks lob mortars; leave the blast radius.\n\nSentinel Daleks shield their front: flank them or hit the eyestalk. Marksman Daleks paint a red laser before firing - keep moving.\n\nThe Supreme Dalek bursts and summons escorts as it degrades. Between waves, install one of three stacked upgrades.\n\nHull patches +28; the bay repairs 22 between waves. Drive Room: hold the console for 32 seconds in wave 2.\n\nTribbles are harmless: pet them for +10 score and they can soak a Dalek bolt. Survive five waves to win.",
             right_x,
             top + 72.0,
             580.0,
             23.0,
-            34.0,
+            31.0,
             pal::WHITE,
         );
 
@@ -1865,13 +1865,27 @@ impl App {
             }
         }
 
-        font::stencil_text_centered(
-            "PROXIMITY SCAN",
-            cx,
-            cy - r - 18.0,
-            1.1,
-            with_alpha(pal::WHITE, 0.28),
-        );
+        for t in self.game.tribbles.iter() {
+            let (ox, oy, dist) = to_radar(t.pos);
+            if dist > 20.0 {
+                continue;
+            }
+            let alpha = (1.0 - dist / 20.0).clamp(0.25, 0.85);
+            draw_circle(
+                cx + ox,
+                cy + oy,
+                1.5,
+                Color::new(t.tint.r, t.tint.g, t.tint.b, alpha),
+            );
+        }
+
+        let count = self.game.tribbles.count();
+        let label = if count > 0 {
+            format!("PROXIMITY SCAN // TRIBBLES {}", count)
+        } else {
+            "PROXIMITY SCAN".to_owned()
+        };
+        font::stencil_text_centered(&label, cx, cy - r - 18.0, 1.1, with_alpha(pal::WHITE, 0.28));
     }
 
     fn draw_paused(&mut self) {

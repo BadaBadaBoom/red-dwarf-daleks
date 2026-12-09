@@ -7,6 +7,7 @@ use crate::gfx::{self, Billboard, MeshBuilder, with_alpha};
 use crate::models::DalekKind;
 use crate::rng::Rng;
 use crate::settings::{Difficulty, RunStats};
+use crate::tribbles::{TribbleEvent, TribbleSystem};
 use crate::upgrades::Upgrade;
 use crate::world::{World, ray_sphere};
 
@@ -333,6 +334,8 @@ pub struct Game {
     combo_timer: f32,
     shield_toast_cd: f32,
     intro_seen: [bool; 8],
+    pub tribbles: TribbleSystem,
+    tribble_wave: u32,
 }
 
 impl Game {
@@ -402,6 +405,8 @@ impl Game {
             combo_timer: 0.0,
             shield_toast_cd: 0.0,
             intro_seen: [false; 8],
+            tribbles: TribbleSystem::new(),
+            tribble_wave: 0,
         }
     }
 
@@ -536,6 +541,8 @@ impl Game {
         self.beams.clear();
         self.pickups.clear();
         self.particles.clear();
+        self.tribbles.reset();
+        self.tribble_wave = 0;
     }
 
     pub fn bolt_count(&self) -> usize {
@@ -599,6 +606,7 @@ impl Game {
             self.update_bolts(dt, world, audio);
             self.update_ricochets(dt, world);
             self.update_pickups(dt, audio);
+            self.update_tribbles(dt, world, audio);
             self.update_spawning(dt, world, audio);
         } else {
             for e in &mut self.enemies {
@@ -963,6 +971,22 @@ impl Game {
                 Color::new(1.0, 0.35, 0.06, 1.0)
             },
         });
+
+        let popped = self.tribbles.pop_ray(origin, dir, end_t.max(0.1));
+        if !popped.is_empty() {
+            for pos in popped {
+                self.spawn_burst(
+                    pos + Vec3::Y * 0.22,
+                    Color::new(0.82, 0.7, 0.52, 1.0),
+                    16,
+                    2.2,
+                    0.06,
+                    2.5,
+                );
+                self.push_toast("TRIBBLE DOWN // THAT WAS FLUFFY");
+            }
+            audio.play_scaled(Sfx::Tribble, 0.7);
+        }
 
         // a miss that strikes the bay steels the beam off the surface
         if !hit_any && wall_t < max_t - 0.01 {
@@ -1395,7 +1419,7 @@ impl Game {
         let player_center = self.player.pos + vec3(0.0, 0.95, 0.0);
         let player_head = self.player.pos + vec3(0.0, 1.55, 0.0);
         while i < self.bolts.len() {
-            let (remove, end_pos, damage, aoe, color) = {
+            let (remove, end_pos, damage, aoe, color, prev) = {
                 let b = &mut self.bolts[i];
                 let prev = b.pos;
                 b.vel.y -= b.gravity * dt;
@@ -1461,10 +1485,33 @@ impl Game {
                         }
                     }
                 }
-                (remove, b.pos, damage, b.aoe, b.color)
+                (remove, b.pos, damage, b.aoe, b.color, prev)
             };
+            let mut remove = remove;
+            let mut damage = damage;
+            let mut absorbed = false;
+            // Tribbles are small furry flak: a passing plasma bolt pops one
+            // instead of reaching the player. Mortar rounds still explode.
+            if !remove && aoe <= 0.0 {
+                if let Some(pos) = self.tribbles.absorb_bolt(prev, end_pos) {
+                    remove = true;
+                    absorbed = true;
+                    damage = 0.0;
+                    self.spawn_burst(
+                        pos + Vec3::Y * 0.2,
+                        Color::new(0.82, 0.7, 0.52, 1.0),
+                        12,
+                        2.0,
+                        0.055,
+                        2.2,
+                    );
+                    audio.play_scaled(Sfx::Tribble, 0.35);
+                }
+            }
             if remove {
-                if aoe > 0.0 {
+                if absorbed {
+                    // The fluff burst above is the whole show.
+                } else if aoe > 0.0 {
                     self.spawn_burst(end_pos, color, 26, 5.0, 0.14, 4.0);
                     self.spawn_burst(
                         end_pos + Vec3::Y * 0.4,
@@ -1560,6 +1607,76 @@ impl Game {
                 audio.play(Sfx::Pickup);
             } else {
                 i += 1;
+            }
+        }
+    }
+
+    fn update_tribbles(&mut self, dt: f32, world: &World, audio: &Audio) {
+        if self.wave < 2 {
+            return;
+        }
+        if self.wave_active && self.tribble_wave != self.wave {
+            self.tribble_wave = self.wave;
+            let count = match self.wave {
+                2 | 4 => 2,
+                3 => 4,
+                5 => 2,
+                _ => 0,
+            };
+            if count > 0 {
+                let spawned =
+                    self.tribbles
+                        .spawn_tide(world, self.player.pos, &mut self.rng, count);
+                if self.wave == 3 && spawned > 0 {
+                    self.push_toast("TRIBBLE INFESTATION // THEY'RE MULTIPLYING");
+                    audio.play_scaled(Sfx::Tribble, 1.0);
+                }
+            }
+        }
+
+        let events = self
+            .tribbles
+            .update(dt, world, self.player.pos, &mut self.rng);
+        for ev in events {
+            match ev {
+                TribbleEvent::Petted(pos) => {
+                    self.score += 10;
+                    self.combo = (self.combo + 0.02).min(5.0);
+                    self.spawn_burst(
+                        pos + Vec3::Y * 0.2,
+                        Color::new(1.0, 0.86, 0.62, 1.0),
+                        8,
+                        1.2,
+                        0.035,
+                        1.0,
+                    );
+                    self.push_toast("TRIBBLE PURR // +10");
+                    audio.play_scaled(Sfx::Tribble, 1.0);
+                }
+                TribbleEvent::Popped(pos) => {
+                    self.spawn_burst(
+                        pos + Vec3::Y * 0.22,
+                        Color::new(0.82, 0.7, 0.52, 1.0),
+                        16,
+                        2.2,
+                        0.06,
+                        2.5,
+                    );
+                    self.push_toast("TRIBBLE DOWN // THAT WAS FLUFFY");
+                }
+                TribbleEvent::Coo(_) => {
+                    audio.play_scaled(Sfx::Tribble, 0.45);
+                }
+                TribbleEvent::Spawned(pos) | TribbleEvent::Bred(pos) => {
+                    self.spawn_burst(
+                        pos + Vec3::Y * 0.18,
+                        Color::new(0.9, 0.8, 0.6, 0.8),
+                        4,
+                        0.8,
+                        0.03,
+                        0.6,
+                    );
+                }
             }
         }
     }
@@ -1855,6 +1972,8 @@ impl Game {
                 * Mat4::from_scale(Vec3::splat(1.0));
             gfx::draw_model(&assets.medkit, model, WHITE);
         }
+
+        self.tribbles.draw(self.time);
 
         for b in &self.bolts {
             let mut mb = MeshBuilder::new();
@@ -2520,6 +2639,39 @@ impl Game {
                 scale: stats.scale,
                 strafe_dir: 1.0,
             });
+        }
+        // Showcase the newer variants and the tribble infestation too.
+        for (kind, offset, phase) in [
+            (DalekKind::Sentinel, vec3(-5.6, 0.0, -2.8), 5.1),
+            (DalekKind::Marksman, vec3(7.8, 0.0, -3.2), 3.3),
+        ] {
+            let stats = kind_stats(kind);
+            let mut pos = base + offset;
+            pos.y = 0.0;
+            world.collide(&mut pos, 0.5);
+            self.enemies.push(Enemy {
+                kind,
+                pos,
+                yaw: (self.player.pos.x - pos.x).atan2(self.player.pos.z - pos.z),
+                hp: stats.hp * 0.85,
+                max_hp: stats.hp,
+                fire_timer: 999.0,
+                windup: 0.0,
+                spawn_t: 2.0,
+                phase,
+                hit_flash: 0.0,
+                shield_flash: 0.0,
+                scale: stats.scale,
+                strafe_dir: 1.0,
+            });
+        }
+        for pos in [
+            vec3(-1.4, 0.0, 2.6),
+            vec3(1.8, 0.0, 3.2),
+            vec3(-4.2, 0.0, 4.0),
+            vec3(4.8, 0.0, 3.4),
+        ] {
+            self.tribbles.spawn_at(pos, world, &mut self.rng);
         }
         // a couple of deliberately placed effects, frozen for the screenshot
         self.particles.clear();

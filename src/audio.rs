@@ -23,9 +23,10 @@ pub enum Sfx {
     Heartbeat,
     Victory,
     Ricochet,
+    Tribble,
 }
 
-pub const SFX_COUNT: usize = 15;
+pub const SFX_COUNT: usize = 16;
 
 pub struct Audio {
     music: Option<Sound>,
@@ -55,6 +56,7 @@ impl Audio {
         sfx.push(load_wav(&make_heartbeat()).await);
         sfx.push(load_wav(&make_victory()).await);
         sfx.push(load_wav(&make_ricochet()).await);
+        sfx.push(load_wav(&make_tribble_coo()).await);
         Self {
             music: load_wav(&music_samples).await,
             ambient: load_wav(&ambient_samples).await,
@@ -793,12 +795,31 @@ fn make_ricochet() -> Vec<f32> {
     out
 }
 
+fn make_tribble_coo() -> Vec<f32> {
+    let dur = 0.6f32;
+    let n = (dur * SR) as usize;
+    let mut out = vec![0.0f32; n];
+    let mut phase = 0.0f32;
+    let mut overtone = 0.0f32;
+    for i in 0..n {
+        let t = i as f32 / SR;
+        let f = 380.0 + 70.0 * (TAU * 5.5 * t).sin() + 18.0 * (TAU * 17.0 * t).sin();
+        phase = (phase + f / SR) % 1.0;
+        overtone = (overtone + f * 2.01 / SR) % 1.0;
+        let env = (t / 0.03).min(1.0) * ((dur - t) / 0.18).clamp(0.0, 1.0);
+        let purr = (phase * TAU).sin() * 0.55 + (overtone * TAU).sin() * 0.18;
+        let tremolo = 0.72 + 0.28 * (TAU * 24.0 * t + 0.7).sin();
+        out[i] = purr * tremolo * env * 0.16;
+    }
+    out
+}
+
 /// Generate every soundtrack/SFX buffer and write them to WAV files.
 /// This is a development helper for auditioning the procedural audio.
 pub fn dump_audio(dir: &str) -> std::io::Result<()> {
     use std::fs;
     fs::create_dir_all(dir)?;
-    let items: [(&str, Vec<f32>); 17] = [
+    let items: [(&str, Vec<f32>); 18] = [
         ("music_70s_rock", make_music()),
         ("ambient_engine", make_ambient()),
         ("phaser", make_phaser()),
@@ -816,6 +837,7 @@ pub fn dump_audio(dir: &str) -> std::io::Result<()> {
         ("heartbeat", make_heartbeat()),
         ("victory", make_victory()),
         ("ricochet", make_ricochet()),
+        ("tribble", make_tribble_coo()),
     ];
     for (name, samples) in items {
         fs::write(format!("{dir}/{name}.wav"), wav_bytes(&samples))?;

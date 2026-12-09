@@ -114,13 +114,19 @@ impl TribbleSystem {
 
     /// Spawn a small group from the arena's vents, used for the wave-3
     /// infestation event. Returns how many were placed.
-    pub fn spawn_tide(&mut self, world: &World, rng: &mut Rng, count: usize) -> usize {
+    pub fn spawn_tide(
+        &mut self,
+        world: &World,
+        player_pos: Vec3,
+        rng: &mut Rng,
+        count: usize,
+    ) -> usize {
         let mut spawned = 0;
         for _ in 0..count {
             if self.tribbles.len() >= MAX_TRIBBLES {
                 break;
             }
-            let Some(pos) = spawn_point(world, Vec3::ZERO, rng) else {
+            let Some(pos) = spawn_point(world, player_pos, rng) else {
                 break;
             };
             if self.spawn_at(pos, world, rng) {
@@ -344,6 +350,14 @@ mod tests {
             nav_console: None,
             enemy_spawn_markers: Vec::new(),
         }
+    }
+
+    #[test]
+    fn tribble_mesh_is_low_poly() {
+        let mesh = build_tribble_mesh();
+        assert!(!mesh.vertices.is_empty());
+        assert!(mesh.vertices.len() < 1_500);
+        assert!(mesh.indices.len() < 3_000);
     }
 
     #[test]
