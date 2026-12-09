@@ -62,7 +62,18 @@ pub fn with_alpha(c: Color, a: f32) -> Color {
     Color::new(c.r, c.g, c.b, a)
 }
 
-/// CPU-side mesh builder with flat-shaded procedural primitives.
+fn face_normal(p: &[Vec3]) -> Vec3 {
+    let mut n = (p[1] - p[0]).cross(p[2] - p[0]);
+    if n.length_squared() < 1e-10 {
+        n = Vec3::Y;
+    } else {
+        n = n.normalize();
+    }
+    n
+}
+
+/// CPU-side mesh builder for flat-shaded primitives, with smooth-normal
+/// variants for curved surfaces.
 #[derive(Default, Clone)]
 pub struct MeshBuilder {
     pub vertices: Vec<Vertex>,
@@ -75,15 +86,34 @@ impl MeshBuilder {
     }
 
     pub fn quad(&mut self, p: [Vec3; 4], uv: [Vec2; 4], base: Color, emissive: bool) {
-        let mut n = (p[1] - p[0]).cross(p[2] - p[0]);
-        if n.length_squared() < 1e-10 {
-            n = Vec3::Y;
-        } else {
-            n = n.normalize();
-        }
+        let n = face_normal(&p);
+        self.quad_normals(p, uv, base, emissive, [n; 4]);
+    }
+
+    pub fn tri(&mut self, p: [Vec3; 3], uv: [Vec2; 3], base: Color, emissive: bool) {
+        let n = face_normal(&p);
+        self.tri_normals(p, uv, base, emissive, [n; 3]);
+    }
+
+    /// Like [`Self::quad`], but with explicit per-vertex normals for smooth
+    /// shading across a curved surface.
+    pub fn quad_normals(
+        &mut self,
+        p: [Vec3; 4],
+        uv: [Vec2; 4],
+        base: Color,
+        emissive: bool,
+        normals: [Vec3; 4],
+    ) {
         let w = if emissive { 1.0 } else { 0.0 };
         let i0 = self.vertices.len() as u16;
         for i in 0..4 {
+            let n = normals[i].normalize_or_zero();
+            let n = if n.length_squared() > 1e-8 {
+                n
+            } else {
+                Vec3::Y
+            };
             self.vertices.push(Vertex {
                 position: p[i],
                 uv: uv[i],
@@ -95,16 +125,25 @@ impl MeshBuilder {
             .extend_from_slice(&[i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3]);
     }
 
-    pub fn tri(&mut self, p: [Vec3; 3], uv: [Vec2; 3], base: Color, emissive: bool) {
-        let mut n = (p[1] - p[0]).cross(p[2] - p[0]);
-        if n.length_squared() < 1e-10 {
-            n = Vec3::Y;
-        } else {
-            n = n.normalize();
-        }
+    /// Like [`Self::tri`], but with explicit per-vertex normals for smooth
+    /// shading across a curved surface.
+    pub fn tri_normals(
+        &mut self,
+        p: [Vec3; 3],
+        uv: [Vec2; 3],
+        base: Color,
+        emissive: bool,
+        normals: [Vec3; 3],
+    ) {
         let w = if emissive { 1.0 } else { 0.0 };
         let i0 = self.vertices.len() as u16;
         for i in 0..3 {
+            let n = normals[i].normalize_or_zero();
+            let n = if n.length_squared() > 1e-8 {
+                n
+            } else {
+                Vec3::Y
+            };
             self.vertices.push(Vertex {
                 position: p[i],
                 uv: uv[i],
@@ -113,6 +152,30 @@ impl MeshBuilder {
             });
         }
         self.indices.extend_from_slice(&[i0, i0 + 1, i0 + 2]);
+    }
+
+    fn push_vertex(
+        &mut self,
+        position: Vec3,
+        uv: Vec2,
+        base: Color,
+        emissive: bool,
+        normal: Vec3,
+    ) -> u16 {
+        let index = self.vertices.len() as u16;
+        let n = normal.normalize_or_zero();
+        let n = if n.length_squared() > 1e-8 {
+            n
+        } else {
+            Vec3::Y
+        };
+        self.vertices.push(Vertex {
+            position,
+            uv,
+            color: c8(base),
+            normal: vec4(n.x, n.y, n.z, if emissive { 1.0 } else { 0.0 }),
+        });
+        index
     }
 
     fn box_faces() -> [([usize; 4], [f32; 2]); 6] {
@@ -184,6 +247,8 @@ impl MeshBuilder {
         }
     }
 
+    /// Flat-shaded frustum, kept as a general-purpose builder primitive.
+    #[allow(dead_code)]
     pub fn frustum(
         &mut self,
         base: Vec3,
@@ -237,6 +302,188 @@ impl MeshBuilder {
         }
     }
 
+    /// Frustum with smooth side normals, flat caps and hard silhouette edges.
+    pub fn frustum_smooth(
+        &mut self,
+        base: Vec3,
+        r_bottom: f32,
+        r_top: f32,
+        height: f32,
+        segments: usize,
+        color: Color,
+        emissive: bool,
+        caps: bool,
+    ) {
+        let segments = segments.max(3);
+        let nr = height;
+        let ny = r_bottom - r_top;
+        let ring_normal = |a: f32| {
+            let n = vec3(a.cos() * nr, ny, a.sin() * nr);
+            if n.length_squared() > 1e-8 {
+                n.normalize()
+            } else {
+                vec3(a.cos(), 0.0, a.sin())
+            }
+        };
+        for i in 0..segments {
+            let a0 = i as f32 / segments as f32 * std::f32::consts::TAU;
+            let a1 = (i + 1) as f32 / segments as f32 * std::f32::consts::TAU;
+            let b0 = base + vec3(a0.cos() * r_bottom, 0.0, a0.sin() * r_bottom);
+            let b1 = base + vec3(a1.cos() * r_bottom, 0.0, a1.sin() * r_bottom);
+            let t0 = base + vec3(a0.cos() * r_top, height, a0.sin() * r_top);
+            let t1 = base + vec3(a1.cos() * r_top, height, a1.sin() * r_top);
+            let u0 = i as f32 / segments as f32 * 2.0;
+            let u1 = (i + 1) as f32 / segments as f32 * 2.0;
+            let n0 = ring_normal(a0);
+            let n1 = ring_normal(a1);
+            self.quad_normals(
+                [b0, t0, t1, b1],
+                [vec2(u0, 0.0), vec2(u0, 1.0), vec2(u1, 1.0), vec2(u1, 0.0)],
+                color,
+                emissive,
+                [n0, n0, n1, n1],
+            );
+        }
+        if caps {
+            let top_center = base + vec3(0.0, height, 0.0);
+            for i in 0..segments {
+                let a0 = i as f32 / segments as f32 * std::f32::consts::TAU;
+                let a1 = (i + 1) as f32 / segments as f32 * std::f32::consts::TAU;
+                let b0 = base + vec3(a0.cos() * r_bottom, 0.0, a0.sin() * r_bottom);
+                let b1 = base + vec3(a1.cos() * r_bottom, 0.0, a1.sin() * r_bottom);
+                let t0 = base + vec3(a0.cos() * r_top, height, a0.sin() * r_top);
+                let t1 = base + vec3(a1.cos() * r_top, height, a1.sin() * r_top);
+                self.tri(
+                    [top_center, t1, t0],
+                    [vec2(0.5, 0.5), vec2(0.5, 0.0), vec2(0.0, 0.5)],
+                    color,
+                    emissive,
+                );
+                self.tri(
+                    [base, b0, b1],
+                    [vec2(0.5, 0.5), vec2(0.0, 0.5), vec2(0.5, 0.0)],
+                    color,
+                    emissive,
+                );
+            }
+        }
+    }
+
+    /// Smooth-shaded lathe around the Y axis. `profile` is a bottom-to-top
+    /// list of `(radius, height)` pairs. Hard edges happen between separate
+    /// lathe calls; within one profile, bevels are rounded by averaged normals.
+    pub fn lathe_smooth(
+        &mut self,
+        base: Vec3,
+        profile: &[(f32, f32)],
+        segments: usize,
+        color: Color,
+        emissive: bool,
+        cap_bottom: bool,
+        cap_top: bool,
+    ) {
+        if profile.len() < 2 {
+            return;
+        }
+        let segments = segments.max(3);
+        let mut profile_normals = vec![Vec3::ZERO; profile.len()];
+        for i in 0..profile.len() - 1 {
+            let dr = profile[i + 1].0 - profile[i].0;
+            let dy = profile[i + 1].1 - profile[i].1;
+            let mut nr = dy;
+            let mut ny = -dr;
+            let len = (nr * nr + ny * ny).sqrt();
+            if len < 1e-6 {
+                nr = 1.0;
+                ny = 0.0;
+            } else {
+                nr /= len;
+                ny /= len;
+            }
+            let n = vec3(nr, ny, 0.0);
+            profile_normals[i] += n;
+            profile_normals[i + 1] += n;
+        }
+        for n in &mut profile_normals {
+            if n.length_squared() > 1e-8 {
+                *n = n.normalize();
+            } else {
+                *n = vec3(1.0, 0.0, 0.0);
+            }
+        }
+        let point_normal = |angle: f32, n: Vec3| {
+            let v = vec3(angle.cos() * n.x, n.y, angle.sin() * n.x);
+            if v.length_squared() > 1e-8 {
+                v.normalize()
+            } else {
+                vec3(angle.cos(), 0.0, angle.sin())
+            }
+        };
+        let ring_start = self.vertices.len() as u16;
+        for (j, (r, y)) in profile.iter().enumerate() {
+            let n = profile_normals[j];
+            for s in 0..segments {
+                let a = s as f32 / segments as f32 * std::f32::consts::TAU;
+                let p = base + vec3(a.cos() * *r, *y, a.sin() * *r);
+                self.push_vertex(
+                    p,
+                    vec2(s as f32 / segments as f32 * 2.0, *y),
+                    color,
+                    emissive,
+                    point_normal(a, n),
+                );
+            }
+        }
+        for j in 0..profile.len() - 1 {
+            for s in 0..segments {
+                let next = (s + 1) % segments;
+                let b0 = ring_start + (j * segments + s) as u16;
+                let b1 = ring_start + (j * segments + next) as u16;
+                let t0 = ring_start + ((j + 1) * segments + s) as u16;
+                let t1 = ring_start + ((j + 1) * segments + next) as u16;
+                self.indices.extend_from_slice(&[b0, t0, t1, b0, t1, b1]);
+            }
+        }
+        if cap_bottom {
+            let (r, y) = profile[0];
+            if r > 1e-4 {
+                let center = base + vec3(0.0, y, 0.0);
+                for s in 0..segments {
+                    let a0 = s as f32 / segments as f32 * std::f32::consts::TAU;
+                    let a1 = (s + 1) as f32 / segments as f32 * std::f32::consts::TAU;
+                    let b0 = base + vec3(a0.cos() * r, y, a0.sin() * r);
+                    let b1 = base + vec3(a1.cos() * r, y, a1.sin() * r);
+                    self.tri(
+                        [center, b1, b0],
+                        [vec2(0.5, 0.5), vec2(0.5, 0.0), vec2(0.0, 0.5)],
+                        color,
+                        emissive,
+                    );
+                }
+            }
+        }
+        if cap_top {
+            let (r, y) = *profile.last().unwrap();
+            if r > 1e-4 {
+                let center = base + vec3(0.0, y, 0.0);
+                for s in 0..segments {
+                    let a0 = s as f32 / segments as f32 * std::f32::consts::TAU;
+                    let a1 = (s + 1) as f32 / segments as f32 * std::f32::consts::TAU;
+                    let t0 = base + vec3(a0.cos() * r, y, a0.sin() * r);
+                    let t1 = base + vec3(a1.cos() * r, y, a1.sin() * r);
+                    self.tri(
+                        [center, t1, t0],
+                        [vec2(0.5, 0.5), vec2(0.5, 0.0), vec2(0.0, 0.5)],
+                        color,
+                        emissive,
+                    );
+                }
+            }
+        }
+    }
+
+    /// Flat-shaded sphere, kept as a general-purpose builder primitive.
+    #[allow(dead_code)]
     pub fn sphere(
         &mut self,
         center: Vec3,
@@ -303,6 +550,222 @@ impl MeshBuilder {
                 }
             }
         }
+    }
+
+    /// Sphere with analytic smooth normals. Seam and pole vertices are still
+    /// duplicated, but their normals agree, so lighting is continuous.
+    pub fn sphere_smooth(
+        &mut self,
+        center: Vec3,
+        radius: f32,
+        segments: usize,
+        rings: usize,
+        color: Color,
+        emissive: bool,
+    ) {
+        self.sphere_sector_smooth(
+            center,
+            radius,
+            segments,
+            rings,
+            0.0,
+            std::f32::consts::PI,
+            color,
+            emissive,
+        );
+    }
+
+    /// A latitude band of a sphere, from `phi_start` (top pole = 0) to
+    /// `phi_end` (bottom pole = PI), with analytic smooth normals. Open at
+    /// both ends unless a pole is included.
+    pub fn sphere_sector_smooth(
+        &mut self,
+        center: Vec3,
+        radius: f32,
+        segments: usize,
+        rings: usize,
+        phi_start: f32,
+        phi_end: f32,
+        color: Color,
+        emissive: bool,
+    ) {
+        let segments = segments.max(3);
+        let rings = rings.max(1);
+        let phi_start = phi_start.clamp(0.0, std::f32::consts::PI);
+        let phi_end = phi_end.clamp(phi_start, std::f32::consts::PI);
+        let top_pole = phi_start <= 1e-5;
+        let bottom_pole = phi_end >= std::f32::consts::PI - 1e-5;
+        if rings == 1 && top_pole && bottom_pole {
+            return;
+        }
+        let pos = |theta: f32, phi: f32| {
+            center
+                + vec3(
+                    radius * phi.sin() * theta.cos(),
+                    radius * phi.cos(),
+                    radius * phi.sin() * theta.sin(),
+                )
+        };
+        let nrm = |p: Vec3| {
+            let n = p - center;
+            if n.length_squared() > 1e-8 {
+                n.normalize()
+            } else {
+                Vec3::Y
+            }
+        };
+        let mut row_start = Vec::with_capacity(rings + 1);
+        for ring in 0..=rings {
+            let phi = phi_start + (phi_end - phi_start) * ring as f32 / rings as f32;
+            row_start.push(self.vertices.len() as u16);
+            let at_pole = (ring == 0 && top_pole) || (ring == rings && bottom_pole);
+            if at_pole {
+                let p = if ring == 0 {
+                    center + Vec3::Y * radius
+                } else {
+                    center - Vec3::Y * radius
+                };
+                let n = if ring == 0 { Vec3::Y } else { -Vec3::Y };
+                self.push_vertex(
+                    p,
+                    vec2(0.5, if ring == 0 { 0.0 } else { 1.0 }),
+                    color,
+                    emissive,
+                    n,
+                );
+            } else {
+                for s in 0..segments {
+                    let theta = std::f32::consts::TAU * s as f32 / segments as f32;
+                    let p = pos(theta, phi);
+                    self.push_vertex(
+                        p,
+                        vec2(s as f32 / segments as f32, phi / std::f32::consts::PI),
+                        color,
+                        emissive,
+                        nrm(p),
+                    );
+                }
+            }
+        }
+        for ring in 0..rings {
+            let next_ring = ring + 1;
+            for s in 0..segments {
+                let next = (s + 1) % segments;
+                let s0 = s as u16;
+                let s1 = next as u16;
+                if ring == 0 && top_pole {
+                    let pole = row_start[0];
+                    let r1 = row_start[next_ring];
+                    self.indices.extend_from_slice(&[pole, r1 + s1, r1 + s0]);
+                } else if ring == rings - 1 && bottom_pole {
+                    let r0 = row_start[ring];
+                    let pole = row_start[rings];
+                    self.indices.extend_from_slice(&[pole, r0 + s0, r0 + s1]);
+                } else {
+                    let a = row_start[ring] + s0;
+                    let b = row_start[ring] + s1;
+                    let c = row_start[next_ring] + s1;
+                    let d = row_start[next_ring] + s0;
+                    self.indices.extend_from_slice(&[a, b, c, a, c, d]);
+                }
+            }
+        }
+    }
+
+    /// Tapered tube with smooth side normals and flat caps.
+    pub fn cone_smooth_between(
+        &mut self,
+        a: Vec3,
+        b: Vec3,
+        r_a: f32,
+        r_b: f32,
+        segments: usize,
+        color: Color,
+        emissive: bool,
+    ) {
+        let dir = b - a;
+        let len = dir.length();
+        if len < 1e-6 {
+            return;
+        }
+        let dir = dir / len;
+        let helper = if dir.y.abs() < 0.9 { Vec3::Y } else { Vec3::X };
+        let u = dir.cross(helper).normalize();
+        let v = dir.cross(u).normalize();
+        let segments = segments.max(3);
+        let nr = len;
+        let ny = r_a - r_b;
+        let ring_normal = |ang: f32| {
+            let n = (u * ang.cos() + v * ang.sin()) * nr + dir * ny;
+            if n.length_squared() > 1e-8 {
+                n.normalize()
+            } else {
+                (u * ang.cos() + v * ang.sin()).normalize()
+            }
+        };
+        let ring_start = self.vertices.len() as u16;
+        for s in 0..segments {
+            let ang = s as f32 / segments as f32 * std::f32::consts::TAU;
+            let radial = u * ang.cos() + v * ang.sin();
+            let n = ring_normal(ang);
+            self.push_vertex(
+                a + radial * r_a,
+                vec2(s as f32 / segments as f32 * 2.0, 0.0),
+                color,
+                emissive,
+                n,
+            );
+            self.push_vertex(
+                b + radial * r_b,
+                vec2(s as f32 / segments as f32 * 2.0, 1.0),
+                color,
+                emissive,
+                n,
+            );
+        }
+        for s in 0..segments {
+            let next = (s + 1) % segments;
+            let b0 = ring_start + s as u16;
+            let b1 = ring_start + next as u16;
+            let t0 = ring_start + (segments + s) as u16;
+            let t1 = ring_start + (segments + next) as u16;
+            self.indices.extend_from_slice(&[b0, t0, t1, b0, t1, b1]);
+        }
+        for i in 0..segments {
+            let a0 = i as f32 / segments as f32 * std::f32::consts::TAU;
+            let a1 = (i + 1) as f32 / segments as f32 * std::f32::consts::TAU;
+            let p =
+                |base: Vec3, ang: f32, radius: f32| base + (u * ang.cos() + v * ang.sin()) * radius;
+            let b0 = p(a, a0, r_a);
+            let b1 = p(a, a1, r_a);
+            let t0 = p(b, a0, r_b);
+            let t1 = p(b, a1, r_b);
+            self.tri(
+                [b, t1, t0],
+                [vec2(0.5, 0.5), vec2(0.5, 0.0), vec2(0.0, 0.5)],
+                color,
+                emissive,
+            );
+            self.tri(
+                [a, b0, b1],
+                [vec2(0.5, 0.5), vec2(0.0, 0.5), vec2(0.5, 0.0)],
+                color,
+                emissive,
+            );
+        }
+    }
+
+    /// Cylinder with smooth side normals, built between two world points.
+    pub fn cylinder_smooth_between(
+        &mut self,
+        a: Vec3,
+        b: Vec3,
+        radius: f32,
+        segments: usize,
+        color: Color,
+        emissive: bool,
+    ) {
+        self.cone_smooth_between(a, b, radius, radius, segments, color, emissive);
     }
 
     pub fn cylinder_between(
@@ -437,6 +900,13 @@ pub fn draw_model(mesh: &Mesh, model: Mat4, tint_color: Color) {
         texture: mesh.texture.clone(),
     };
     draw_mesh(&mesh);
+    // Macroquad batches consecutive untextured meshes into one draw call and
+    // offsets their indices with a u16. Several high-detail models in one batch
+    // would cross that 65,535-vertex boundary, so close the batch after each
+    // model. The cost is one extra draw call per visible model.
+    unsafe {
+        macroquad::window::get_internal_gl().flush();
+    }
 }
 
 #[derive(Clone, Copy)]

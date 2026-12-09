@@ -118,72 +118,289 @@ fn palette(kind: DalekKind) -> Palette {
     }
 }
 
+#[derive(Clone, Copy)]
+struct DalekStyle {
+    /// Radial multiplier for the skirt, base and skirt furniture.
+    girth: f32,
+    /// Radial multiplier for the shoulder section.
+    shoulder_girth: f32,
+    /// Radial multiplier for the dome.
+    dome_scale: f32,
+    hemisphere_count: usize,
+    hemisphere_rows: &'static [f32],
+    slat_count: usize,
+    heavy_armor: bool,
+    twin_cannon: bool,
+    recon_antenna: bool,
+}
+
+fn style(kind: DalekKind) -> DalekStyle {
+    match kind {
+        DalekKind::Recon => DalekStyle {
+            girth: 0.88,
+            shoulder_girth: 0.82,
+            dome_scale: 0.92,
+            hemisphere_count: 12,
+            hemisphere_rows: &[0.20, 0.56],
+            slat_count: 14,
+            heavy_armor: false,
+            twin_cannon: false,
+            recon_antenna: true,
+        },
+        DalekKind::Heavy => DalekStyle {
+            girth: 1.08,
+            shoulder_girth: 1.12,
+            dome_scale: 1.03,
+            hemisphere_count: 16,
+            hemisphere_rows: &[0.15, 0.34, 0.53, 0.72],
+            slat_count: 22,
+            heavy_armor: true,
+            twin_cannon: true,
+            recon_antenna: false,
+        },
+        _ => DalekStyle {
+            girth: 1.0,
+            shoulder_girth: 1.0,
+            dome_scale: 1.0,
+            hemisphere_count: 14,
+            hemisphere_rows: &[0.18, 0.42, 0.66],
+            slat_count: 18,
+            heavy_armor: false,
+            twin_cannon: false,
+            recon_antenna: false,
+        },
+    }
+}
+
+const SKIRT_Y0: f32 = 0.05;
+const SKIRT_Y1: f32 = 0.87;
+const SKIRT_R0: f32 = 0.468;
+const SKIRT_R1: f32 = 0.322;
+
+fn skirt_radius(y: f32) -> f32 {
+    let t = ((y - SKIRT_Y0) / (SKIRT_Y1 - SKIRT_Y0)).clamp(0.0, 1.0);
+    SKIRT_R0 + (SKIRT_R1 - SKIRT_R0) * t.powf(0.92)
+}
+
+const SHOULDER_PROFILE: &[(f32, f32)] = &[
+    (0.362, 0.900),
+    (0.374, 0.918),
+    (0.366, 0.940),
+    (0.342, 0.975),
+    (0.306, 1.018),
+    (0.267, 1.062),
+    (0.225, 1.102),
+    (0.190, 1.135),
+    (0.170, 1.158),
+];
+
+fn profile_radius(profile: &[(f32, f32)], y: f32) -> f32 {
+    if y <= profile[0].1 {
+        return profile[0].0;
+    }
+    for pair in profile.windows(2) {
+        let (r0, y0) = pair[0];
+        let (r1, y1) = pair[1];
+        if y <= y1 {
+            let t = (y - y0) / (y1 - y0).max(1e-5);
+            return r0 + (r1 - r0) * t;
+        }
+    }
+    profile.last().map(|p| p.0).unwrap_or(0.0)
+}
+
 pub fn build_dalek(kind: DalekKind) -> Mesh {
     let p = palette(kind);
+    let s = style(kind);
     let mut b = MeshBuilder::new();
 
-    // ---- skirt ------------------------------------------------------------
-    b.frustum(
-        vec3(0.0, 0.03, 0.0),
-        0.48,
-        0.32,
-        0.88,
-        28,
-        p.body,
-        false,
-        true,
-    );
+    build_skirt(&mut b, &p, &s);
+    build_shoulders(&mut b, &p, &s);
+    build_neck_and_dome(&mut b, &p, &s);
+    build_arms(&mut b, &p, &s);
 
-    // horizontal grooves
-    for (y, r) in [(0.26, 0.425), (0.54, 0.375), (0.80, 0.338)] {
-        b.cylinder_between(
-            vec3(0.0, y, 0.0),
-            vec3(0.0, y + 0.025, 0.0),
-            r + 0.012,
-            28,
+    if s.heavy_armor {
+        add_heavy_armor(&mut b, &p, &s);
+    }
+    if s.recon_antenna {
+        add_recon_sensors(&mut b, &p, &s);
+    }
+
+    b.dynamic_mesh(None)
+}
+
+fn build_skirt(b: &mut MeshBuilder, p: &Palette, s: &DalekStyle) {
+    let g = s.girth;
+
+    // ---- base plinth and reinforced skirt foot --------------------------
+    let plinth_h = if s.heavy_armor { 0.062 } else { 0.044 };
+    let plinth_r = if s.heavy_armor { 0.522 } else { 0.500 } * g;
+    let plinth = [
+        (plinth_r * 0.965, 0.0),
+        (plinth_r, 0.012),
+        (plinth_r, plinth_h * 0.62),
+        (plinth_r * 0.952, plinth_h),
+        (SKIRT_R0 * g, plinth_h + 0.006),
+    ];
+    b.lathe_smooth(Vec3::ZERO, &plinth, 48, p.dark, false, true, false);
+    let accent_y = plinth_h * 0.58;
+    b.lathe_smooth(
+        Vec3::ZERO,
+        &[
+            (plinth_r * 0.999, accent_y),
+            (plinth_r * 1.005, accent_y + 0.005),
+            (plinth_r * 0.999, accent_y + 0.010),
+        ],
+        48,
+        p.body_light,
+        false,
+        false,
+        false,
+    );
+    let bolt_count = if s.heavy_armor { 16 } else { 12 };
+    let bolt_y = plinth_h * 0.44;
+    for i in 0..bolt_count {
+        let a = i as f32 / bolt_count as f32 * std::f32::consts::TAU;
+        let r = vec3(a.cos(), 0.0, a.sin());
+        let c = vec3(r.x * plinth_r * 0.990, bolt_y, r.z * plinth_r * 0.990);
+        b.sphere_smooth(c, 0.009, 6, 2, p.dark, false);
+    }
+
+    // ---- dark inner skin, visible between the raised armour bands --------
+    let core = [
+        (SKIRT_R0, SKIRT_Y0),
+        (0.445, 0.20),
+        (0.415, 0.38),
+        (0.382, 0.56),
+        (0.350, 0.72),
+        (SKIRT_R1, SKIRT_Y1),
+    ];
+    let mut core_scaled = [(0.0f32, 0.0f32); 6];
+    for (i, (r, y)) in core.iter().enumerate() {
+        core_scaled[i] = (r * g, *y);
+    }
+    b.lathe_smooth(Vec3::ZERO, &core_scaled, 48, p.dark, false, false, false);
+
+    // ---- four raised, chamfered skirt bands ----------------------------
+    let bands = [
+        (0.062, 0.220),
+        (0.242, 0.400),
+        (0.422, 0.580),
+        (0.602, 0.842),
+    ];
+    for (y0, y1) in bands {
+        let r0 = skirt_radius(y0);
+        let r1 = skirt_radius(y1);
+        let band = [
+            ((r0 - 0.003) * g, y0),
+            ((skirt_radius(y0 + 0.014) + 0.010) * g, y0 + 0.014),
+            ((skirt_radius(y1 - 0.014) + 0.010) * g, y1 - 0.014),
+            ((r1 - 0.003) * g, y1),
+        ];
+        b.lathe_smooth(Vec3::ZERO, &band, 48, p.body, false, false, false);
+
+        let trim_y = y1 - 0.014;
+        let trim_r = (skirt_radius(trim_y) + 0.0115) * g;
+        b.lathe_smooth(
+            Vec3::ZERO,
+            &[(trim_r, trim_y), (trim_r + 0.0015 * g, y1)],
+            48,
             p.body_light,
+            false,
+            false,
             false,
         );
     }
 
-    // the characteristic skirt hemispheres
-    let rows = [(0.20, 0.448), (0.44, 0.394), (0.68, 0.354)];
-    for (ri, (y, r)) in rows.iter().enumerate() {
-        let offset = if ri % 2 == 0 {
+    // ---- evenly spaced skirt hemispheres -------------------------------
+    let hemi_radius = if s.heavy_armor { 0.052 } else { 0.047 } * g;
+    for (row, y) in s.hemisphere_rows.iter().enumerate() {
+        let count = s.hemisphere_count;
+        let offset = if row % 2 == 0 {
             0.0
         } else {
-            std::f32::consts::PI / 12.0
+            std::f32::consts::PI / count as f32
         };
-        for i in 0..12 {
-            let a = i as f32 / 12.0 * std::f32::consts::TAU + offset;
-            let c = vec3(a.cos() * (r + 0.008), *y, a.sin() * (r + 0.008));
-            let color = if (i + ri) % 2 == 0 {
+        let r = skirt_radius(*y) * g + 0.014;
+        for i in 0..count {
+            let a = i as f32 / count as f32 * std::f32::consts::TAU + offset;
+            let c = vec3(a.cos() * r, *y, a.sin() * r);
+            let color = if (i + row) % 2 == 0 {
                 p.body_light
             } else {
                 p.body
             };
-            b.sphere(c, 0.047, 7, 4, color, false);
+            b.sphere_smooth(c, hemi_radius, 10, 5, color, false);
+        }
+    }
+}
+
+fn build_shoulders(b: &mut MeshBuilder, p: &Palette, s: &DalekStyle) {
+    let sg = s.shoulder_girth;
+
+    // ---- smoothly tapered shoulder shell --------------------------------
+    let mut shoulder = [(0.0f32, 0.0f32); 9];
+    for (i, (r, y)) in SHOULDER_PROFILE.iter().enumerate() {
+        shoulder[i] = (r * sg, *y);
+    }
+    b.lathe_smooth(Vec3::ZERO, &shoulder, 48, p.shoulder, false, false, false);
+
+    // lower bevel and upper collar rings
+    b.lathe_smooth(
+        Vec3::ZERO,
+        &[
+            (0.360 * sg, 0.898),
+            (0.372 * sg, 0.910),
+            (0.374 * sg, 0.928),
+            (0.356 * sg, 0.938),
+        ],
+        48,
+        p.shoulder_dark,
+        false,
+        false,
+        false,
+    );
+    b.lathe_smooth(
+        Vec3::ZERO,
+        &[
+            (0.170 * sg, 1.148),
+            (0.183 * sg, 1.156),
+            (0.190 * sg, 1.168),
+            (0.174 * sg, 1.178),
+        ],
+        48,
+        p.shoulder_dark,
+        false,
+        false,
+        false,
+    );
+
+    // ---- vertical shoulder slats with rivets ---------------------------
+    let y = 1.022;
+    let r = profile_radius(SHOULDER_PROFILE, y) * sg;
+    let tilt = -0.46;
+    for i in 0..s.slat_count {
+        let a = i as f32 / s.slat_count as f32 * std::f32::consts::TAU;
+        let radial = vec3(a.cos(), 0.0, a.sin());
+        let rot =
+            Quat::from_rotation_y(std::f32::consts::FRAC_PI_2 - a) * Quat::from_rotation_x(tilt);
+        let center = vec3(radial.x * (r + 0.012), y, radial.z * (r + 0.012));
+        b.box_rot(center, vec3(0.047, 0.190, 0.032), rot, p.shoulder_dark);
+        let out = rot * Vec3::Z;
+        let up = rot * Vec3::Y;
+        b.box_rot(
+            center + out * 0.017,
+            vec3(0.026, 0.148, 0.006),
+            rot,
+            p.body_light,
+        );
+        for side in [-1.0f32, 1.0] {
+            let bolt = center + up * (side * 0.072) + out * 0.021;
+            b.sphere_smooth(bolt, 0.0075, 6, 2, p.dark, false);
         }
     }
 
-    // ---- shoulder section -------------------------------------------------
-    b.frustum(
-        vec3(0.0, 0.90, 0.0),
-        0.36,
-        0.165,
-        0.25,
-        24,
-        p.shoulder,
-        false,
-        true,
-    );
-    for i in 0..12 {
-        let a = i as f32 / 12.0 * std::f32::consts::TAU;
-        let center = vec3(a.cos() * 0.255, 1.025, a.sin() * 0.255);
-        let rot = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2 - a);
-        b.box_rot(center, vec3(0.045, 0.19, 0.035), rot, p.shoulder_dark);
-    }
-    // four indicator lights
+    // ---- shoulder indicator lamps --------------------------------------
     let light_colors = [
         Color::new(1.0, 0.15, 0.1, 1.0),
         Color::new(0.25, 0.7, 1.0, 1.0),
@@ -192,96 +409,546 @@ pub fn build_dalek(kind: DalekKind) -> Mesh {
     ];
     for (i, c) in light_colors.iter().enumerate() {
         let a = i as f32 / 4.0 * std::f32::consts::TAU + 0.4;
-        b.sphere(
-            vec3(a.cos() * 0.30, 1.00, a.sin() * 0.30),
-            0.037,
+        let radial = vec3(a.cos(), 0.0, a.sin());
+        let ly = 0.997;
+        let lr = profile_radius(SHOULDER_PROFILE, ly) * sg + 0.006;
+        let base = vec3(radial.x * lr, ly, radial.z * lr);
+        b.cylinder_smooth_between(
+            base - radial * 0.006,
+            base + radial * 0.014,
+            0.026,
             8,
-            4,
-            *c,
-            true,
+            p.dark,
+            false,
         );
+        b.sphere_smooth(base + radial * 0.016, 0.016, 8, 4, *c, true);
     }
+}
 
-    // ---- neck and dome ----------------------------------------------------
-    b.cylinder_between(
-        vec3(0.0, 1.13, 0.0),
-        vec3(0.0, 1.28, 0.0),
-        0.105,
-        12,
-        p.dark,
-        false,
-    );
-    b.sphere(vec3(0.0, 1.38, 0.0), 0.19, 20, 10, p.shoulder, false);
-    // collar
-    b.cylinder_between(
-        vec3(0.0, 1.27, 0.0),
-        vec3(0.0, 1.30, 0.0),
-        0.135,
-        16,
-        p.dark,
-        false,
-    );
+fn build_neck_and_dome(b: &mut MeshBuilder, p: &Palette, s: &DalekStyle) {
+    let sg = s.shoulder_girth;
 
-    // eyestalk
-    b.cylinder_between(
-        vec3(0.0, 1.38, 0.11),
-        vec3(0.0, 1.42, 0.27),
-        0.017,
-        8,
-        p.dark,
-        false,
-    );
-    b.sphere(vec3(0.0, 1.42, 0.28), 0.052, 12, 6, p.dark, false);
-    b.sphere(vec3(0.0, 1.42, 0.315), 0.038, 12, 6, p.eye, true);
-    b.sphere(vec3(0.0, 1.424, 0.342), 0.016, 8, 4, WHITE, true);
-
-    // dome side sensors
-    for s in [-1.0f32, 1.0] {
-        b.sphere(vec3(s * 0.175, 1.34, 0.0), 0.035, 8, 4, p.dark, false);
-        b.sphere(vec3(s * 0.185, 1.34, 0.0), 0.016, 6, 3, p.eye, true);
-    }
-
-    // ---- manipulator arms -------------------------------------------------
-    let arm_l0 = vec3(-0.26, 1.02, 0.10);
-    let arm_l1 = vec3(-0.33, 0.93, 0.44);
-    b.cylinder_between(arm_l0, arm_l1, 0.022, 8, p.dark, false);
-    b.sphere(arm_l1, 0.05, 8, 4, p.dark, false);
-    add_plunger(&mut b, arm_l1, arm_l1 + vec3(-0.03, -0.03, 0.16), p.dark);
-
-    let arm_r0 = vec3(0.26, 1.02, 0.10);
-    let arm_r1 = vec3(0.31, 1.08, 0.47);
-    b.cylinder_between(arm_r0, arm_r1, 0.018, 8, p.gun, false);
-    for t in [0.55f32, 0.75] {
-        let p0 = arm_r0.lerp(arm_r1, t);
-        let p1 = arm_r0.lerp(arm_r1, t + 0.05);
-        b.cylinder_between(p0, p1, 0.033, 8, p.dark, false);
-    }
-    b.sphere(arm_r1, 0.036, 8, 4, p.dark, false);
-    b.sphere(arm_r1 + vec3(0.0, 0.0, 0.025), 0.022, 8, 4, p.eye, true);
-
-    // base ring shadow detail
-    b.cylinder_between(
-        vec3(0.0, 0.015, 0.0),
-        vec3(0.0, 0.04, 0.0),
-        0.49,
+    // ---- open neck cage -------------------------------------------------
+    b.frustum_smooth(
+        vec3(0.0, 1.152, 0.0),
+        0.118 * sg,
+        0.098 * sg,
+        0.158,
         28,
         p.dark,
         false,
+        false,
+    );
+    for i in 0..10 {
+        let a = i as f32 / 10.0 * std::f32::consts::TAU;
+        let radial = vec3(a.cos(), 0.0, a.sin());
+        let center = vec3(radial.x * 0.108 * sg, 1.228, radial.z * 0.108 * sg);
+        let rot = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2 - a);
+        b.box_rot(center, vec3(0.012, 0.124, 0.020), rot, p.shoulder_dark);
+    }
+    for y in [1.184f32, 1.268] {
+        b.lathe_smooth(
+            Vec3::ZERO,
+            &[
+                (0.116 * sg, y - 0.007),
+                (0.128 * sg, y - 0.002),
+                (0.128 * sg, y + 0.002),
+                (0.116 * sg, y + 0.007),
+            ],
+            28,
+            p.shoulder_dark,
+            false,
+            false,
+            false,
+        );
+    }
+
+    // ---- collar and dome rim -------------------------------------------
+    b.lathe_smooth(
+        Vec3::ZERO,
+        &[
+            (0.144 * sg, 1.282),
+            (0.160 * sg, 1.289),
+            (0.162 * sg, 1.298),
+            (0.148 * sg, 1.306),
+        ],
+        40,
+        p.shoulder_dark,
+        false,
+        false,
+        false,
+    );
+    b.lathe_smooth(
+        Vec3::ZERO,
+        &[
+            (0.188, 1.298),
+            (0.203, 1.305),
+            (0.207, 1.313),
+            (0.196, 1.322),
+        ],
+        48,
+        p.dark,
+        false,
+        false,
+        false,
     );
 
-    b.dynamic_mesh(None)
+    // ---- smooth dome ----------------------------------------------------
+    let dome_center = vec3(0.0, 1.355, 0.0);
+    let dome_radius = 0.205 * s.dome_scale;
+    b.sphere_sector_smooth(
+        dome_center,
+        dome_radius,
+        48,
+        16,
+        0.0,
+        1.82,
+        p.shoulder,
+        false,
+    );
+
+    // panel seams: latitude bands and meridians
+    for phi in [0.58f32, 0.98, 1.38] {
+        b.sphere_sector_smooth(
+            dome_center,
+            dome_radius + 0.0025,
+            48,
+            2,
+            phi - 0.018,
+            phi + 0.018,
+            p.dark,
+            false,
+        );
+    }
+    for i in 0..6 {
+        let theta = i as f32 / 6.0 * std::f32::consts::TAU + 0.18;
+        add_dome_meridian(
+            b,
+            dome_center,
+            dome_radius + 0.0025,
+            theta,
+            0.22,
+            1.54,
+            11,
+            p.dark,
+        );
+    }
+
+    // ---- dome lamps -----------------------------------------------------
+    let lamp_angles = [0.35f32, 2.35, 3.85, 5.45];
+    for (i, a) in lamp_angles.iter().enumerate() {
+        let phi: f32 = 0.88;
+        let normal = vec3(phi.sin() * a.cos(), phi.cos(), phi.sin() * a.sin());
+        let base = dome_center + normal * (dome_radius - 0.001);
+        b.cylinder_smooth_between(
+            base - normal * 0.004,
+            base + normal * 0.008,
+            0.018,
+            8,
+            p.dark,
+            false,
+        );
+        let light = if i == 2 {
+            Color::new(1.0, 0.92, 0.72, 1.0)
+        } else {
+            p.eye
+        };
+        b.sphere_smooth(base + normal * 0.010, 0.010, 8, 4, light, true);
+    }
+
+    add_eyestalk(b, p);
 }
 
-fn add_plunger(b: &mut MeshBuilder, start: Vec3, end: Vec3, color: Color) {
+fn add_dome_meridian(
+    b: &mut MeshBuilder,
+    center: Vec3,
+    radius: f32,
+    theta: f32,
+    phi0: f32,
+    phi1: f32,
+    steps: usize,
+    color: Color,
+) {
+    let half = 0.010;
+    let pos = |phi: f32, dtheta: f32| {
+        center
+            + vec3(
+                radius * phi.sin() * (theta + dtheta).cos(),
+                radius * phi.cos(),
+                radius * phi.sin() * (theta + dtheta).sin(),
+            )
+    };
+    let normal = |p: Vec3| (p - center).normalize_or_zero();
+    for i in 0..steps {
+        let p0 = phi0 + (phi1 - phi0) * i as f32 / steps as f32;
+        let p1 = phi0 + (phi1 - phi0) * (i + 1) as f32 / steps as f32;
+        let a = pos(p0, -half);
+        let c = pos(p0, half);
+        let d = pos(p1, half);
+        let e = pos(p1, -half);
+        b.quad_normals(
+            [a, c, d, e],
+            [
+                vec2(0.0, i as f32),
+                vec2(1.0, i as f32),
+                vec2(1.0, (i + 1) as f32),
+                vec2(0.0, (i + 1) as f32),
+            ],
+            color,
+            false,
+            [normal(a), normal(c), normal(d), normal(e)],
+        );
+    }
+}
+
+fn add_eyestalk(b: &mut MeshBuilder, p: &Palette) {
+    let attach = vec3(0.0, 1.405, 0.150);
+    let dir = vec3(0.0, 0.16, 1.0).normalize();
+    let rot = Quat::from_rotation_arc(Vec3::Y, dir);
+    let mut e = MeshBuilder::new();
+
+    e.sphere_smooth(Vec3::ZERO, 0.032, 10, 5, p.dark, false);
+    e.cone_smooth_between(
+        vec3(0.0, 0.004, 0.0),
+        vec3(0.0, 0.092, 0.0),
+        0.018,
+        0.014,
+        10,
+        p.dark,
+        false,
+    );
+    for y in [0.034f32, 0.064] {
+        e.lathe_smooth(
+            Vec3::ZERO,
+            &[
+                (0.019, y),
+                (0.023, y + 0.004),
+                (0.023, y + 0.008),
+                (0.019, y + 0.012),
+            ],
+            10,
+            p.shoulder_dark,
+            false,
+            false,
+            false,
+        );
+    }
+    e.sphere_smooth(vec3(0.0, 0.096, 0.0), 0.027, 10, 5, p.dark, false);
+
+    // Lens housing flares toward the front, then a machined metal rim.
+    e.lathe_smooth(
+        Vec3::ZERO,
+        &[
+            (0.028, 0.104),
+            (0.044, 0.112),
+            (0.054, 0.122),
+            (0.060, 0.132),
+            (0.061, 0.140),
+            (0.057, 0.146),
+        ],
+        20,
+        p.dark,
+        false,
+        false,
+        false,
+    );
+    e.lathe_smooth(
+        Vec3::ZERO,
+        &[
+            (0.061, 0.138),
+            (0.067, 0.142),
+            (0.067, 0.149),
+            (0.059, 0.152),
+        ],
+        20,
+        p.shoulder_dark,
+        false,
+        false,
+        false,
+    );
+
+    // Emissive glass core and a specular highlight.
+    e.sphere_sector_smooth(vec3(0.0, 0.139, 0.0), 0.046, 20, 8, 0.0, 1.48, p.eye, true);
+    e.sphere_smooth(vec3(-0.012, 0.181, 0.010), 0.007, 6, 3, WHITE, true);
+
+    for i in 0..6 {
+        let a = i as f32 / 6.0 * std::f32::consts::TAU;
+        let x = a.cos() * 0.059;
+        let z = a.sin() * 0.059;
+        e.cylinder_smooth_between(
+            vec3(x, 0.145, z),
+            vec3(x, 0.153, z),
+            0.0055,
+            6,
+            p.dark,
+            false,
+        );
+    }
+
+    b.append(&e, Mat4::from_translation(attach) * Mat4::from_quat(rot));
+}
+
+fn build_arms(b: &mut MeshBuilder, p: &Palette, s: &DalekStyle) {
+    let g = s.girth;
+
+    // ---- manipulator arm ------------------------------------------------
+    let l0 = vec3(-0.252 * g, 1.020, 0.110);
+    let l1 = vec3(-0.312 * g, 0.958, 0.305);
+    let l2 = vec3(-0.330 * g, 0.932, 0.435);
+    b.sphere_smooth(l0, 0.042, 12, 6, p.dark, false);
+    b.cone_smooth_between(l0, l1, 0.027, 0.022, 12, p.dark, false);
+    b.sphere_smooth(l1, 0.034, 12, 6, p.dark, false);
+    b.cone_smooth_between(l1, l2, 0.021, 0.018, 12, p.dark, false);
+    let upper_dir = (l1 - l0).normalize();
+    for t in [0.30f32, 0.58] {
+        let c = l0.lerp(l1, t);
+        b.cylinder_smooth_between(c, c + upper_dir * 0.012, 0.030, 10, p.shoulder_dark, false);
+    }
+    b.cylinder_smooth_between(
+        l2 - (l2 - l1).normalize() * 0.012,
+        l2 + (l2 - l1).normalize() * 0.006,
+        0.025,
+        10,
+        p.shoulder_dark,
+        false,
+    );
+    add_plunger(b, l2, l2 + vec3(-0.030 * g, -0.030, 0.160), p);
+
+    // ---- gun arm -------------------------------------------------------
+    let r0 = vec3(0.252 * g, 1.020, 0.110);
+    let r1 = vec3(0.292 * g, 1.068, 0.320);
+    let r2 = vec3(0.310, 1.060, 0.470);
+    b.sphere_smooth(r0, 0.044, 12, 6, p.dark, false);
+    b.cone_smooth_between(r0, r1, 0.030, 0.025, 12, p.dark, false);
+    b.sphere_smooth(r1, 0.036, 12, 6, p.dark, false);
+    let gun_dir = (r2 - r1).normalize();
+    b.cone_smooth_between(r1, r1 + gun_dir * 0.055, 0.024, 0.021, 12, p.gun, false);
+    let gun_right = gun_dir.cross(Vec3::Y).normalize_or_zero();
+    add_gun_arm(b, p, s, r1, r2, gun_dir, gun_right);
+}
+
+fn add_plunger(b: &mut MeshBuilder, start: Vec3, end: Vec3, p: &Palette) {
     let dir = (end - start).normalize_or_zero();
     if dir.length_squared() < 1e-6 {
         return;
     }
     let mut cup = MeshBuilder::new();
-    cup.frustum(Vec3::ZERO, 0.035, 0.095, 0.10, 14, color, false, true);
+    let profile = [
+        (0.020, 0.000),
+        (0.030, 0.012),
+        (0.046, 0.035),
+        (0.070, 0.075),
+        (0.092, 0.118),
+        (0.102, 0.140),
+        (0.096, 0.148),
+        (0.086, 0.140),
+        (0.060, 0.100),
+        (0.034, 0.062),
+        (0.022, 0.035),
+    ];
+    cup.lathe_smooth(Vec3::ZERO, &profile, 20, p.dark, false, false, false);
+    cup.lathe_smooth(
+        Vec3::ZERO,
+        &[(0.093, 0.132), (0.103, 0.140), (0.096, 0.148)],
+        20,
+        p.shoulder_dark,
+        false,
+        false,
+        false,
+    );
+    for i in 0..4 {
+        let a = i as f32 / 4.0 * std::f32::consts::TAU + 0.4;
+        let x = a.cos() * 0.090;
+        let z = a.sin() * 0.090;
+        cup.sphere_smooth(vec3(x, 0.120, z), 0.006, 6, 3, p.body_light, false);
+    }
     let rot = Quat::from_rotation_arc(Vec3::Y, dir);
-    let mat = Mat4::from_translation(start) * Mat4::from_quat(rot);
-    b.append(&cup, mat);
+    b.append(&cup, Mat4::from_translation(start) * Mat4::from_quat(rot));
+}
+
+fn add_gun_arm(
+    b: &mut MeshBuilder,
+    p: &Palette,
+    s: &DalekStyle,
+    r1: Vec3,
+    r2: Vec3,
+    dir: Vec3,
+    right: Vec3,
+) {
+    let at = |t: f32| r1.lerp(r2, t);
+
+    if s.twin_cannon {
+        // Heavy twin-cannon: a fat shroud feeding two parallel barrels.
+        b.cone_smooth_between(at(0.10), at(0.58), 0.054, 0.046, 14, p.gun, false);
+        b.cylinder_smooth_between(at(0.28), at(0.46), 0.055, 14, p.dark, false);
+        for side in [-1.0f32, 1.0] {
+            let offset = right * (side * 0.036);
+            b.cone_smooth_between(
+                at(0.54) + offset,
+                at(0.975) + offset,
+                0.020,
+                0.017,
+                10,
+                p.gun,
+                false,
+            );
+            for t in [0.62f32, 0.76, 0.90] {
+                b.cylinder_smooth_between(
+                    at(t) + offset,
+                    at(t + 0.035) + offset,
+                    0.024,
+                    10,
+                    p.dark,
+                    false,
+                );
+            }
+            b.cylinder_smooth_between(
+                at(0.935) + offset,
+                at(0.995) + offset,
+                0.027,
+                10,
+                p.shoulder_dark,
+                false,
+            );
+            b.sphere_smooth(at(0.988) + offset, 0.012, 8, 4, p.eye, true);
+        }
+        b.box_rot(
+            at(0.78),
+            vec3(0.028, 0.088, 0.032),
+            Quat::from_rotation_arc(Vec3::Y, dir),
+            p.dark,
+        );
+        b.sphere_smooth(at(1.005), 0.014, 8, 4, p.eye, true);
+    } else {
+        // Standard Dalek gun: bevelled housing, cooling rings and a muzzle.
+        b.cone_smooth_between(at(0.18), at(0.56), 0.042, 0.034, 12, p.dark, false);
+        for (t, r) in [(0.34f32, 0.045f32), (0.48, 0.042), (0.58, 0.038)] {
+            b.cylinder_smooth_between(at(t), at(t + 0.050), r, 12, p.gun, false);
+        }
+        b.cone_smooth_between(at(0.56), at(0.965), 0.021, 0.018, 12, p.gun, false);
+        for t in [0.62f32, 0.74, 0.86] {
+            b.cylinder_smooth_between(at(t), at(t + 0.032), 0.028, 10, p.dark, false);
+        }
+        b.cylinder_smooth_between(at(0.89), at(0.995), 0.029, 12, p.shoulder_dark, false);
+        b.sphere_smooth(at(0.995), 0.014, 8, 4, p.eye, true);
+    }
+
+    // Small bolts on the gun housing.
+    for t in [0.22f32, 0.44] {
+        let c = at(t) + right * 0.040;
+        b.cylinder_smooth_between(c, c + right * 0.010, 0.0075, 6, p.body_light, false);
+    }
+}
+
+fn add_heavy_armor(b: &mut MeshBuilder, p: &Palette, s: &DalekStyle) {
+    let g = s.girth;
+    let sg = s.shoulder_girth;
+
+    // Eight thick, sloping skirt plates.
+    let skirt_tilt = Quat::from_rotation_x(-0.18);
+    for i in 0..8 {
+        let a = i as f32 / 8.0 * std::f32::consts::TAU + std::f32::consts::PI / 8.0;
+        let radial = vec3(a.cos(), 0.0, a.sin());
+        let y = 0.36;
+        let r = skirt_radius(y) * g + 0.024;
+        let rot = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2 - a) * skirt_tilt;
+        let center = vec3(radial.x * r, y, radial.z * r);
+        b.box_rot(center, vec3(0.192, 0.340, 0.040), rot, p.shoulder_dark);
+        b.box_rot(
+            center + vec3(0.0, 0.142, 0.0),
+            vec3(0.202, 0.042, 0.050),
+            rot,
+            p.body_light,
+        );
+        for side in [-1.0f32, 1.0] {
+            let bolt = center + vec3(0.0, side * 0.120, 0.0) + radial * 0.026;
+            b.sphere_smooth(bolt, 0.008, 6, 2, p.body_light, false);
+        }
+    }
+
+    // Eight armoured pods around the lower shoulder.
+    let shoulder_tilt = Quat::from_rotation_x(-0.40);
+    for i in 0..8 {
+        let a = i as f32 / 8.0 * std::f32::consts::TAU + std::f32::consts::PI / 8.0;
+        let radial = vec3(a.cos(), 0.0, a.sin());
+        let y = 0.972;
+        let r = profile_radius(SHOULDER_PROFILE, y) * sg + 0.022;
+        let rot = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2 - a) * shoulder_tilt;
+        let center = vec3(radial.x * r, y, radial.z * r);
+        b.box_rot(center, vec3(0.148, 0.148, 0.046), rot, p.shoulder_dark);
+        b.box_rot(
+            center + vec3(0.0, 0.064, 0.0),
+            vec3(0.156, 0.030, 0.052),
+            rot,
+            p.body_light,
+        );
+        let bolt = center + radial * 0.030;
+        b.sphere_smooth(bolt, 0.009, 6, 2, p.body_light, false);
+    }
+
+    // A heavier lip around the foot.
+    let plinth_r = 0.522 * g;
+    b.lathe_smooth(
+        Vec3::ZERO,
+        &[
+            (plinth_r * 1.002, 0.024),
+            (plinth_r * 1.018, 0.032),
+            (plinth_r * 1.018, 0.050),
+            (plinth_r * 0.990, 0.058),
+        ],
+        48,
+        p.body_light,
+        false,
+        false,
+        false,
+    );
+}
+
+fn add_recon_sensors(b: &mut MeshBuilder, p: &Palette, s: &DalekStyle) {
+    // A slim sensor mast above the dome.
+    let mast_base = vec3(-0.075, 1.480, -0.030);
+    let mast_top = vec3(-0.095, 1.660, -0.060);
+    b.cone_smooth_between(mast_base, mast_top, 0.007, 0.004, 6, p.dark, false);
+    b.sphere_smooth(mast_top, 0.022, 10, 5, p.shoulder_dark, false);
+    b.sphere_smooth(mast_top + vec3(0.0, 0.006, 0.020), 0.011, 8, 4, p.eye, true);
+    b.cylinder_smooth_between(
+        mast_top,
+        mast_top + vec3(0.060, 0.105, 0.012),
+        0.0025,
+        4,
+        p.dark,
+        false,
+    );
+    b.cylinder_smooth_between(
+        mast_top,
+        mast_top + vec3(-0.055, 0.080, -0.020),
+        0.0020,
+        4,
+        p.dark,
+        false,
+    );
+
+    // A forward sensor pod on the left shoulder.
+    let a: f32 = 2.45;
+    let radial = vec3(a.cos(), 0.0, a.sin());
+    let lr = profile_radius(SHOULDER_PROFILE, 0.995) * s.shoulder_girth + 0.010;
+    let base = vec3(radial.x * lr, 0.995, radial.z * lr);
+    b.cylinder_smooth_between(base, base + radial * 0.052, 0.026, 10, p.dark, false);
+    b.sphere_smooth(base + radial * 0.058, 0.018, 8, 4, p.eye, true);
+
+    // Low-profile fins on the opposite shoulder.
+    for i in 0..2 {
+        let a = 0.50 + i as f32 * 0.22;
+        let radial = vec3(a.cos(), 0.0, a.sin());
+        let lr = profile_radius(SHOULDER_PROFILE, 1.000) * s.shoulder_girth + 0.014;
+        let rot = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2 - a);
+        b.box_rot(
+            vec3(radial.x * lr, 1.000, radial.z * lr),
+            vec3(0.022, 0.102, 0.056),
+            rot,
+            p.shoulder_dark,
+        );
+    }
 }
 
 pub fn build_phaser() -> Mesh {
@@ -292,75 +959,191 @@ pub fn build_phaser() -> Mesh {
     let grip = col(27, 28, 30);
     let tip = Color::new(1.0, 0.22, 0.06, 1.0);
     let amber = Color::new(1.0, 0.62, 0.1, 1.0);
+    let energy = Color::new(0.25, 0.85, 1.0, 1.0);
 
-    // main body slab
-    b.box_full(vec3(0.0, 0.025, -0.07), vec3(0.12, 0.07, 0.27), body);
-    b.box_full(vec3(0.0, 0.062, -0.08), vec3(0.095, 0.032, 0.225), silver);
-    b.box_full(vec3(0.0, 0.025, 0.065), vec3(0.10, 0.062, 0.035), body_dark);
-    // nose block
-    b.box_full(vec3(0.0, 0.05, -0.205), vec3(0.10, 0.062, 0.045), body_dark);
-    b.box_full(vec3(0.0, 0.082, -0.12), vec3(0.075, 0.018, 0.10), silver);
+    // Main body: bevelled side rails around a recessed core.
+    b.box_full(vec3(0.0, 0.025, -0.070), vec3(0.120, 0.070, 0.270), body);
+    b.box_full(vec3(0.0, 0.061, -0.078), vec3(0.096, 0.030, 0.226), silver);
+    b.box_full(
+        vec3(0.0, 0.025, 0.065),
+        vec3(0.100, 0.062, 0.035),
+        body_dark,
+    );
+    b.box_full(
+        vec3(0.0, 0.025, -0.195),
+        vec3(0.104, 0.066, 0.050),
+        body_dark,
+    );
+    for side in [-1.0f32, 1.0] {
+        b.box_full(
+            vec3(side * 0.062, 0.026, -0.070),
+            vec3(0.008, 0.048, 0.246),
+            silver,
+        );
+        b.box_full(
+            vec3(side * 0.046, 0.078, -0.110),
+            vec3(0.016, 0.010, 0.180),
+            body_dark,
+        );
+    }
+    b.box_full(vec3(0.0, 0.078, -0.115), vec3(0.074, 0.016, 0.100), silver);
+    for side in [-1.0f32, 1.0] {
+        let chamfer = Quat::from_rotation_z(side * std::f32::consts::FRAC_PI_4);
+        b.box_rot(
+            vec3(side * 0.057, 0.057, -0.070),
+            vec3(0.012, 0.012, 0.262),
+            chamfer,
+            silver,
+        );
+        b.box_rot(
+            vec3(side * 0.057, -0.007, -0.070),
+            vec3(0.012, 0.012, 0.262),
+            chamfer,
+            body_dark,
+        );
+    }
 
-    // emitter barrel
+    // Nose block and launcher collar.
+    b.box_full(
+        vec3(0.0, 0.050, -0.208),
+        vec3(0.096, 0.058, 0.040),
+        body_dark,
+    );
     b.cylinder_between(
-        vec3(0.0, 0.058, -0.20),
-        vec3(0.0, 0.058, -0.335),
-        0.032,
-        12,
+        vec3(0.0, 0.058, -0.200),
+        vec3(0.0, 0.058, -0.215),
+        0.040,
+        16,
+        body_dark,
+        false,
+    );
+    b.cylinder_between(
+        vec3(0.0, 0.058, -0.215),
+        vec3(0.0, 0.058, -0.226),
+        0.034,
+        16,
         silver,
         false,
     );
-    for z in [-0.24f32, -0.30] {
+
+    // Emitter barrel with cooling rings and an emissive energy cell.
+    b.cylinder_smooth_between(
+        vec3(0.0, 0.058, -0.222),
+        vec3(0.0, 0.058, -0.335),
+        0.026,
+        16,
+        silver,
+        false,
+    );
+    for z in [-0.238f32, -0.268, -0.298] {
         b.cylinder_between(
             vec3(0.0, 0.058, z),
-            vec3(0.0, 0.058, z - 0.014),
-            0.039,
-            12,
+            vec3(0.0, 0.058, z - 0.012),
+            0.034,
+            16,
             body_dark,
             false,
         );
     }
     b.cylinder_between(
-        vec3(0.0, 0.058, -0.335),
-        vec3(0.0, 0.058, -0.35),
-        0.026,
-        12,
+        vec3(0.0, 0.058, -0.326),
+        vec3(0.0, 0.058, -0.342),
+        0.031,
+        16,
+        body_dark,
+        false,
+    );
+    b.cylinder_between(
+        vec3(0.0, 0.058, -0.342),
+        vec3(0.0, 0.058, -0.350),
+        0.022,
+        16,
         tip,
         true,
     );
-    b.sphere(vec3(0.0, 0.058, -0.352), 0.018, 8, 4, tip, true);
+    b.sphere_smooth(vec3(0.0, 0.058, -0.351), 0.017, 12, 6, tip, true);
+    b.cylinder_smooth_between(
+        vec3(0.0, 0.083, -0.155),
+        vec3(0.0, 0.083, -0.125),
+        0.014,
+        10,
+        body_dark,
+        false,
+    );
+    b.sphere_smooth(vec3(0.0, 0.086, -0.120), 0.010, 8, 4, energy, true);
 
-    // angled handle
+    // Angled grip with a separate backstrap and bottom cap.
     let handle_rot = Quat::from_rotation_x(-0.34);
     b.box_rot(
         vec3(0.0, -0.095, 0.025),
-        vec3(0.07, 0.17, 0.075),
+        vec3(0.068, 0.170, 0.074),
         handle_rot,
         grip,
     );
     b.box_rot(
-        vec3(0.0, -0.175, 0.065),
-        vec3(0.075, 0.045, 0.085),
+        vec3(0.0, -0.098, 0.012),
+        vec3(0.050, 0.150, 0.010),
         handle_rot,
         body_dark,
     );
-    // trigger guard
-    b.box_full(
-        vec3(0.0, -0.012, -0.025),
-        vec3(0.06, 0.012, 0.09),
+    b.box_rot(
+        vec3(0.0, -0.175, 0.065),
+        vec3(0.076, 0.045, 0.086),
+        handle_rot,
         body_dark,
     );
-    // side controls
-    b.box_full(vec3(-0.063, 0.045, -0.08), vec3(0.01, 0.028, 0.032), amber);
+    b.box_rot(
+        vec3(0.0, -0.192, 0.073),
+        vec3(0.060, 0.014, 0.070),
+        handle_rot,
+        silver,
+    );
+
+    // Trigger guard, trigger and sight blade.
     b.box_full(
-        vec3(-0.063, 0.015, -0.15),
-        vec3(0.01, 0.018, 0.022),
+        vec3(0.0, -0.012, -0.025),
+        vec3(0.060, 0.014, 0.092),
+        body_dark,
+    );
+    b.box_full(vec3(0.0, 0.002, 0.006), vec3(0.012, 0.030, 0.014), silver);
+    b.box_full(
+        vec3(0.0, 0.105, -0.178),
+        vec3(0.014, 0.028, 0.018),
+        body_dark,
+    );
+    b.box_full(
+        vec3(0.0, 0.099, -0.162),
+        vec3(0.028, 0.014, 0.012),
+        body_dark,
+    );
+    b.sphere_smooth(vec3(0.0, 0.112, -0.178), 0.008, 8, 4, amber, true);
+    b.box_full(
+        vec3(0.0, 0.097, -0.070),
+        vec3(0.008, 0.018, 0.022),
+        body_dark,
+    );
+
+    // Side controls and a glowing energy-cell window.
+    b.box_full(
+        vec3(-0.063, 0.045, -0.080),
+        vec3(0.010, 0.028, 0.032),
+        amber,
+    );
+    b.box_full(
+        vec3(-0.063, 0.015, -0.150),
+        vec3(0.010, 0.018, 0.022),
         Color::new(0.9, 0.08, 0.05, 1.0),
     );
-    b.box_full(vec3(0.063, 0.045, -0.08), vec3(0.01, 0.028, 0.032), amber);
-    // top rib
+    b.box_full(vec3(0.063, 0.045, -0.080), vec3(0.010, 0.028, 0.032), amber);
     for x in [-0.025f32, 0.0, 0.025] {
-        b.box_full(vec3(x, 0.086, -0.05), vec3(0.008, 0.01, 0.11), body_dark);
+        b.box_full(vec3(x, 0.086, -0.050), vec3(0.008, 0.010, 0.110), body_dark);
+    }
+    for side in [-1.0f32, 1.0] {
+        b.box_full(
+            vec3(side * 0.055, 0.020, -0.120),
+            vec3(0.005, 0.012, 0.080),
+            energy,
+        );
     }
 
     b.dynamic_mesh(None)
@@ -392,4 +1175,41 @@ pub fn build_medkit() -> Mesh {
     // glowing status strip
     b.box_full(vec3(0.0, 0.045, 0.153), vec3(0.26, 0.018, 0.012), green);
     b.dynamic_mesh(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dalek_meshes_fit_u16_and_triangle_budget() {
+        let mut total_tris = 0usize;
+        for kind in DalekKind::ALL {
+            let mesh = build_dalek(kind);
+            let tris = mesh.indices.len() / 3;
+            total_tris += tris;
+            println!(
+                "{:<22} {:>6} verts {:>6} tris",
+                kind.name(),
+                mesh.vertices.len(),
+                tris
+            );
+            assert!(
+                mesh.vertices.len() <= u16::MAX as usize,
+                "{} exceeds the u16 vertex limit",
+                kind.name()
+            );
+        }
+        println!("TOTAL {total_tris} tris");
+        assert!(total_tris < 100_000, "total Dalek triangle budget exceeded");
+
+        let phaser = build_phaser();
+        println!(
+            "{:<22} {:>6} verts {:>6} tris",
+            "TYPE-II PHASER",
+            phaser.vertices.len(),
+            phaser.indices.len() / 3
+        );
+        assert!(phaser.vertices.len() <= u16::MAX as usize);
+    }
 }
