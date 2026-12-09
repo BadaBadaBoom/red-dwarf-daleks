@@ -131,7 +131,10 @@ struct App {
 }
 
 impl App {
-    fn new(assets: Assets, audio: Audio, settings: Settings, scores: Scores) -> Self {
+    fn new(assets: Assets, audio: Audio, mut settings: Settings, scores: Scores) -> Self {
+        if std::env::var("RD_SHOW_FPS").is_ok() {
+            settings.show_fps = true;
+        }
         let mut rng = Rng::from_entropy();
         let world = World::generate(&assets.tex, &mut rng);
         let game = Game::new(world.player_spawn, settings.difficulty, rng.next_u64());
@@ -666,8 +669,9 @@ impl App {
                     if self.autoplay_log <= 0.0 {
                         self.autoplay_log = 2.0;
                         println!(
-                            "AUTO t={:.1} wave={} enemies={} hp={:.0} score={} kills={} bolts={} nearest={:.1} obj={:.0}/{:.0}{} pos=({:.1},{:.1},{:.1})",
+                            "AUTO t={:.1} fps={:.0} wave={} enemies={} hp={:.0} score={} kills={} bolts={} nearest={:.1} obj={:.0}/{:.0}{} pos=({:.1},{:.1},{:.1})",
                             self.autoplay_timer,
+                            self.fps,
                             self.game.wave,
                             self.game.enemies.len(),
                             self.game.player.health,

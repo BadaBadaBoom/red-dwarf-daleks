@@ -153,6 +153,9 @@ RD_WINDOWED=1 RD_WINDOW_SIZE=1280x720 cargo run --release
 RD_ARENA=drive cargo run --release
 RD_ARENA=cargo cargo run --release
 
+# Show the in-game FPS counter without changing the saved setting.
+RD_SHOW_FPS=1 cargo run --release
+
 # Let a simple bot play and print wave/score telemetry (god mode optional).
 RD_AUTOPLAY=1 RD_AUTOPLAY_GOD=1 RD_AUTOPLAY_SECS=90 cargo run --release
 ```
