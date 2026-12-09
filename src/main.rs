@@ -7,6 +7,7 @@ mod models;
 mod rng;
 mod settings;
 mod textures;
+mod tribbles;
 mod ui;
 mod upgrades;
 mod world;
