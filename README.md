@@ -2,12 +2,15 @@
 
 A small first-person 3D shooter written in Rust with [macroquad](https://macroquad.rs/).
 You are the last crew member on the mining ship *Red Dwarf*. A Dalek boarding pod has
-breached Cargo Bay 3, and the drive room needs five waves of cover before it can vent
-the bay.
+breached the ship, and you must hold one of two arenas for five assault waves before
+the drive room can vent the incursion. In the Drive Room, the Daleks converge on the
+navigation console during the second wave — hold it for 32 seconds or lose the ship's
+guidance system.
 
-Everything authored for the game is built procedurally at startup: the cargo bay,
-crates, wall textures, Dalek models, the Type-II phaser, particle effects, the custom
-dot-matrix display typeface, the 1970s hard-rock soundtrack and all sound effects.
+Everything authored for the game is built procedurally at startup: the cargo bay, the
+Drive Room, crates, wall textures, high-detail Dalek models, the Type-II phaser,
+particle effects, the custom dot-matrix display typeface, the 1970s hard-rock
+soundtrack and all sound effects.
 No image, model or audio files are shipped. (Paragraph body copy uses macroquad's
 embedded UI font; every game asset is generated in code.)
 
@@ -15,18 +18,26 @@ embedded UI font; every game asset is generated in code.)
 
 ## Features
 
-- **Wave-based FPS combat** in a procedurally assembled Red Dwarf cargo bay.
+- **Wave-based FPS combat** across two procedural arenas: the cargo bay and the
+  Drive Room, chosen at the start of each run.
 - **Between-wave upgrade draft**: choose one of three stacked field upgrades (damage,
   fire rate, piercing, explosive rounds, speed, armour, damage resistance, crits or
   repair-on-kill) to shape each run.
 - **Dalek enemies**: bronze drones, silver Daleks, Special Weapons Daleks, fast
   self-destructing Recon Daleks and mortar-lobbing Heavy Weapons Daleks, plus a
   Supreme Dalek boss that deploys escorts and enrages as its hull degrades.
+- **Console defence objective**: in the Drive Room, wave 2 becomes a 32-second holdout
+  around the navigation console. Daleks push the point, progress pauses while they
+  contest it, and reinforcements arrive until the console is secured.
 - **Combo scoring**: chain kills quickly to build a score multiplier; taking damage
   cuts it back down.
 - **TOS-style Type-II phaser** view model, hitscan beam, recoil, muzzle flash and a
-  bonus for hitting the eyestalk.
-- **Procedural everything**: flat-shaded meshes from code, pixel-painted textures,
+  bonus for hitting the eyestalk. Missed beams ricochet visibly off walls, posts and
+  crates with surface-correct tracer deflection and sparks.
+- **High-detail procedural models**: smooth normal-shaded Dalek variants with skirt
+  hemispheres, panel seams, rivets, eyestalk lenses and variant silhouettes, plus a
+  detailed phaser view model — all built from code at launch.
+- **Procedural everything**: smooth- and flat-shaded meshes from code, pixel-painted textures,
   animated glow billboards, generated rock music and synthesized SFX.
 - **Resolution-independent UI**: the interface is authored on a 1920×1080 canvas and
   scales to the window, from 720p laptops to 4K desktops.
@@ -80,15 +91,18 @@ playing.
 Mouse look uses relative movement and is the primary way to aim; the arrow keys are a
 fallback if pointer capture is unavailable. Aim for the Dalek eyestalk for double damage.
 Plasma bolts can be strafed and blocked by cargo crates. Recon Daleks close in and
-detonate, while Heavy Weapons Daleks lob arcing mortars. Hull patches restore 28
-integrity; the bay restores 22 between waves. Choose an upgrade after every wave and
-survive all five to win.
+detonate, while Heavy Weapons Daleks lob arcing mortars. Phaser misses leave a visible
+ricochet tracer and sparks. Hull patches restore 28 integrity; the bay restores 22
+between waves. Choose an upgrade after every wave and survive all five to win. In the
+Drive Room, keep Daleks out of the navigation console's 4 m capture ring during wave 2
+for 32 uninterrupted seconds.
 
 ## Screenshots
 
 | | |
 | --- | --- |
-| ![Gameplay](screenshots/gameplay.jpg) | ![Intermission](screenshots/intermission.jpg) |
+| ![Drive Room](screenshots/gameplay.jpg) | ![Console defence](screenshots/objective.jpg) |
+| ![Cargo bay](screenshots/cargo_bay.jpg) | ![Intermission draft](screenshots/intermission.jpg) |
 | ![Field manual](screenshots/help.jpg) | ![Victory](screenshots/victory.jpg) |
 | ![Settings](screenshots/settings.jpg) | ![Game over](screenshots/game_over.jpg) |
 
@@ -97,12 +111,12 @@ survive all five to win.
 | File | Purpose |
 | --- | --- |
 | `src/main.rs` | Screen state machine, 2D UI, menu navigation, capture/autoplay helpers |
-| `src/game.rs` | Player, Dalek AI, projectiles, waves, scoring, HUD |
+| `src/game.rs` | Player, Dalek AI, projectiles, ricochets, waves, upgrades, objective logic, scoring, HUD |
 | `src/upgrades.rs` | Field-upgrade definitions and card presentation data |
-| `src/world.rs` | Procedural cargo-bay layout, crates, collision, raycasting, spawn points |
-| `src/models.rs` | Procedural Dalek, Type-II phaser and medkit meshes |
-| `src/gfx.rs` | Mesh builder, flat vertex lighting, transformed model drawing, billboards |
-| `src/textures.rs` | Pixel-generated metal, grating, crates, signage, glow and vignette maps |
+| `src/world.rs` | Procedural cargo-bay and Drive Room layouts, crates, collision, raycasting, spawn markers |
+| `src/models.rs` | High-detail Dalek variants, Type-II phaser and medkit meshes |
+| `src/gfx.rs` | Mesh builder, vertex lighting, transformed model drawing, billboards |
+| `src/textures.rs` | Pixel-generated metal, grating, crates, signage, starfield, glow and vignette maps |
 | `src/audio.rs` | Procedural 1970s rock loop, ambient engine loop, all SFX, WAV encoding |
 | `src/font.rs` | Hand-drawn 5×7 stencil/dot-matrix font and in-texture stamping |
 | `src/ui.rs` | Menu widget, panels, scanlines, starfield, 2D Dalek schematic |
@@ -134,6 +148,10 @@ RD_CAPTURE_DIR=/tmp/rd-shots cargo run --release
 
 # Launch in a specific window size instead of fullscreen.
 RD_WINDOWED=1 RD_WINDOW_SIZE=1280x720 cargo run --release
+
+# Force a run to start in the Drive Room (or the cargo bay).
+RD_ARENA=drive cargo run --release
+RD_ARENA=cargo cargo run --release
 
 # Let a simple bot play and print wave/score telemetry (god mode optional).
 RD_AUTOPLAY=1 RD_AUTOPLAY_GOD=1 RD_AUTOPLAY_SECS=90 cargo run --release
