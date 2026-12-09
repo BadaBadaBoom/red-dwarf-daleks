@@ -8,6 +8,7 @@ mod rng;
 mod settings;
 mod textures;
 mod ui;
+mod upgrades;
 mod world;
 
 use macroquad::prelude::*;
@@ -89,6 +90,8 @@ struct App {
     settings_index: usize,
     settings_rects: Vec<Rect>,
     intermission_timer: f32,
+    draft_index: usize,
+    draft_rects: Vec<Rect>,
     last_stats: RunStats,
     new_high_score: bool,
     time: f32,
@@ -140,6 +143,8 @@ impl App {
             settings_index: 0,
             settings_rects: Vec::new(),
             intermission_timer: 0.0,
+            draft_index: 0,
+            draft_rects: Vec::new(),
             last_stats: RunStats::default(),
             new_high_score: false,
             time: 0.0,
@@ -260,8 +265,12 @@ impl App {
 
     fn enter_intermission(&mut self) {
         self.game.heal_between_waves();
+        self.game.roll_draft();
+        self.draft_index = 0;
+        self.draft_rects.clear();
         self.screen = Screen::Intermission;
         self.intermission_timer = 0.0;
+        self.unlock_mouse();
         self.audio.play(Sfx::Pickup);
     }
 
@@ -665,10 +674,49 @@ impl App {
             }
             Screen::Intermission => {
                 self.intermission_timer += dt;
-                if is_key_pressed(KeyCode::Enter)
-                    || is_key_pressed(KeyCode::Space)
-                    || self.intermission_timer > 6.0
-                {
+                if self.game.draft_active {
+                    let mut chosen: Option<usize> = None;
+                    if is_key_pressed(KeyCode::Right) || is_key_pressed(KeyCode::D) {
+                        self.draft_index = (self.draft_index + 1) % 3;
+                        self.audio.play(Sfx::UiMove);
+                    }
+                    if is_key_pressed(KeyCode::Left) || is_key_pressed(KeyCode::A) {
+                        self.draft_index = (self.draft_index + 2) % 3;
+                        self.audio.play(Sfx::UiMove);
+                    }
+                    if is_key_pressed(KeyCode::Key1) {
+                        chosen = Some(0);
+                    }
+                    if is_key_pressed(KeyCode::Key2) {
+                        chosen = Some(1);
+                    }
+                    if is_key_pressed(KeyCode::Key3) {
+                        chosen = Some(2);
+                    }
+                    if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
+                        chosen = Some(self.draft_index);
+                    }
+                    if is_mouse_button_pressed(MouseButton::Left) {
+                        let m = ui::virtual_mouse();
+                        let rects = self.draft_rects.clone();
+                        for (i, r) in rects.iter().enumerate() {
+                            if m.x >= r.x && m.x <= r.x + r.w && m.y >= r.y && m.y <= r.y + r.h {
+                                chosen = Some(i);
+                                break;
+                            }
+                        }
+                    }
+                    if self.autoplay && self.intermission_timer > 0.8 {
+                        chosen = Some(self.draft_index);
+                    }
+                    if self.intermission_timer > 20.0 {
+                        chosen = Some(self.draft_index);
+                    }
+                    if let Some(i) = chosen {
+                        self.game.choose_draft(i.min(2), &self.audio);
+                        self.next_wave();
+                    }
+                } else if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
                     self.next_wave();
                 }
             }
@@ -792,6 +840,8 @@ impl App {
                 self.game.score = 1450;
                 self.game.kills = 7;
                 self.game.clear_effects();
+                self.game.roll_draft();
+                self.draft_index = 1;
                 self.intermission_timer = 1.8;
             }
             8 => {
@@ -1237,7 +1287,7 @@ impl App {
             with_alpha(pal::AMBER, 0.25),
         );
         ui::draw_wrapped(
-            "Dalek plasma bolts are slow enough to dodge. Strafe constantly; solid cargo blocks their line of sight.\n\nA Dalek's eyestalk is its weak point. Precision hits deal double damage.\n\nThe Supreme Dalek fires three-round bursts. Break line of sight between volleys.\n\nHull patches restore 28 integrity. The bay repairs 22 hull between waves.\n\nSurvive five waves and the drive room will vent the cargo bay.",
+            "Dalek plasma bolts are slow enough to dodge. Strafe constantly; solid cargo blocks their line of sight.\n\nA Dalek's eyestalk is its weak point. Precision hits deal double damage.\n\nRecon Daleks rush in and self-destruct. Drop them before they close.\n\nHeavy Weapons Daleks lob mortars. Watch the arc and leave the blast radius.\n\nThe Supreme Dalek fires three-round bursts and calls in escorts as it takes damage.\n\nBetween waves, install one of three field upgrades. Upgrades stack for the run.\n\nHull patches restore 28 integrity. The bay repairs 22 hull between waves.\n\nSurvive five waves and the drive room will vent the cargo bay.",
             right_x,
             top + 72.0,
             580.0,
@@ -1664,109 +1714,216 @@ impl App {
         );
     }
 
-    fn draw_intermission(&self) {
+    fn draw_intermission(&mut self) {
         let _ = self.draw_game_scene();
         ui::begin_ui();
         ui::draw_vignette(&self.assets.tex.vignette, WHITE);
         let (w, h) = ui::dimensions();
-        draw_rectangle(0.0, 0.0, w, h, Color::new(0.0, 0.005, 0.01, 0.58));
-        let pw = 940.0;
-        let ph = 440.0;
+        draw_rectangle(0.0, 0.0, w, h, Color::new(0.0, 0.005, 0.01, 0.68));
+        let pw = 1060.0;
+        let ph = 500.0;
         let px = (w - pw) * 0.5;
-        let py = 170.0;
-        ui::draw_panel(px, py, pw, ph, 0.84);
+        let py = 110.0;
+        ui::draw_panel(px, py, pw, ph, 0.88);
         font::stencil_text_glitch(
             &format!("WAVE {} CLEARED", self.game.wave),
             px + 44.0,
-            py + 38.0,
-            4.8,
+            py + 30.0,
+            4.6,
             pal::WHITE,
             self.time,
         );
         font::stencil_text(
-            "HULL PATCH APPLIED // +22 INTEGRITY",
+            "FIELD UPGRADE AVAILABLE // INSTALL ONE SYSTEM",
             px + 46.0,
-            py + 102.0,
-            2.0,
+            py + 92.0,
+            1.9,
             pal::AMBER,
+        );
+        let info = format!(
+            "HULL {:03}   SCORE {:06}   MODULES {:02}",
+            self.game.player.health.ceil() as i32,
+            self.game.score,
+            self.game.module_count()
+        );
+        let iw = font::stencil_width(&info, 1.5);
+        font::stencil_text(
+            &info,
+            px + pw - 46.0 - iw,
+            py + 94.0,
+            1.5,
+            with_alpha(pal::WHITE, 0.6),
         );
         draw_line(
             px + 44.0,
-            py + 130.0,
+            py + 120.0,
             px + pw - 44.0,
-            py + 130.0,
+            py + 120.0,
             1.0,
             with_alpha(pal::AMBER, 0.3),
         );
 
-        let next = (self.game.wave + 1).min(MAX_WAVES);
-        font::stencil_text(
-            "NEXT",
-            px + 46.0,
-            py + 158.0,
-            1.8,
-            with_alpha(pal::WHITE, 0.45),
-        );
-        font::stencil_text(
-            &format!("WAVE {} // DALEK INCURSION", next),
-            px + 46.0,
-            py + 186.0,
-            3.0,
-            pal::AMBER,
-        );
-        if next == MAX_WAVES {
-            if ui::blinking(self.time) {
-                font::stencil_text(
-                    "WARNING: SUPREME DALEK SIGNATURE DETECTED",
-                    px + 46.0,
-                    py + 232.0,
-                    2.0,
-                    pal::RED,
+        self.draft_rects.clear();
+        let cw = 304.0;
+        let ch = 258.0;
+        let gap = 22.0;
+        let total = cw * 3.0 + gap * 2.0;
+        let cx0 = (w - total) * 0.5;
+        let cy = py + 142.0;
+        for i in 0..3 {
+            let x = cx0 + i as f32 * (cw + gap);
+            self.draft_rects.push(Rect::new(x, cy, cw, ch));
+            let up = self.game.draft[i];
+            let selected = self.game.draft_active && i == self.draft_index;
+            let accent = up.accent();
+            draw_rectangle(
+                x,
+                cy,
+                cw,
+                ch,
+                Color::new(0.018, 0.024, 0.03, if selected { 0.97 } else { 0.82 }),
+            );
+            if selected {
+                draw_rectangle(
+                    x,
+                    cy,
+                    cw,
+                    ch,
+                    Color::new(accent.r, accent.g, accent.b, 0.045),
                 );
             }
+            draw_rectangle_lines(
+                x,
+                cy,
+                cw,
+                ch,
+                if selected { 2.0 } else { 1.0 },
+                with_alpha(accent, if selected { 0.95 } else { 0.4 }),
+            );
+            draw_rectangle(
+                x,
+                cy,
+                cw,
+                4.0,
+                with_alpha(accent, if selected { 1.0 } else { 0.6 }),
+            );
+            if selected {
+                draw_rectangle(x, cy + ch - 4.0, cw, 4.0, with_alpha(accent, 0.9));
+            }
+            font::stencil_text(up.tag(), x + 20.0, cy + 18.0, 1.5, with_alpha(accent, 0.9));
+            let key = format!("{}", i + 1);
+            ui::draw_keycap(x + cw - 58.0, cy + 12.0, &key, 38.0);
+            font::stencil_text(up.name(), x + 20.0, cy + 58.0, 2.4, pal::WHITE);
+            draw_line(
+                x + 20.0,
+                cy + 96.0,
+                x + cw - 20.0,
+                cy + 96.0,
+                1.0,
+                with_alpha(accent, 0.25),
+            );
+            ui::draw_wrapped(
+                up.desc(),
+                x + 20.0,
+                cy + 116.0,
+                cw - 40.0,
+                18.0,
+                23.0,
+                with_alpha(pal::WHITE, 0.72),
+            );
+            let owned = self.game.loadout.picked[up.index()];
+            if owned > 0 {
+                font::stencil_text(
+                    &format!("INSTALLED x{}", owned),
+                    x + 20.0,
+                    cy + ch - 40.0,
+                    1.4,
+                    with_alpha(accent, 0.85),
+                );
+            }
+            if selected {
+                let label = "SELECTED";
+                let lw = font::stencil_width(label, 1.3);
+                font::stencil_text(
+                    label,
+                    x + cw - 20.0 - lw,
+                    cy + ch - 28.0,
+                    1.3,
+                    with_alpha(accent, 0.9),
+                );
+            }
+        }
+
+        let summary = self.game.module_summary();
+        if summary.is_empty() {
+            font::stencil_text(
+                "NO MODULES INSTALLED",
+                px + 46.0,
+                py + ph - 92.0,
+                1.3,
+                with_alpha(pal::WHITE, 0.35),
+            );
         } else {
             font::stencil_text(
-                "DALEKS ARE REGROUPING. USE THIS TIME TO REPOSITION.",
+                &summary,
                 px + 46.0,
-                py + 232.0,
-                1.5,
-                with_alpha(pal::WHITE, 0.5),
+                py + ph - 92.0,
+                1.3,
+                with_alpha(pal::CYAN, 0.65),
             );
         }
 
+        let next = (self.game.wave + 1).min(MAX_WAVES);
+        let next_label = if next == MAX_WAVES {
+            "NEXT: WAVE 5 // SUPREME DALEK".to_string()
+        } else if next == 2 {
+            "NEXT: WAVE 2 // DEFEND THE NAVIGATION CONSOLE".to_string()
+        } else {
+            format!("NEXT: WAVE {} // DALEK INCURSION", next)
+        };
         font::stencil_text(
-            &format!(
-                "SCORE {:06}   KILLS {:02}",
-                self.game.score, self.game.kills
-            ),
+            &next_label,
             px + 46.0,
-            py + 274.0,
-            1.8,
-            with_alpha(pal::WHITE, 0.65),
+            py + ph - 58.0,
+            1.7,
+            if next == MAX_WAVES {
+                pal::RED
+            } else {
+                pal::AMBER
+            },
         );
 
-        let bw = pw - 92.0;
-        let by = py + 326.0;
-        draw_rectangle(px + 46.0, by, bw, 9.0, Color::new(0.02, 0.03, 0.04, 0.9));
-        let frac = (1.0 - self.intermission_timer / 6.0).clamp(0.0, 1.0);
-        draw_rectangle(px + 46.0, by, bw * frac, 9.0, pal::AMBER);
-        font::stencil_text(
-            &format!(
-                "AUTO-DEPLOY IN {:.1}",
-                (6.0 - self.intermission_timer).max(0.0)
-            ),
-            px + 46.0,
-            by + 24.0,
-            1.5,
-            with_alpha(pal::WHITE, 0.5),
-        );
-        font::stencil_text_centered(
-            "PRESS ENTER TO CONTINUE",
-            w * 0.5,
-            py + ph - 32.0,
-            2.1,
-            pal::AMBER,
-        );
+        if self.game.draft_active {
+            let remaining = (20.0 - self.intermission_timer).max(0.0);
+            let auto = format!("AUTO-INSTALL IN {:.0}", remaining);
+            let aw = font::stencil_width(&auto, 1.5);
+            font::stencil_text(
+                &auto,
+                px + pw - 46.0 - aw,
+                py + ph - 58.0,
+                1.5,
+                if remaining < 5.0 {
+                    pal::RED
+                } else {
+                    with_alpha(pal::WHITE, 0.55)
+                },
+            );
+            font::stencil_text_centered(
+                "1 / 2 / 3 OR CLICK TO INSTALL // ARROWS TO BROWSE",
+                w * 0.5,
+                py + ph - 28.0,
+                1.6,
+                with_alpha(pal::AMBER, 0.8),
+            );
+        } else {
+            font::stencil_text_centered(
+                "PRESS ENTER TO CONTINUE",
+                w * 0.5,
+                py + ph - 28.0,
+                2.0,
+                pal::AMBER,
+            );
+        }
     }
 
     fn draw_stats_panel(&self, px: f32, py: f32, pw: f32, ph: f32) {
