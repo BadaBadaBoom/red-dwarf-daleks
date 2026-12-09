@@ -519,7 +519,11 @@ impl App {
 
     fn enter_game_over(&mut self) {
         self.last_stats = self.game.stats();
-        self.new_high_score = self.scores.record(self.last_stats).is_some();
+        self.new_high_score = if self.autoplay || self.capture.is_some() {
+            false
+        } else {
+            self.scores.record(self.last_stats).is_some()
+        };
         self.screen = Screen::GameOver;
         self.over_menu.selected = 0;
         self.unlock_mouse();
@@ -529,7 +533,11 @@ impl App {
 
     fn enter_victory(&mut self) {
         self.last_stats = self.game.stats();
-        self.new_high_score = self.scores.record(self.last_stats).is_some();
+        self.new_high_score = if self.autoplay || self.capture.is_some() {
+            false
+        } else {
+            self.scores.record(self.last_stats).is_some()
+        };
         self.screen = Screen::Victory;
         self.victory_menu.selected = 0;
         self.unlock_mouse();
