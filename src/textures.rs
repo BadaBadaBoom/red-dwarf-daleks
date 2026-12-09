@@ -476,6 +476,211 @@ fn build_drive_sign() -> Texture2D {
     image_texture(&image)
 }
 
+/// Cool blue deck plating for the Observation Deck: large plates, bevelled
+/// seams and faint holographic circuit traces.
+fn build_obs_floor() -> Texture2D {
+    make_texture(256, 256, |x, y| {
+        let sx = x % 64;
+        let sy = y % 64;
+        let mut c = rgba(20, 36, 46, 255);
+        let n = smooth_noise(x, y, 32, 303);
+        c = scale(c, 0.80 + n * 0.34);
+        // Big plate seams with a cool bevelled lip.
+        if sx < 2 || sy < 2 {
+            c = rgba(5, 10, 14, 255);
+        } else if sx < 5 || sy < 5 {
+            c = rgba(44, 72, 84, 255);
+        }
+        // Recessed inner panel and a faint radial brushed finish.
+        if sx == 32 || sy == 32 {
+            c = scale(c, 0.68);
+        }
+        if sx > 8 && sx < 56 && sy > 8 && sy < 56 {
+            let inner = ((sx as i32 - 32).pow(2) + (sy as i32 - 32).pow(2)) as f32;
+            if inner > 900.0 {
+                c = blend(c, rgba(30, 58, 70, 255), 0.35);
+            }
+        }
+        // Sparse cyan service traces.
+        if sy == 14 || sx == 50 {
+            if (x / 4 + y / 7) % 9 < 2 {
+                c = blend(c, rgba(48, 138, 150, 255), 0.55);
+            }
+        }
+        // Corner rivets.
+        for (rx, ry) in [(8, 8), (56, 8), (8, 56), (56, 56)] {
+            let d = (((x as i32 % 64 - rx).pow(2) + (y as i32 % 64 - ry).pow(2)) as f32).sqrt();
+            if d < 3.0 {
+                c = if d < 1.5 {
+                    rgba(96, 132, 142, 255)
+                } else {
+                    rgba(10, 18, 22, 255)
+                };
+            }
+        }
+        // Grime and scuffs.
+        if noise(x / 3, y / 22, 29) > 0.83 {
+            c = scale(c, 0.74);
+        }
+        if hash(x / 2, y / 2, 411) > 4_294_500_000 {
+            c = blend(c, rgba(58, 82, 92, 255), 0.4);
+        }
+        c
+    })
+}
+
+/// Observation Deck signage, matching the in-world placard style but in the
+/// gallery's blue/teal palette.
+fn build_obs_sign() -> Texture2D {
+    let w = 1024;
+    let h = 256;
+    let mut image = make_image(w, h, |x, y| {
+        let mut c = rgba(6, 14, 22, 255);
+        c = scale(c, 0.82 + noise(x, y, 227) * 0.35);
+        // Steel frame and inner keyline.
+        if x < 7 || y < 7 || x >= w - 7 || y >= h - 7 {
+            c = rgba(96, 118, 128, 255);
+        }
+        if (x as i32 - 13).abs() < 2 || (y as i32 - 13).abs() < 2 {
+            c = rgba(26, 44, 56, 255);
+        }
+        // Panel divisions and faint scanlines.
+        if x % 256 < 2 {
+            c = rgba(15, 28, 38, 255);
+        }
+        if y % 4 == 0 {
+            c = scale(c, 0.92);
+        }
+        // Blue/teal status rails with occasional amber tick.
+        if y > 21 && y < 27 {
+            c = if x % 128 < 96 {
+                rgba(32, 116, 148, 255)
+            } else {
+                rgba(28, 62, 82, 255)
+            };
+        }
+        if y > 228 && y < 233 && x % 64 < 40 {
+            c = rgba(52, 146, 158, 255);
+        }
+        c
+    });
+    font::stamp_bytes(
+        &mut image.bytes,
+        w,
+        h,
+        "OBSERVATION DECK",
+        84,
+        52,
+        9,
+        [16, 58, 82, 255],
+    );
+    font::stamp_bytes(
+        &mut image.bytes,
+        w,
+        h,
+        "OBSERVATION DECK",
+        81,
+        46,
+        9,
+        [216, 234, 240, 255],
+    );
+    font::stamp_bytes(
+        &mut image.bytes,
+        w,
+        h,
+        "PANORAMIC VIEWING GALLERY",
+        206,
+        146,
+        4,
+        [104, 196, 206, 255],
+    );
+    font::stamp_bytes(
+        &mut image.bytes,
+        w,
+        h,
+        "DECK 1 // RED DWARF",
+        270,
+        204,
+        4,
+        [150, 180, 196, 255],
+    );
+    image_texture(&image)
+}
+
+/// A bluer starfield variant for the gallery window, with a teal nebula and a
+/// distant ringed planet instead of the Drive Room's red sun.
+fn build_obs_starfield() -> Texture2D {
+    let w = 1024;
+    let h = 256;
+    make_texture(w, h, |x, y| {
+        let fx = x as f32 / w as f32;
+        let fy = y as f32 / h as f32;
+        let mut c = rgba(1, 4, 10, 255);
+
+        // Deep galactic gradient, strongest toward the lower third.
+        let band = (fy - (0.58 + (fx - 0.5) * 0.06)).abs();
+        let band = (1.0 - band * 2.6).max(0.0);
+        let cloud = smooth_noise(x / 3, y / 3, 24, 9101);
+        let haze = band * (0.42 + cloud * 0.58);
+        c = blend(c, rgba(12, 30, 58, 255), haze * 0.85);
+
+        let teal = smooth_noise(x / 4 + 61, y / 4 + 17, 16, 3301);
+        if teal > 0.62 {
+            c = blend(c, rgba(14, 58, 70, 255), (teal - 0.62) * 1.15);
+        }
+        let blue = smooth_noise(x / 2 + 211, y / 2 + 73, 24, 611);
+        if blue > 0.70 {
+            c = blend(c, rgba(28, 48, 108, 255), (blue - 0.70) * 0.95);
+        }
+
+        // Layered stars.
+        if hash(x, y, 181) > 4_289_300_000 {
+            let bright = 0.50 + noise(x, y, 733) * 0.50;
+            c = blend(c, rgba(206, 226, 255, 255), bright);
+        }
+        if hash(x / 2, y / 2, 947) > 4_284_200_000 {
+            let bright = 0.58 + noise(x, y, 127) * 0.42;
+            c = blend(c, rgba(236, 246, 255, 255), bright);
+        }
+
+        // Distant ringed planet, upper middle-left.
+        let px = 372.0;
+        let py = 92.0;
+        let pr = 27.0;
+        let dx = x as f32 - px;
+        let dy = y as f32 - py;
+        let d = (dx * dx + dy * dy).sqrt();
+        if d < pr {
+            let lit = ((dx * 0.55 + dy * 0.84) / pr).clamp(-1.0, 1.0);
+            let shade = 0.35 + 0.65 * (lit * 0.5 + 0.5);
+            c = blend(c, rgba(56, 108, 132, 255), shade);
+            if d > pr - 2.0 {
+                c = blend(c, rgba(154, 200, 214, 255), 0.55);
+            }
+        }
+        // Tilted ring ellipse passing behind/around the disc.
+        let rx = dx * 0.94 + dy * 0.20;
+        let ry = dy * 0.94 - dx * 0.20;
+        let ring_d = ((rx / 54.0).powi(2) + (ry / 9.0).powi(2)).sqrt();
+        if ring_d > 0.83 && ring_d < 1.10 {
+            let ring = 1.0 - (ring_d - 0.965).abs() * 5.5;
+            if ring > 0.0 {
+                c = blend(c, rgba(154, 196, 206, 255), ring * 0.55);
+            }
+        }
+
+        // A faint cool glow at the horizon centre, as if the ship is lit from
+        // outside by a nearby star.
+        let hx = x as f32 - w as f32 * 0.5;
+        let hy = y as f32 - h as f32 * 1.05;
+        let hd = (hx * hx + hy * hy).sqrt();
+        if hd < 130.0 {
+            c = blend(c, rgba(40, 100, 124, 255), (1.0 - hd / 130.0) * 0.18);
+        }
+        c
+    })
+}
+
 fn build_glow() -> Texture2D {
     make_texture(64, 64, |x, y| {
         let dx = (x as f32 - 31.5) / 31.5;
@@ -508,6 +713,9 @@ pub struct Textures {
     pub warning: Texture2D,
     pub starfield: Texture2D,
     pub drive_sign: Texture2D,
+    pub obs_floor: Texture2D,
+    pub obs_sign: Texture2D,
+    pub obs_starfield: Texture2D,
     pub glow: Texture2D,
     pub vignette: Texture2D,
 }
@@ -524,6 +732,9 @@ impl Textures {
             warning: build_warning(),
             starfield: build_starfield(),
             drive_sign: build_drive_sign(),
+            obs_floor: build_obs_floor(),
+            obs_sign: build_obs_sign(),
+            obs_starfield: build_obs_starfield(),
             glow: build_glow(),
             vignette: build_vignette(),
         }
