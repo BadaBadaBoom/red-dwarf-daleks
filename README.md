@@ -62,6 +62,12 @@ fullscreen. To play windowed, press `Esc`, open **Settings**, and turn **Fullscr
 off. The same screen has an **FPS Display** toggle if you want a live counter while
 playing.
 
+On hybrid-graphics laptops, launch through `prime-run` to use the discrete GPU:
+
+```bash
+prime-run cargo run --release
+```
+
 ### Platform notes
 
 - **Linux**: the audio backend needs ALSA headers at build time. On Arch install
