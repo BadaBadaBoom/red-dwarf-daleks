@@ -130,6 +130,8 @@ struct App {
     autoplay_timer: f32,
     autoplay_log: f32,
     autoplay_fps_samples: Vec<f32>,
+    scene_target: Option<RenderTarget>,
+    scene_target_size: (u32, u32),
     fps: f32,
     fps_window: f32,
     fps_frames: u32,
@@ -139,6 +141,11 @@ impl App {
     fn new(assets: Assets, audio: Audio, mut settings: Settings, scores: Scores) -> Self {
         if std::env::var("RD_SHOW_FPS").is_ok() {
             settings.show_fps = true;
+        }
+        if let Ok(v) = std::env::var("RD_RENDER_SCALE") {
+            if let Ok(v) = v.parse::<f32>() {
+                settings.render_scale = v.clamp(0.5, 1.0);
+            }
         }
         let mut rng = Rng::from_entropy();
         let world = World::generate(&assets.tex, &mut rng);
@@ -188,6 +195,8 @@ impl App {
             autoplay_timer: 0.0,
             autoplay_log: 0.0,
             autoplay_fps_samples: Vec::new(),
+            scene_target: None,
+            scene_target_size: (0, 0),
             fps: 0.0,
             fps_window: 0.0,
             fps_frames: 0,
@@ -391,6 +400,15 @@ impl App {
             5 => {
                 self.settings.show_fps = !self.settings.show_fps;
             }
+            6 => {
+                let options = [1.0f32, 0.75, 0.5];
+                let current = options
+                    .iter()
+                    .position(|v| (*v - self.settings.render_scale).abs() < 0.01)
+                    .unwrap_or(0);
+                let next = (current as i32 + dir.signum() as i32).rem_euclid(options.len() as i32);
+                self.settings.render_scale = options[next as usize];
+            }
             _ => {}
         }
         self.audio.play(Sfx::UiMove);
@@ -415,7 +433,7 @@ impl App {
     }
 
     fn update_settings(&mut self) {
-        let rows = 7;
+        let rows = 8;
         let mut moved = false;
         if is_key_pressed(KeyCode::Up) || is_key_pressed(KeyCode::W) {
             self.settings_index = (self.settings_index + rows - 1) % rows;
@@ -428,7 +446,7 @@ impl App {
         if moved {
             self.audio.play(Sfx::UiMove);
         }
-        if matches!(self.settings_index, 0..=3 | 5) {
+        if matches!(self.settings_index, 0..=3 | 5 | 6) {
             if is_key_pressed(KeyCode::Left) || is_key_pressed(KeyCode::A) {
                 self.adjust_setting(self.settings_index, -1.0);
             }
@@ -442,6 +460,8 @@ impl App {
             } else if self.settings_index == 5 {
                 self.adjust_setting(5, 1.0);
             } else if self.settings_index == 6 {
+                self.adjust_setting(6, 1.0);
+            } else if self.settings_index == 7 {
                 self.finish_settings();
                 return;
             }
@@ -459,9 +479,11 @@ impl App {
             for (i, r) in rects.iter().enumerate() {
                 if mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h {
                     self.settings_index = i;
-                    if i == 6 {
+                    if i == 7 {
                         self.finish_settings();
                         return;
+                    } else if i == 6 {
+                        self.adjust_setting(6, 1.0);
                     } else if i == 5 {
                         self.adjust_setting(5, 1.0);
                     } else if i == 4 {
@@ -1460,10 +1482,10 @@ impl App {
         ui::draw_panel(px, py, pw, ph, 0.7);
         self.settings_rects.clear();
 
-        let row_h = 62.0;
-        let gap = 8.0;
+        let row_h = 58.0;
+        let gap = 7.0;
         let start_y = py + 28.0;
-        for i in 0..7 {
+        for i in 0..8 {
             let r = Rect::new(
                 px + 28.0,
                 start_y + i as f32 * (row_h + gap),
@@ -1483,6 +1505,7 @@ impl App {
                 3 => "DALEK DIFFICULTY",
                 4 => "FULLSCREEN",
                 5 => "FPS DISPLAY",
+                6 => "RENDER SCALE",
                 _ => "SAVE & RETURN",
             };
             let label_col = if selected {
@@ -1590,6 +1613,16 @@ impl App {
                     font::stencil_text(
                         value,
                         r.x + r.w - 110.0,
+                        r.y + 19.0,
+                        2.4,
+                        if selected { pal::AMBER } else { pal::WHITE },
+                    );
+                }
+                6 => {
+                    let pct = (self.settings.render_scale * 100.0).round() as i32;
+                    font::stencil_text(
+                        &format!("{}%", pct),
+                        r.x + r.w - 140.0,
                         r.y + 19.0,
                         2.4,
                         if selected { pal::AMBER } else { pal::WHITE },
@@ -1752,8 +1785,61 @@ impl App {
         cam
     }
 
-    fn draw_playing(&self) {
-        let cam = self.draw_game_scene();
+    fn ensure_scene_target(&mut self) -> Option<RenderTarget> {
+        let scale = self.settings.render_scale.clamp(0.5, 1.0);
+        if scale >= 0.999 {
+            self.scene_target = None;
+            return None;
+        }
+        let w = (screen_width() * scale).round().max(320.0) as u32;
+        let h = (screen_height() * scale).round().max(180.0) as u32;
+        if self.scene_target.is_none() || self.scene_target_size != (w, h) {
+            let rt = macroquad::texture::render_target_ex(
+                w,
+                h,
+                macroquad::texture::RenderTargetParams {
+                    sample_count: 1,
+                    depth: true,
+                },
+            );
+            rt.texture.set_filter(FilterMode::Linear);
+            self.scene_target = Some(rt);
+            self.scene_target_size = (w, h);
+        }
+        self.scene_target.clone()
+    }
+
+    fn draw_game_scene_to(&self, target: &RenderTarget) -> Camera3D {
+        let mut cam = self.game.camera();
+        cam.render_target = Some(target.clone());
+        cam.aspect = Some(target.texture.width() / target.texture.height());
+        set_camera(&cam);
+        clear_background(Color::new(0.004, 0.006, 0.012, 1.0));
+        self.world.draw();
+        self.game.draw_world(&self.assets, &self.world);
+        set_default_camera();
+        cam
+    }
+
+    fn draw_playing(&mut self) {
+        let target = self.ensure_scene_target();
+        let cam = if let Some(rt) = target {
+            let cam = self.draw_game_scene_to(&rt);
+            draw_texture_ex(
+                &rt.texture,
+                0.0,
+                0.0,
+                WHITE,
+                DrawTextureParams {
+                    dest_size: Some(vec2(screen_width(), screen_height())),
+                    flip_y: true,
+                    ..Default::default()
+                },
+            );
+            cam
+        } else {
+            self.draw_game_scene()
+        };
         ui::begin_ui();
         ui::draw_vignette(&self.assets.tex.vignette, WHITE);
         self.game.draw_enemy_bars(&cam);

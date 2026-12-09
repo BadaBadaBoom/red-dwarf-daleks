@@ -1932,7 +1932,18 @@ impl Game {
             } else {
                 WHITE
             };
-            gfx::draw_model(&assets.dalek[e.kind.index()], model, tint);
+            let idx = e.kind.index();
+            let near = match e.kind {
+                DalekKind::Supreme => 26.0,
+                DalekKind::Heavy | DalekKind::Sentinel => 12.0,
+                _ => 9.5,
+            };
+            let mesh = if self.showcase || (e.pos - cam.position).length() <= near {
+                &assets.dalek[idx]
+            } else {
+                &assets.dalek_lod[idx]
+            };
+            gfx::draw_model(mesh, model, tint);
         }
 
         // Marksman laser sight: a thin red telegraph line that tracks the

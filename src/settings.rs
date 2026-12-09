@@ -71,6 +71,7 @@ pub struct Settings {
     pub difficulty: Difficulty,
     pub fullscreen: bool,
     pub show_fps: bool,
+    pub render_scale: f32,
 }
 
 impl Default for Settings {
@@ -82,6 +83,7 @@ impl Default for Settings {
             difficulty: Difficulty::Standard,
             fullscreen: true,
             show_fps: false,
+            render_scale: 1.0,
         }
     }
 }
@@ -126,6 +128,11 @@ impl Settings {
                 "show_fps" => {
                     s.show_fps = val == "1" || val.eq_ignore_ascii_case("true");
                 }
+                "render_scale" => {
+                    if let Ok(v) = val.parse::<f32>() {
+                        s.render_scale = v.clamp(0.5, 1.0);
+                    }
+                }
                 _ => {}
             }
         }
@@ -140,13 +147,14 @@ impl Settings {
             let _ = fs::create_dir_all(dir);
         }
         let text = format!(
-            "sensitivity={}\nmusic={}\nsfx={}\ndifficulty={}\nfullscreen={}\nshow_fps={}\n",
+            "sensitivity={}\nmusic={}\nsfx={}\ndifficulty={}\nfullscreen={}\nshow_fps={}\nrender_scale={}\n",
             self.sensitivity,
             self.music,
             self.sfx,
             self.difficulty.index(),
             self.fullscreen as u8,
-            self.show_fps as u8
+            self.show_fps as u8,
+            self.render_scale
         );
         let _ = fs::write(path, text);
     }

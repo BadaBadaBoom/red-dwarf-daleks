@@ -295,6 +295,157 @@ pub fn build_dalek(kind: DalekKind) -> Mesh {
     b.dynamic_mesh(None)
 }
 
+/// A cheap, smooth silhouette used for Daleks beyond close range. It keeps the
+/// skirt/shoulder/dome profile and variant tells but skips rivets, panel seams,
+/// slats and small furniture, cutting the per-frame CPU vertex transform cost.
+pub fn build_dalek_lod(kind: DalekKind) -> Mesh {
+    let p = palette(kind);
+    let s = style(kind);
+    let g = s.girth;
+    let sg = s.shoulder_girth;
+    let mut b = MeshBuilder::new();
+
+    let plinth_r = if s.heavy_armor { 0.522 } else { 0.500 } * g;
+    b.lathe_smooth(
+        Vec3::ZERO,
+        &[
+            (plinth_r, 0.0),
+            (plinth_r, 0.045),
+            (SKIRT_R0 * g, 0.06),
+            (skirt_radius(0.40) * g, 0.40),
+            (skirt_radius(0.72) * g, 0.72),
+            (SKIRT_R1 * g, SKIRT_Y1),
+        ],
+        20,
+        p.body,
+        false,
+        true,
+        false,
+    );
+    for y in [0.26f32, 0.54, 0.80] {
+        let r = skirt_radius(y) * g + 0.010;
+        b.lathe_smooth(
+            Vec3::ZERO,
+            &[(r, y - 0.020), (r + 0.006, y), (r, y + 0.020)],
+            20,
+            p.body_light,
+            false,
+            false,
+            false,
+        );
+    }
+
+    b.lathe_smooth(
+        Vec3::ZERO,
+        &[
+            (0.362 * sg, 0.900),
+            (0.344 * sg, 0.968),
+            (0.276 * sg, 1.052),
+            (0.198 * sg, 1.130),
+            (0.170 * sg, 1.158),
+        ],
+        20,
+        p.shoulder,
+        false,
+        false,
+        false,
+    );
+    b.cylinder_smooth_between(
+        vec3(0.0, 1.150, 0.0),
+        vec3(0.0, 1.300, 0.0),
+        0.108,
+        10,
+        p.dark,
+        false,
+    );
+    b.sphere_sector_smooth(
+        vec3(0.0, 1.355, 0.0),
+        0.205 * s.dome_scale,
+        20,
+        8,
+        0.0,
+        1.82,
+        p.shoulder,
+        false,
+    );
+    b.cylinder_smooth_between(
+        vec3(0.0, 1.405, 0.060),
+        vec3(0.0, 1.470, 0.290),
+        0.017,
+        8,
+        p.dark,
+        false,
+    );
+    b.sphere_smooth(vec3(0.0, 1.470, 0.290), 0.040, 8, 4, p.eye, true);
+
+    let plunger_start = vec3(-0.245 * g, 1.020, 0.110);
+    let plunger_end = vec3(-0.318 * g, 0.952, 0.405);
+    b.cone_smooth_between(plunger_start, plunger_end, 0.030, 0.020, 8, p.dark, false);
+    b.sphere_smooth(plunger_end, 0.050, 8, 4, p.dark, false);
+
+    let gun_start = vec3(0.245 * g, 1.020, 0.110);
+    let gun_end = vec3(0.300 * g, 1.058, 0.440);
+    b.cone_smooth_between(gun_start, gun_end, 0.034, 0.020, 8, p.gun, false);
+    if s.long_barrel {
+        b.cylinder_smooth_between(
+            gun_end,
+            gun_end + vec3(0.0, 0.030, 0.330),
+            0.016,
+            8,
+            p.gun,
+            false,
+        );
+        b.cylinder_smooth_between(
+            vec3(0.120, 1.420, 0.080),
+            vec3(0.120, 1.430, 0.280),
+            0.014,
+            6,
+            p.dark,
+            false,
+        );
+    }
+    if s.twin_cannon {
+        for side in [-1.0f32, 1.0] {
+            let off = vec3(side * 0.034, 0.0, 0.0);
+            b.cylinder_smooth_between(
+                gun_end + off,
+                gun_end + off + vec3(0.0, 0.025, 0.300),
+                0.016,
+                8,
+                p.gun,
+                false,
+            );
+        }
+    }
+    if s.heavy_armor {
+        for side in [-1.0f32, 1.0] {
+            b.box_full(
+                vec3(side * 0.315 * sg, 0.995, 0.035),
+                vec3(0.095, 0.150, 0.240),
+                p.shoulder_dark,
+            );
+        }
+    }
+    if s.recon_antenna {
+        b.cylinder_smooth_between(
+            vec3(-0.145, 1.500, -0.020),
+            vec3(-0.180, 1.780, -0.060),
+            0.009,
+            5,
+            p.dark,
+            false,
+        );
+        b.sphere_smooth(vec3(-0.180, 1.780, -0.060), 0.018, 6, 3, p.eye, true);
+    }
+    if s.sentinel_shield {
+        b.box_full(vec3(0.0, 1.020, 0.560), vec3(0.880, 0.980, 0.040), p.dark);
+        b.box_full(vec3(0.0, 1.180, 0.585), vec3(0.740, 0.060, 0.018), p.eye);
+        b.box_full(vec3(0.0, 1.020, 0.585), vec3(0.040, 0.600, 0.018), p.eye);
+    }
+
+    b.dynamic_mesh(None)
+}
+
 fn build_skirt(b: &mut MeshBuilder, p: &Palette, s: &DalekStyle) {
     let g = s.girth;
 
@@ -1438,6 +1589,20 @@ mod tests {
         println!("TOTAL {total_tris} tris");
         // Eight full Dalek models now share the prebuilt mesh budget.
         assert!(total_tris < 150_000, "total Dalek triangle budget exceeded");
+
+        let mut lod_tris = 0usize;
+        for kind in DalekKind::ALL {
+            let mesh = build_dalek_lod(kind);
+            let tris = mesh.indices.len() / 3;
+            lod_tris += tris;
+            assert!(
+                mesh.vertices.len() <= u16::MAX as usize,
+                "{} LOD exceeds the u16 vertex limit",
+                kind.name()
+            );
+        }
+        println!("LOD TOTAL {lod_tris} tris");
+        assert!(lod_tris < 12_000, "LOD Dalek triangle budget exceeded");
 
         let phaser = build_phaser();
         println!(
