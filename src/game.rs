@@ -623,8 +623,12 @@ impl Game {
             }
         }
         if objective_complete {
-            self.push_toast("NAVIGATION CONSOLE SECURED");
-            audio.play(Sfx::Victory);
+            self.push_toast(if self.enemies.is_empty() {
+                "NAVIGATION CONSOLE SECURED"
+            } else {
+                "CONSOLE SECURED // CLEAR REMAINING DALEKS"
+            });
+            audio.play(Sfx::Pickup);
         }
 
         self.update_particles(dt);
@@ -760,7 +764,7 @@ impl Game {
             if let Some(t) = ray_sphere(origin, dir, head_c, 0.24 * e.scale) {
                 if t < wall_t {
                     if let Some(existing) = hits.iter_mut().find(|(_, idx, _)| *idx == i) {
-                        if t < existing.0 || !existing.2 {
+                        if t < existing.0 {
                             *existing = (t, i, true);
                         }
                     } else {
@@ -1678,6 +1682,28 @@ impl Game {
                 size: 0.30,
                 color: Color::new(1.0, 0.5, 0.12, 0.4),
             });
+        }
+        if let Some(o) = &self.objective {
+            if o.active {
+                let col = if o.contested {
+                    crate::gfx::pal::RED
+                } else {
+                    crate::gfx::pal::CYAN
+                };
+                for k in 0..28 {
+                    let a = k as f32 / 28.0 * std::f32::consts::TAU + self.time * 0.35;
+                    items.push(Billboard {
+                        pos: o.center + vec3(a.cos() * o.radius, 0.10, a.sin() * o.radius),
+                        size: 0.10,
+                        color: with_alpha(col, 0.22),
+                    });
+                }
+                items.push(Billboard {
+                    pos: o.center + vec3(0.0, 1.1, 0.0),
+                    size: 0.48 + (self.time * 2.0).sin() * 0.05,
+                    color: with_alpha(col, 0.22),
+                });
+            }
         }
         gfx::draw_billboards(&items, cam.position, cam.target, &assets.tex.glow);
 
