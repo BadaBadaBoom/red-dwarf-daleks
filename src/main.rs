@@ -1,5 +1,6 @@
 mod assets;
 mod audio;
+mod campaign;
 mod font;
 mod game;
 mod gfx;
@@ -16,6 +17,7 @@ use macroquad::prelude::*;
 
 use assets::Assets;
 use audio::{Audio, Sfx};
+use campaign::{Branch, Campaign, CampaignArena, Crew};
 use game::{Game, InputState, MAX_WAVES, Outcome};
 use gfx::{pal, with_alpha};
 use models::DalekKind;
@@ -54,6 +56,8 @@ fn window_conf() -> macroquad::conf::Conf {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Screen {
     Welcome,
+    CrewSelect,
+    DeckMap,
     Briefing,
     Help,
     Settings,
@@ -105,6 +109,10 @@ struct App {
     world: World,
     game: Game,
     arena: Arena,
+    campaign: Option<Campaign>,
+    campaign_has_save: bool,
+    deck_choice: usize,
+    deck_rects: Vec<Rect>,
     rng: Rng,
     screen: Screen,
     return_screen: Screen,
@@ -147,9 +155,14 @@ impl App {
                 settings.render_scale = v.clamp(0.5, 1.0);
             }
         }
+        if std::env::var("RD_MUTE_AUDIO").is_ok() {
+            settings.music = 0.0;
+            settings.sfx = 0.0;
+        }
         let mut rng = Rng::from_entropy();
         let world = World::generate(&assets.tex, &mut rng);
         let game = Game::new(world.player_spawn, settings.difficulty, rng.next_u64());
+        let campaign_has_save = Campaign::exists();
         Self {
             assets,
             audio,
@@ -158,11 +171,16 @@ impl App {
             world,
             game,
             arena: Arena::CargoBay,
+            campaign: None,
+            campaign_has_save,
+            deck_choice: 0,
+            deck_rects: Vec::new(),
             rng,
             screen: Screen::Welcome,
             return_screen: Screen::Welcome,
             welcome_menu: Menu::new(&[
-                "START MISSION",
+                "MINI-SEASON",
+                "FREE PLAY",
                 "FIELD MANUAL",
                 "SETTINGS",
                 "SERVICE RECORD",
@@ -252,15 +270,20 @@ impl App {
         }
     }
 
-    fn start_new_run(&mut self, briefing: bool) {
-        self.arena = self.choose_arena();
-        self.world = match self.arena {
+    fn generate_world(&mut self, arena: Arena) -> World {
+        match arena {
             Arena::CargoBay => World::generate(&self.assets.tex, &mut self.rng),
             Arena::DriveRoom => World::generate_drive_room(&self.assets.tex, &mut self.rng),
             Arena::ObservationDeck => {
                 World::generate_observation_deck(&self.assets.tex, &mut self.rng)
             }
-        };
+        }
+    }
+
+    fn start_new_run(&mut self, briefing: bool) {
+        self.campaign = None;
+        self.arena = self.choose_arena();
+        self.world = self.generate_world(self.arena);
         self.game = Game::new(
             self.world.player_spawn,
             self.settings.difficulty,
@@ -280,6 +303,136 @@ impl App {
             self.screen = Screen::Playing;
             self.lock_mouse();
         }
+    }
+
+    fn start_or_resume_campaign(&mut self) {
+        if let Some(campaign) = Campaign::load() {
+            self.campaign = Some(campaign);
+            self.campaign_has_save = true;
+            self.open_deck_map();
+        } else {
+            self.campaign = Some(Campaign::new(self.rng.next_u64()));
+            self.campaign_has_save = false;
+            self.deck_choice = 0;
+            self.screen = Screen::CrewSelect;
+            self.unlock_mouse();
+        }
+    }
+
+    fn start_campaign_autoplay(&mut self) {
+        self.campaign = Some(Campaign::new(self.rng.next_u64()));
+        self.campaign_has_save = false;
+        self.open_deck_map();
+    }
+
+    fn confirm_crew(&mut self) {
+        if let Some(campaign) = &mut self.campaign {
+            campaign.crew = Crew::Lister;
+            campaign.save();
+        }
+        self.campaign_has_save = true;
+        self.open_deck_map();
+    }
+
+    fn open_deck_map(&mut self) {
+        self.deck_choice = 0;
+        self.deck_rects.clear();
+        self.screen = Screen::DeckMap;
+        self.unlock_mouse();
+    }
+
+    fn commit_campaign_from_game(&mut self) {
+        if let Some(c) = &mut self.campaign {
+            c.score = self.game.score;
+            c.kills = self.game.kills;
+            c.health = self.game.player.health;
+            c.max_health = self.game.player.max_health;
+            c.run_time = self.game.run_time;
+            c.picks = self.game.loadout.picked;
+            c.tribbles_petted = self.game.tribbles.petted;
+            c.tribbles_popped = self.game.tribbles.popped;
+            c.tribbles_absorbed = self.game.tribbles.absorbed;
+        }
+    }
+
+    fn start_campaign_node(&mut self) {
+        let Some(campaign) = self.campaign.as_ref() else {
+            self.screen = Screen::Welcome;
+            return;
+        };
+        if campaign.step == 1 && campaign.branch.is_none() {
+            self.open_deck_map();
+            return;
+        }
+        let step = campaign.step;
+        let branch = campaign.branch;
+        let total = campaign.total;
+        let seed = campaign.seed;
+        let score = campaign.score;
+        let kills = campaign.kills;
+        let run_time = campaign.run_time;
+        let picks = campaign.picks;
+        let max_health = campaign.max_health;
+        let health = campaign.health;
+        let crew = campaign.crew;
+        let tribbles_petted = campaign.tribbles_petted;
+        let tribbles_popped = campaign.tribbles_popped;
+        let tribbles_absorbed = campaign.tribbles_absorbed;
+        let node = campaign::CampaignNode::for_step(step, branch);
+        let arena = match node.arena {
+            CampaignArena::CargoBay => Arena::CargoBay,
+            CampaignArena::DriveRoom | CampaignArena::Bridge => Arena::DriveRoom,
+            CampaignArena::ObservationDeck => Arena::ObservationDeck,
+        };
+        self.arena = arena;
+        self.world = self.generate_world(arena);
+        let mut game = Game::new(
+            self.world.player_spawn,
+            self.settings.difficulty,
+            seed ^ step as u64,
+        );
+        game.score = score;
+        game.kills = kills;
+        game.run_time = run_time;
+        game.restore_picks(&picks);
+        game.player.max_health = max_health.max(100.0);
+        game.player.health = health.clamp(1.0, game.player.max_health);
+        game.apply_crew_passive(crew);
+        game.tribbles.petted = tribbles_petted;
+        game.tribbles.popped = tribbles_popped;
+        game.tribbles.absorbed = tribbles_absorbed;
+        let label = match node.arena {
+            CampaignArena::Bridge => "DECK 1 // BRIDGE",
+            _ => arena.hud(),
+        };
+        game.set_arena_label(label);
+        game.set_campaign_progress(step + 1, total);
+        let anchor = match node.arena {
+            CampaignArena::ObservationDeck => Some(vec3(0.0, 1.0, 3.0)),
+            _ => self.world.nav_console,
+        };
+        game.set_objective_anchor(anchor);
+        game.start_campaign_mission(node.wave, node.mission, &self.audio);
+        self.game = game;
+        self.last_stats = RunStats::default();
+        self.new_high_score = false;
+        self.intermission_timer = 0.0;
+        if let Some(c) = &mut self.campaign {
+            c.save();
+        }
+        self.campaign_has_save = true;
+        self.screen = Screen::Playing;
+        self.lock_mouse();
+    }
+
+    fn advance_campaign_after_intermission(&mut self) {
+        self.commit_campaign_from_game();
+        if let Some(c) = &mut self.campaign {
+            c.advance();
+            c.save();
+        }
+        self.campaign_has_save = true;
+        self.open_deck_map();
     }
 
     fn deploy(&mut self) {
@@ -353,6 +506,10 @@ impl App {
     }
 
     fn next_wave(&mut self) {
+        if self.campaign.is_some() {
+            self.advance_campaign_after_intermission();
+            return;
+        }
         if self.game.wave < MAX_WAVES {
             self.game.start_wave(self.game.wave + 1, &self.audio);
             self.screen = Screen::Playing;
@@ -504,6 +661,35 @@ impl App {
         if std::env::var("RD_AUTOPLAY_IDLE").is_ok() {
             return InputState::default();
         }
+        if let Some(o) = &self.game.objective {
+            if o.active && o.require_player && !o.player_present {
+                let to_center = o.center - self.game.player.pos;
+                let dist = (to_center.x * to_center.x + to_center.z * to_center.z).sqrt();
+                let target = if dist > 0.01 {
+                    o.center - to_center / dist * (o.radius * 0.65)
+                } else {
+                    o.center
+                };
+                let d = target - self.game.player.pos;
+                let desired = d.x.atan2(-d.z);
+                let diff = (desired - self.game.player.yaw + std::f32::consts::PI)
+                    .rem_euclid(std::f32::consts::TAU)
+                    - std::f32::consts::PI;
+                let fwd = vec3(self.game.player.yaw.sin(), 0.0, -self.game.player.yaw.cos());
+                let blocked = self
+                    .world
+                    .point_blocked(self.game.player.pos + fwd * 1.2, 0.45);
+                return InputState {
+                    forward: if blocked { 0.0 } else { 1.0 },
+                    strafe: if blocked { 1.0 } else { 0.0 },
+                    jump: false,
+                    sprint: !blocked,
+                    fire: true,
+                    look: Vec2::ZERO,
+                    look_keys: vec2(diff.signum(), 0.0),
+                };
+            }
+        }
         let mut input = InputState {
             forward: 0.65,
             strafe: (self.time * 0.9).sin() * 0.7,
@@ -591,15 +777,122 @@ impl App {
                 if let Some(i) = self.welcome_menu.update() {
                     self.audio.play(Sfx::UiSelect);
                     match i {
-                        0 => self.start_new_run(true),
-                        1 => self.open_help(Screen::Welcome),
-                        2 => self.open_settings(Screen::Welcome),
-                        3 => self.open_scores(Screen::Welcome),
-                        4 => std::process::exit(0),
+                        0 => self.start_or_resume_campaign(),
+                        1 => self.start_new_run(true),
+                        2 => self.open_help(Screen::Welcome),
+                        3 => self.open_settings(Screen::Welcome),
+                        4 => self.open_scores(Screen::Welcome),
+                        5 => std::process::exit(0),
                         _ => {}
                     }
                 } else if prev != self.welcome_menu.selected {
                     self.audio.play(Sfx::UiMove);
+                }
+            }
+            Screen::CrewSelect => {
+                if self.autoplay {
+                    self.confirm_crew();
+                } else if is_key_pressed(KeyCode::Escape) {
+                    self.audio.play(Sfx::UiBack);
+                    self.campaign = None;
+                    self.go_title();
+                } else if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
+                    self.audio.play(Sfx::UiSelect);
+                    self.confirm_crew();
+                } else if is_mouse_button_pressed(MouseButton::Left) {
+                    let (w, h) = ui::dimensions();
+                    let r = Rect::new(w * 0.5 - 240.0, h - 130.0, 480.0, 54.0);
+                    let m = ui::virtual_mouse();
+                    if m.x >= r.x && m.x <= r.x + r.w && m.y >= r.y && m.y <= r.y + r.h {
+                        self.audio.play(Sfx::UiSelect);
+                        self.confirm_crew();
+                    }
+                }
+            }
+            Screen::DeckMap => {
+                let Some(campaign) = self.campaign.as_ref() else {
+                    self.go_title();
+                    return;
+                };
+                let branch_choice = campaign.next_is_branch();
+                if !self.autoplay && is_key_pressed(KeyCode::R) {
+                    Campaign::delete();
+                    self.campaign = Some(Campaign::new(self.rng.next_u64()));
+                    self.campaign_has_save = false;
+                    self.screen = Screen::CrewSelect;
+                    self.unlock_mouse();
+                    return;
+                }
+                if self.autoplay {
+                    if branch_choice {
+                        let branch = if std::env::var("RD_CAMPAIGN_BRANCH").ok().as_deref()
+                            == Some("observation")
+                        {
+                            Branch::ObservationDeck
+                        } else {
+                            Branch::DriveRoom
+                        };
+                        if let Some(c) = &mut self.campaign {
+                            c.choose_branch(branch);
+                        }
+                    }
+                    self.start_campaign_node();
+                    return;
+                }
+                if is_key_pressed(KeyCode::Escape) {
+                    self.audio.play(Sfx::UiBack);
+                    self.go_title();
+                    return;
+                }
+                if branch_choice {
+                    if is_key_pressed(KeyCode::Left) || is_key_pressed(KeyCode::A) {
+                        self.deck_choice = 0;
+                        self.audio.play(Sfx::UiMove);
+                    }
+                    if is_key_pressed(KeyCode::Right) || is_key_pressed(KeyCode::D) {
+                        self.deck_choice = 1;
+                        self.audio.play(Sfx::UiMove);
+                    }
+                    if is_key_pressed(KeyCode::Key1) {
+                        self.deck_choice = 0;
+                    }
+                    if is_key_pressed(KeyCode::Key2) {
+                        self.deck_choice = 1;
+                    }
+                    if is_mouse_button_pressed(MouseButton::Left) {
+                        let m = ui::virtual_mouse();
+                        let rects = self.deck_rects.clone();
+                        for (i, r) in rects.iter().enumerate() {
+                            if m.x >= r.x && m.x <= r.x + r.w && m.y >= r.y && m.y <= r.y + r.h {
+                                self.deck_choice = i;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if !branch_choice && is_mouse_button_pressed(MouseButton::Left) {
+                    let m = ui::virtual_mouse();
+                    if let Some(r) = self.deck_rects.first() {
+                        if m.x >= r.x && m.x <= r.x + r.w && m.y >= r.y && m.y <= r.y + r.h {
+                            self.audio.play(Sfx::UiSelect);
+                            self.start_campaign_node();
+                            return;
+                        }
+                    }
+                }
+                if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
+                    if branch_choice {
+                        let b = if self.deck_choice == 1 {
+                            Branch::ObservationDeck
+                        } else {
+                            Branch::DriveRoom
+                        };
+                        if let Some(c) = &mut self.campaign {
+                            c.choose_branch(b);
+                        }
+                    }
+                    self.audio.play(Sfx::UiSelect);
+                    self.start_campaign_node();
                 }
             }
             Screen::Briefing => {
@@ -678,8 +971,17 @@ impl App {
                 }
                 let outcome = self.game.update(dt, &self.world, &self.audio, Some(&input));
                 match outcome {
-                    Outcome::WaveCleared => self.enter_intermission(),
+                    Outcome::WaveCleared => {
+                        if self.campaign.is_some() {
+                            self.commit_campaign_from_game();
+                        }
+                        self.enter_intermission();
+                    }
                     Outcome::PlayerDied => {
+                        if self.campaign.is_some() {
+                            Campaign::delete();
+                            self.campaign_has_save = false;
+                        }
                         self.enter_game_over();
                         if self.autoplay {
                             println!(
@@ -693,6 +995,11 @@ impl App {
                         }
                     }
                     Outcome::Victory => {
+                        if self.campaign.is_some() {
+                            self.commit_campaign_from_game();
+                            Campaign::delete();
+                            self.campaign_has_save = false;
+                        }
                         self.enter_victory();
                         if self.autoplay {
                             println!(
@@ -768,7 +1075,13 @@ impl App {
                         0 => self.resume(),
                         1 => self.open_settings(Screen::Paused),
                         2 => self.open_help(Screen::Paused),
-                        3 => self.start_new_run(true),
+                        3 => {
+                            if self.campaign.is_some() {
+                                self.start_campaign_node();
+                            } else {
+                                self.start_new_run(true);
+                            }
+                        }
                         4 => self.go_title(),
                         _ => {}
                     }
@@ -971,6 +1284,22 @@ impl App {
                 self.game.clear_effects();
                 self.screen = Screen::Victory;
             }
+            10 => {
+                self.campaign = Some(Campaign::new(0x5eed));
+                self.campaign_has_save = false;
+                self.screen = Screen::CrewSelect;
+                self.unlock_mouse();
+            }
+            11 => {
+                let mut campaign = Campaign::new(0x5eed);
+                campaign.step = 1;
+                self.campaign = Some(campaign);
+                self.campaign_has_save = true;
+                self.deck_choice = 0;
+                self.deck_rects.clear();
+                self.screen = Screen::DeckMap;
+                self.unlock_mouse();
+            }
             _ => {
                 std::process::exit(0);
             }
@@ -990,7 +1319,7 @@ impl App {
             cap.waiting = false;
             cap.step
         };
-        if next >= 10 {
+        if next >= 12 {
             std::process::exit(0);
         }
         self.setup_capture_step(next);
@@ -1002,6 +1331,8 @@ impl App {
         clear_background(Color::new(0.006, 0.008, 0.012, 1.0));
         match self.screen {
             Screen::Welcome => self.draw_welcome(),
+            Screen::CrewSelect => self.draw_crew_select(),
+            Screen::DeckMap => self.draw_deck_map(),
             Screen::Briefing => self.draw_briefing(),
             Screen::Help => self.draw_help(),
             Screen::Settings => self.draw_settings(),
@@ -1107,6 +1438,16 @@ impl App {
 
         self.welcome_menu.draw(w * 0.07, h * 0.40, 480.0, 54.0, 8.0);
 
+        if self.campaign_has_save {
+            font::stencil_text(
+                "CAMPAIGN CHECKPOINT DETECTED // SELECT MINI-SEASON TO CONTINUE",
+                w * 0.07,
+                h - 132.0,
+                1.4,
+                with_alpha(pal::AMBER, 0.7),
+            );
+        }
+
         let by = h - 96.0;
         font::stencil_text(
             &format!("SURVIVE FIVE ASSAULT WAVES // {}", self.arena.label()),
@@ -1136,6 +1477,332 @@ impl App {
             1.3,
             with_alpha(pal::WHITE, 0.28),
         );
+    }
+
+    fn draw_crew_select(&mut self) {
+        ui::begin_ui();
+        ui::draw_starfield(self.time);
+        let (w, h) = ui::dimensions();
+        font::stencil_text_glitch("CREW SELECT", w * 0.07, 42.0, 5.2, pal::WHITE, self.time);
+        font::stencil_text(
+            "MINI-SEASON // CHOOSE YOUR CREW",
+            w * 0.072,
+            102.0,
+            2.0,
+            pal::AMBER,
+        );
+
+        let px = w * 0.07;
+        let py = 150.0;
+        let pw = w * 0.86;
+        let ph = h - 340.0;
+        ui::draw_panel(px, py, pw, ph, 0.72);
+
+        let crew = Crew::ALL[0];
+        let cx = px + 44.0;
+        let cy = py + 44.0;
+        let cw = 560.0;
+        let ch = ph - 88.0;
+        draw_rectangle(cx, cy, cw, ch, Color::new(0.02, 0.03, 0.04, 0.92));
+        draw_rectangle(cx, cy, cw, 5.0, crew.accent());
+        draw_rectangle_lines(cx, cy, cw, ch, 2.0, with_alpha(crew.accent(), 0.9));
+        font::stencil_text(
+            "CREW MANIFEST // 01",
+            cx + 26.0,
+            cy + 26.0,
+            1.4,
+            with_alpha(pal::AMBER, 0.8),
+        );
+        font::stencil_text(crew.name(), cx + 26.0, cy + 64.0, 5.0, pal::WHITE);
+        font::stencil_text(crew.role(), cx + 28.0, cy + 120.0, 1.8, crew.accent());
+        draw_line(
+            cx + 26.0,
+            cy + 150.0,
+            cx + cw - 26.0,
+            cy + 150.0,
+            1.0,
+            with_alpha(crew.accent(), 0.3),
+        );
+        ui::draw_wrapped(
+            crew.desc(),
+            cx + 26.0,
+            cy + 174.0,
+            cw - 52.0,
+            22.0,
+            30.0,
+            with_alpha(pal::WHITE, 0.8),
+        );
+        font::stencil_text("SLACKER'S LUCK", cx + 26.0, cy + 250.0, 1.6, pal::AMBER);
+        font::stencil_text(
+            "+10 MAX HULL  //  +5% FIRE RATE",
+            cx + 26.0,
+            cy + 278.0,
+            1.5,
+            with_alpha(pal::WHITE, 0.65),
+        );
+        font::stencil_text(
+            "STARTS WITH: TYPE-II PHASER",
+            cx + 26.0,
+            cy + 312.0,
+            1.4,
+            with_alpha(pal::WHITE, 0.45),
+        );
+
+        let lx = cx + cw + 40.0;
+        let lw = (px + pw - 44.0 - lx).max(280.0);
+        font::stencil_text(
+            "RESERVE CREW // LOCKED",
+            lx,
+            py + 44.0,
+            1.6,
+            with_alpha(pal::WHITE, 0.5),
+        );
+        for (i, (name, role, hint)) in [
+            (
+                "RIMMER",
+                "HOLOGRAM SUPPORT",
+                "Decoys, tactics, insufferable advice.",
+            ),
+            (
+                "THE CAT",
+                "SPEED / STYLE",
+                "Wall-run, claws, fashion armour.",
+            ),
+            ("KRYTEN", "ENGINEER", "Turrets, repairs, nanite healing."),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let y = py + 80.0 + i as f32 * 138.0;
+            draw_rectangle(lx, y, lw, 118.0, Color::new(0.015, 0.02, 0.028, 0.85));
+            draw_rectangle_lines(lx, y, lw, 118.0, 1.0, with_alpha(pal::WHITE, 0.12));
+            font::stencil_text(name, lx + 20.0, y + 18.0, 2.2, with_alpha(pal::WHITE, 0.35));
+            font::stencil_text(role, lx + 20.0, y + 50.0, 1.4, with_alpha(pal::WHITE, 0.25));
+            font::stencil_text(hint, lx + 20.0, y + 78.0, 1.2, with_alpha(pal::WHITE, 0.22));
+            font::stencil_text(
+                "LOCKED",
+                lx + lw - 92.0,
+                y + 18.0,
+                1.4,
+                with_alpha(pal::RED, 0.5),
+            );
+        }
+
+        let r = Rect::new(w * 0.5 - 240.0, h - 130.0, 480.0, 54.0);
+        draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.22, 0.04, 0.02, 0.85));
+        draw_rectangle_lines(r.x, r.y, r.w, r.h, 2.0, pal::AMBER);
+        font::stencil_text_centered("DEPLOY TO DECK MAP", w * 0.5, r.y + 18.0, 2.0, pal::WHITE);
+
+        font::stencil_text_centered(
+            "ENTER TO DEPLOY  //  ESC TO RETURN",
+            w * 0.5,
+            h - 52.0,
+            2.0,
+            pal::AMBER,
+        );
+    }
+
+    fn draw_deck_map(&mut self) {
+        ui::begin_ui();
+        ui::draw_starfield(self.time);
+        let (w, h) = ui::dimensions();
+        self.deck_rects.clear();
+        let Some(campaign) = self.campaign.as_ref() else {
+            font::stencil_text_centered("NO CAMPAIGN", w * 0.5, h * 0.5, 3.0, pal::RED);
+            return;
+        };
+        let node = campaign.node();
+        font::stencil_text_glitch("DECK MAP", w * 0.07, 42.0, 5.2, pal::WHITE, self.time);
+        font::stencil_text(
+            "MINI-SEASON // CHOOSE YOUR ROUTE",
+            w * 0.072,
+            102.0,
+            2.0,
+            pal::AMBER,
+        );
+
+        let header = format!(
+            "CREW: {}   SCORE: {:06}   KILLS: {:02}   NODE {}/{}",
+            campaign.crew.name(),
+            campaign.score,
+            campaign.kills,
+            campaign.step + 1,
+            campaign.total
+        );
+        font::stencil_text(&header, w * 0.072, 134.0, 1.5, with_alpha(pal::WHITE, 0.55));
+
+        // route line
+        let cy = 230.0;
+        let xs = [w * 0.5 - 280.0, w * 0.5, w * 0.5 + 280.0];
+        draw_line(xs[0], cy, xs[2], cy, 2.0, with_alpha(pal::AMBER, 0.25));
+        for (i, x) in xs.iter().enumerate() {
+            let reached = i as u8 <= campaign.step;
+            let current = i as u8 == campaign.step;
+            let col = if current {
+                pal::AMBER
+            } else if reached {
+                with_alpha(pal::AMBER, 0.7)
+            } else {
+                with_alpha(pal::WHITE, 0.25)
+            };
+            draw_circle(
+                *x,
+                cy,
+                if current { 18.0 } else { 12.0 },
+                Color::new(0.01, 0.015, 0.02, 0.95),
+            );
+            draw_circle_lines(*x, cy, if current { 18.0 } else { 12.0 }, 2.0, col);
+            if reached {
+                draw_circle(*x, cy, 5.0, col);
+            }
+        }
+        font::stencil_text_centered(
+            "CARGO BAY",
+            xs[0],
+            cy + 30.0,
+            1.4,
+            with_alpha(pal::WHITE, 0.55),
+        );
+        font::stencil_text_centered(
+            "CHOICE",
+            xs[1],
+            cy + 30.0,
+            1.4,
+            with_alpha(pal::WHITE, 0.55),
+        );
+        font::stencil_text_centered(
+            "BRIDGE",
+            xs[2],
+            cy + 30.0,
+            1.4,
+            with_alpha(pal::WHITE, 0.55),
+        );
+
+        let branch_choice = campaign.next_is_branch();
+        let card_y = 330.0;
+        if branch_choice {
+            let cw = 460.0;
+            let ch = 270.0;
+            let gap = 36.0;
+            let total = cw * 2.0 + gap;
+            let x0 = (w - total) * 0.5;
+            for (i, branch) in [Branch::DriveRoom, Branch::ObservationDeck]
+                .iter()
+                .enumerate()
+            {
+                let x = x0 + i as f32 * (cw + gap);
+                self.deck_rects.push(Rect::new(x, card_y, cw, ch));
+                let selected = i == self.deck_choice;
+                let node = campaign::CampaignNode::for_step(1, Some(*branch));
+                draw_rectangle(x, card_y, cw, ch, Color::new(0.018, 0.024, 0.03, 0.94));
+                draw_rectangle_lines(
+                    x,
+                    card_y,
+                    cw,
+                    ch,
+                    if selected { 3.0 } else { 1.0 },
+                    if selected {
+                        pal::AMBER
+                    } else {
+                        with_alpha(pal::WHITE, 0.3)
+                    },
+                );
+                draw_rectangle(
+                    x,
+                    card_y,
+                    cw,
+                    5.0,
+                    if selected {
+                        pal::AMBER
+                    } else {
+                        with_alpha(pal::AMBER, 0.4)
+                    },
+                );
+                font::stencil_text(
+                    &format!("ROUTE {}", i + 1),
+                    x + 22.0,
+                    card_y + 22.0,
+                    1.5,
+                    with_alpha(pal::AMBER, 0.8),
+                );
+                font::stencil_text(node.title, x + 22.0, card_y + 62.0, 3.0, pal::WHITE);
+                font::stencil_text(node.subtitle, x + 22.0, card_y + 112.0, 1.7, pal::AMBER);
+                draw_line(
+                    x + 22.0,
+                    card_y + 142.0,
+                    x + cw - 22.0,
+                    card_y + 142.0,
+                    1.0,
+                    with_alpha(pal::WHITE, 0.15),
+                );
+                let desc = match branch {
+                    Branch::DriveRoom => {
+                        "Hold the navigation console for 24 seconds while the Daleks contest the ring."
+                    }
+                    Branch::ObservationDeck => {
+                        "Stand on the repair point and keep the Daleks out. Holly has a bad feeling about the vents."
+                    }
+                };
+                ui::draw_wrapped(
+                    desc,
+                    x + 22.0,
+                    card_y + 162.0,
+                    cw - 44.0,
+                    20.0,
+                    27.0,
+                    with_alpha(pal::WHITE, 0.72),
+                );
+                if selected {
+                    font::stencil_text(
+                        "SELECTED",
+                        x + cw - 120.0,
+                        card_y + ch - 28.0,
+                        1.4,
+                        pal::AMBER,
+                    );
+                }
+            }
+        } else {
+            let cw = 560.0;
+            let ch = 250.0;
+            let x = (w - cw) * 0.5;
+            self.deck_rects.push(Rect::new(x, card_y, cw, ch));
+            draw_rectangle(x, card_y, cw, ch, Color::new(0.018, 0.024, 0.03, 0.94));
+            draw_rectangle_lines(x, card_y, cw, ch, 2.0, with_alpha(pal::AMBER, 0.9));
+            draw_rectangle(x, card_y, cw, 5.0, pal::AMBER);
+            font::stencil_text(
+                &format!("NODE {} // DEPLOY", campaign.step + 1),
+                x + 24.0,
+                card_y + 24.0,
+                1.5,
+                with_alpha(pal::AMBER, 0.8),
+            );
+            font::stencil_text(node.title, x + 24.0, card_y + 68.0, 3.2, pal::WHITE);
+            font::stencil_text(node.subtitle, x + 24.0, card_y + 122.0, 1.8, pal::AMBER);
+            font::stencil_text(
+                "ENTER TO DEPLOY",
+                x + 24.0,
+                card_y + ch - 34.0,
+                1.7,
+                with_alpha(pal::WHITE, 0.6),
+            );
+        }
+
+        let prompt = if branch_choice {
+            "LEFT/RIGHT OR 1/2 SELECT ROUTE  //  ENTER DEPLOY  //  R NEW SEASON  //  ESC TITLE"
+        } else {
+            "ENTER DEPLOY  //  R NEW SEASON  //  ESC TITLE"
+        };
+        font::stencil_text_centered(prompt, w * 0.5, h - 52.0, 1.6, with_alpha(pal::AMBER, 0.75));
+        if self.campaign_has_save {
+            font::stencil_text_centered(
+                "CHECKPOINT SAVED",
+                w * 0.5,
+                h - 84.0,
+                1.3,
+                with_alpha(pal::WHITE, 0.35),
+            );
+        }
     }
 
     fn draw_briefing(&self) {
@@ -1415,7 +2082,7 @@ impl App {
             pal::WHITE,
         );
         ui::draw_wrapped(
-            "The beam is a hitscan weapon. Aim at the eyestalk for a damage bonus. Daleks are armoured: keep moving, use cargo crates for cover and watch for plasma bolts. The scanner at the bottom of the HUD tracks nearby Daleks and the objective.",
+            "The beam is a hitscan weapon. Aim at the eyestalk for a damage bonus. Daleks are armoured: keep moving, use cargo crates for cover and watch for plasma bolts. The scanner at the bottom of the HUD tracks nearby Daleks and the objective. The Mini-Season adds crew choice, a deck map and defend/repair missions.",
             left_x,
             top + 374.0,
             600.0,
@@ -1434,7 +2101,7 @@ impl App {
             with_alpha(pal::AMBER, 0.25),
         );
         ui::draw_wrapped(
-            "Plasma bolts are slow; strafe and use cargo for cover. The eyestalk is the weak point: double damage.\n\nRecon Daleks rush and self-destruct - drop them early. Heavy Daleks lob mortars; leave the blast radius.\n\nSentinel Daleks shield their front: flank them or hit the eyestalk. Marksman Daleks paint a red laser before firing - keep moving.\n\nThe Supreme Dalek bursts and summons escorts as it degrades. Between waves, install one of three stacked upgrades.\n\nHull patches +28; the bay repairs 22 between waves. Drive Room: hold the console for 32 seconds in wave 2.\n\nTribbles are harmless: pet them for +10 score and they can soak a Dalek bolt. Survive five waves to win.",
+            "Plasma bolts are slow; strafe and use cargo for cover. The eyestalk is the weak point: double damage.\n\nRecon Daleks rush and self-destruct - drop them early. Heavy Daleks lob mortars; leave the blast radius.\n\nSentinel Daleks shield their front: flank them or hit the eyestalk. Marksman Daleks paint a red laser before firing - keep moving.\n\nThe Supreme Dalek bursts and summons escorts as it degrades. Between waves, install one of three stacked upgrades.\n\nHull patches +28; the bay repairs 22 between waves. Drive Room: hold the console for 32 seconds in wave 2.\n\nTribbles are harmless: pet them for +10 score and they can soak a Dalek bolt. Klingon patrols fight the Daleks too - use the three-way chaos.",
             right_x,
             top + 72.0,
             580.0,
@@ -1934,6 +2601,7 @@ impl App {
                 DalekKind::Heavy => (Color::new(1.0, 0.5, 0.1, alpha), 3.0),
                 DalekKind::Sentinel => (with_alpha(pal::CYAN, alpha), 2.8),
                 DalekKind::Marksman => (Color::new(0.86, 0.55, 1.0, alpha), 2.4),
+                DalekKind::Klingon => (Color::new(1.0, 0.72, 0.2, alpha), 2.8),
                 DalekKind::Recon => (with_alpha(pal::AMBER, alpha), 2.2),
                 _ => (with_alpha(pal::RED, alpha), 2.2),
             };
@@ -2047,8 +2715,13 @@ impl App {
         let px = (w - pw) * 0.5;
         let py = 110.0;
         ui::draw_panel(px, py, pw, ph, 0.88);
+        let cleared_label = if let Some(c) = &self.campaign {
+            format!("NODE {} CLEARED", c.step + 1)
+        } else {
+            format!("WAVE {} CLEARED", self.game.wave)
+        };
         font::stencil_text_glitch(
-            &format!("WAVE {} CLEARED", self.game.wave),
+            &cleared_label,
             px + 44.0,
             py + 30.0,
             4.6,
@@ -2195,24 +2868,31 @@ impl App {
             );
         }
 
-        let next = (self.game.wave + 1).min(MAX_WAVES);
-        let next_label = if next == MAX_WAVES {
-            "NEXT: WAVE 5 // SUPREME DALEK".to_string()
-        } else if next == 2 {
-            "NEXT: WAVE 2 // DEFEND THE NAVIGATION CONSOLE".to_string()
+        let (next_label, next_red) = if let Some(c) = &self.campaign {
+            match c.step + 1 {
+                1 => ("NEXT: CHOOSE YOUR ROUTE".to_string(), false),
+                2 => ("NEXT: BRIDGE // SUPREME DALEK".to_string(), true),
+                _ => ("NEXT: MINI-SEASON FINALE".to_string(), true),
+            }
         } else {
-            format!("NEXT: WAVE {} // DALEK INCURSION", next)
+            let next = (self.game.wave + 1).min(MAX_WAVES);
+            if next == MAX_WAVES {
+                ("NEXT: WAVE 5 // SUPREME DALEK".to_string(), true)
+            } else if next == 2 {
+                (
+                    "NEXT: WAVE 2 // DEFEND THE NAVIGATION CONSOLE".to_string(),
+                    false,
+                )
+            } else {
+                (format!("NEXT: WAVE {} // DALEK INCURSION", next), false)
+            }
         };
         font::stencil_text(
             &next_label,
             px + 46.0,
             py + ph - 58.0,
             1.7,
-            if next == MAX_WAVES {
-                pal::RED
-            } else {
-                pal::AMBER
-            },
+            if next_red { pal::RED } else { pal::AMBER },
         );
 
         if self.game.draft_active {
@@ -2278,6 +2958,21 @@ impl App {
             let vw = font::stencil_width(value, 3.8);
             font::stencil_text(value, cx - vw * 0.5, py + 64.0, 3.8, pal::WHITE);
         }
+        if let Some(c) = &self.campaign {
+            let route = if c.route.is_empty() {
+                "CARGO BAY -> BRIDGE".to_string()
+            } else {
+                let names: Vec<&str> = c.route.iter().map(|b| b.label()).collect();
+                format!("CARGO BAY -> {} -> BRIDGE", names.join(" / "))
+            };
+            font::stencil_text_centered(
+                &format!("CREW: {} // {}", c.crew.name(), route),
+                px + pw * 0.5,
+                py + 112.0,
+                1.3,
+                with_alpha(pal::WHITE, 0.5),
+            );
+        }
         if self.new_high_score {
             font::stencil_text_centered(
                 "SERVICE RECORD UPDATED",
@@ -2305,7 +3000,11 @@ impl App {
             self.time,
         );
         font::stencil_text_centered(
-            &format!("THE DALEKS HAVE SEIZED {}", self.arena.label()),
+            &if self.campaign.is_some() {
+                format!("THE MINI-SEASON ENDS // {}", self.arena.label())
+            } else {
+                format!("THE DALEKS HAVE SEIZED {}", self.arena.label())
+            },
             w * 0.5,
             h * 0.075 + 100.0,
             2.4,
@@ -2346,10 +3045,15 @@ impl App {
         ui::draw_vignette(&self.assets.tex.vignette, WHITE);
         let (w, h) = ui::dimensions();
         draw_rectangle(0.0, 0.0, w, h, Color::new(0.0, 0.02, 0.005, 0.66));
-        let title = match self.arena {
-            Arena::CargoBay => "BAY SECURED",
-            Arena::DriveRoom => "CONSOLE SECURED",
-            Arena::ObservationDeck => "DECK SECURED",
+        let campaign_win = self.campaign.as_ref().map_or(false, |c| c.step >= 2);
+        let title = if campaign_win {
+            "MINI-SEASON SECURED"
+        } else {
+            match self.arena {
+                Arena::CargoBay => "BAY SECURED",
+                Arena::DriveRoom => "CONSOLE SECURED",
+                Arena::ObservationDeck => "DECK SECURED",
+            }
         };
         font::stencil_text_glitch(
             title,
@@ -2360,10 +3064,14 @@ impl App {
             self.time,
         );
         font::stencil_text_centered(
-            match self.arena {
-                Arena::CargoBay => "THE DRIVE ROOM HAS VENTED CARGO BAY 3",
-                Arena::DriveRoom => "THE DRIVE ROOM HOLDS // DALEKS PURGED",
-                Arena::ObservationDeck => "THE OBSERVATION DECK HOLDS // DALEKS PURGED",
+            if campaign_win {
+                "THE SHIP ENDURES // DALEKS PURGED"
+            } else {
+                match self.arena {
+                    Arena::CargoBay => "THE DRIVE ROOM HAS VENTED CARGO BAY 3",
+                    Arena::DriveRoom => "THE DRIVE ROOM HOLDS // DALEKS PURGED",
+                    Arena::ObservationDeck => "THE OBSERVATION DECK HOLDS // DALEKS PURGED",
+                }
             },
             w * 0.5,
             h * 0.07 + 100.0,
@@ -2371,7 +3079,11 @@ impl App {
             with_alpha(pal::WHITE, 0.7),
         );
         ui::draw_wrapped(
-            "The Daleks are gone. Lister can have his curry. The ship is safe... for now.",
+            if campaign_win {
+                "The bridge is quiet. Lister puts the kettle on. Rimmer claims it was his plan all along."
+            } else {
+                "The Daleks are gone. Lister can have his curry. The ship is safe... for now."
+            },
             w * 0.5 - 430.0,
             h * 0.20,
             860.0,
@@ -2417,6 +3129,8 @@ fn capture_dwell(step: usize) -> f32 {
         7 => 1.4,
         8 => 1.2,
         9 => 1.2,
+        10 => 1.2,
+        11 => 1.6,
         _ => 0.5,
     }
 }
@@ -2433,6 +3147,8 @@ fn capture_name(step: usize) -> &'static str {
         7 => "intermission",
         8 => "game_over",
         9 => "victory",
+        10 => "crew_select",
+        11 => "deck_map",
         _ => "shot",
     }
 }
@@ -2464,7 +3180,15 @@ async fn main() {
         }
     } else if std::env::var("RD_AUTOPLAY").is_ok() {
         app.autoplay = true;
-        app.start_new_run(false);
+        if std::env::var("RD_CAMPAIGN").is_ok() {
+            if std::env::var("RD_CAMPAIGN_RESUME").is_ok() {
+                app.start_or_resume_campaign();
+            } else {
+                app.start_campaign_autoplay();
+            }
+        } else {
+            app.start_new_run(false);
+        }
         if !windowed {
             set_fullscreen(true);
         }

@@ -3,6 +3,7 @@ use macroquad::prelude::*;
 
 use crate::assets::Assets;
 use crate::audio::{Audio, Sfx};
+use crate::campaign::{Crew, MissionKind};
 use crate::gfx::{self, Billboard, MeshBuilder, with_alpha};
 use crate::models::DalekKind;
 use crate::rng::Rng;
@@ -56,6 +57,10 @@ pub struct Objective {
     pub elapsed: f32,
     pub active: bool,
     pub contested: bool,
+    pub require_player: bool,
+    pub player_present: bool,
+    pub verb: &'static str,
+    pub label: &'static str,
 }
 
 impl Objective {
@@ -291,6 +296,17 @@ fn kind_stats(kind: DalekKind) -> KindStats {
             range: 15.0,
             burst: 1,
         },
+        DalekKind::Klingon => KindStats {
+            hp: 190.0,
+            speed: 2.6,
+            fire_interval: 2.7,
+            damage: 14.0,
+            scale: 1.08,
+            proj_speed: 18.0,
+            score: 350,
+            range: 8.0,
+            burst: 1,
+        },
     }
 }
 
@@ -333,9 +349,13 @@ pub struct Game {
     pub combo: f32,
     combo_timer: f32,
     shield_toast_cd: f32,
-    intro_seen: [bool; 8],
+    intro_seen: [bool; 9],
     pub tribbles: TribbleSystem,
     tribble_wave: u32,
+    pub mission: Option<MissionKind>,
+    pub campaign_node: u8,
+    pub campaign_total: u8,
+    holly_event_done: bool,
 }
 
 impl Game {
@@ -404,9 +424,13 @@ impl Game {
             combo: 1.0,
             combo_timer: 0.0,
             shield_toast_cd: 0.0,
-            intro_seen: [false; 8],
+            intro_seen: [false; 9],
             tribbles: TribbleSystem::new(),
             tribble_wave: 0,
+            mission: None,
+            campaign_node: 0,
+            campaign_total: 0,
+            holly_event_done: false,
         }
     }
 
@@ -416,6 +440,11 @@ impl Game {
 
     pub fn set_arena_label(&mut self, label: &'static str) {
         self.arena_label = label;
+    }
+
+    pub fn set_campaign_progress(&mut self, node: u8, total: u8) {
+        self.campaign_node = node;
+        self.campaign_total = total;
     }
 
     pub fn fire_interval(&self) -> f32 {
@@ -459,6 +488,15 @@ impl Game {
     }
 
     pub fn apply_upgrade(&mut self, up: Upgrade, audio: &Audio) {
+        self.apply_upgrade_silent(up);
+        self.last_upgrade = Some(up);
+        self.push_toast(format!("{} INSTALLED", up.name()));
+        audio.play(Sfx::Pickup);
+    }
+
+    /// Apply the mechanical effect without toast/sound, used when rebuilding a
+    /// carried loadout at the start of a campaign node.
+    pub fn apply_upgrade_silent(&mut self, up: Upgrade) {
         match up {
             Upgrade::Overcharge => self.loadout.damage += 0.25,
             Upgrade::RapidCycle => self.loadout.fire_rate += 0.18,
@@ -474,9 +512,19 @@ impl Game {
             Upgrade::Nanorepair => self.loadout.lifesteal += 4.0,
         }
         self.loadout.picked[up.index()] += 1;
-        self.last_upgrade = Some(up);
-        self.push_toast(format!("{} INSTALLED", up.name()));
-        audio.play(Sfx::Pickup);
+    }
+
+    pub fn restore_picks(&mut self, picks: &[u8; 9]) {
+        for up in Upgrade::ALL {
+            for _ in 0..picks[up.index()] {
+                self.apply_upgrade_silent(up);
+            }
+        }
+        self.last_upgrade = None;
+    }
+
+    pub fn apply_crew_passive(&mut self, crew: Crew) {
+        self.loadout.fire_rate += crew.fire_rate_bonus();
     }
 
     pub fn stats(&self) -> RunStats {
@@ -518,6 +566,10 @@ impl Game {
                 elapsed: 0.0,
                 active: true,
                 contested: false,
+                require_player: false,
+                player_present: true,
+                verb: "DEFEND",
+                label: "NAVIGATION CONSOLE",
             })
         } else {
             None
@@ -528,6 +580,57 @@ impl Game {
             self.push_toast(format!("WAVE {} // DALEK INCURSION", wave));
         }
         audio.play(Sfx::Klaxon);
+    }
+
+    pub fn start_campaign_mission(&mut self, wave: u32, mission: MissionKind, audio: &Audio) {
+        self.start_wave(wave, audio);
+        self.mission = Some(mission);
+        self.holly_event_done = false;
+        match mission {
+            MissionKind::Repair => {
+                self.spawn_queue = vec![
+                    DalekKind::Drone,
+                    DalekKind::Drone,
+                    DalekKind::Drone,
+                    DalekKind::Recon,
+                    DalekKind::Silver,
+                    DalekKind::Klingon,
+                ];
+                if let Some(o) = self.objective.as_mut() {
+                    o.duration = 18.0;
+                    o.elapsed = 0.0;
+                    o.require_player = true;
+                    o.player_present = false;
+                    o.verb = "REPAIR";
+                    o.label = "SHIP SYSTEMS";
+                } else if let Some(center) = self.objective_anchor {
+                    self.objective = Some(Objective {
+                        center,
+                        radius: 4.0,
+                        duration: 18.0,
+                        elapsed: 0.0,
+                        active: true,
+                        contested: false,
+                        require_player: true,
+                        player_present: false,
+                        verb: "REPAIR",
+                        label: "SHIP SYSTEMS",
+                    });
+                }
+                self.push_toast("REPAIR THE SHIP SYSTEMS");
+            }
+            MissionKind::Defend => {
+                if let Some(o) = self.objective.as_mut() {
+                    o.duration = 24.0;
+                    o.elapsed = 0.0;
+                    o.require_player = false;
+                    o.player_present = true;
+                    o.verb = "DEFEND";
+                    o.label = "NAVIGATION CONSOLE";
+                }
+            }
+            MissionKind::Survive | MissionKind::Boss => {}
+        }
     }
 
     pub fn heal_between_waves(&mut self) {
@@ -607,6 +710,19 @@ impl Game {
             self.update_ricochets(dt, world);
             self.update_pickups(dt, audio);
             self.update_tribbles(dt, world, audio);
+            if self.mission == Some(MissionKind::Repair)
+                && !self.holly_event_done
+                && self.time > 6.0
+            {
+                self.holly_event_done = true;
+                let spawned = self
+                    .tribbles
+                    .spawn_tide(world, self.player.pos, &mut self.rng, 4);
+                if spawned > 0 {
+                    self.push_toast("HOLLY: TRIBBLE INFESTATION // I'D SORT IT, BUT I'M BUSY");
+                    audio.play_scaled(Sfx::Tribble, 1.0);
+                }
+            }
             self.update_spawning(dt, world, audio);
         } else {
             for e in &mut self.enemies {
@@ -674,8 +790,11 @@ impl Game {
                     let d = e.pos - o.center;
                     (d.x * d.x + d.z * d.z).sqrt() < o.radius
                 });
+                let p = self.player.pos - o.center;
+                let player_near = (p.x * p.x + p.z * p.z).sqrt() < o.radius;
                 o.contested = contested;
-                if !contested {
+                o.player_present = player_near;
+                if (!o.require_player || player_near) && !contested {
                     o.elapsed = (o.elapsed + dt).min(o.duration);
                 }
                 if o.elapsed >= o.duration {
@@ -685,10 +804,15 @@ impl Game {
             }
         }
         if objective_complete {
+            let label = self
+                .objective
+                .as_ref()
+                .map(|o| o.label)
+                .unwrap_or("NAVIGATION CONSOLE");
             self.push_toast(if self.enemies.is_empty() {
-                "NAVIGATION CONSOLE SECURED"
+                format!("{} SECURED", label)
             } else {
-                "CONSOLE SECURED // CLEAR REMAINING DALEKS"
+                format!("{} SECURED // CLEAR REMAINING DALEKS", label)
             });
             audio.play(Sfx::Pickup);
         }
@@ -1109,6 +1233,7 @@ impl Game {
             let is_recon = kind == DalekKind::Recon;
             let is_sentinel = kind == DalekKind::Sentinel;
             let is_marksman = kind == DalekKind::Marksman;
+            let is_klingon = kind == DalekKind::Klingon;
 
             // During a console defense Daleks push the objective unless the
             // player is close enough to pull them off it.
@@ -1157,6 +1282,14 @@ impl Game {
                     if phase.sin() > 0.985 {
                         self.enemies[i].strafe_dir = -self.enemies[i].strafe_dir;
                     }
+                }
+            } else if is_klingon {
+                // Klingon warrior: close the distance and fire at point-blank.
+                if player_dist > 1.8 {
+                    let desired = vec2(player_delta.x, player_delta.z).normalize_or_zero();
+                    move_vec = steer_around(world, pos, desired, 0.55 * scale);
+                } else {
+                    move_vec = Vec2::ZERO;
                 }
             } else if let Some(center) = guard_target {
                 let nav_delta = center - pos;
@@ -1752,6 +1885,7 @@ impl Game {
             let intro = match kind {
                 DalekKind::Sentinel => Some("SENTINEL DALEK // FLANK ITS SHIELD"),
                 DalekKind::Marksman => Some("MARKSMAN DALEK // WATCH THE LASER"),
+                DalekKind::Klingon => Some("KLINGON PATROL // HONOUR BOUND"),
                 _ => None,
             };
             if let Some(text) = intro {
@@ -1938,7 +2072,10 @@ impl Game {
                 DalekKind::Heavy | DalekKind::Sentinel => 12.0,
                 _ => 9.5,
             };
-            let mesh = if self.showcase || (e.pos - cam.position).length() <= near {
+            let mesh = if e.kind == DalekKind::Klingon {
+                // The Klingon mesh is already low-poly and has no LOD variant.
+                &assets.klingon
+            } else if self.showcase || (e.pos - cam.position).length() <= near {
                 &assets.dalek[idx]
             } else {
                 &assets.dalek_lod[idx]
@@ -2405,7 +2542,15 @@ impl Game {
                 );
             }
         }
-        let wave_label = format!("WAVE {}/{}", self.wave.min(MAX_WAVES), MAX_WAVES);
+        let wave_label = if self.campaign_total > 0 {
+            format!(
+                "NODE {}/{}",
+                self.campaign_node.min(self.campaign_total),
+                self.campaign_total
+            )
+        } else {
+            format!("WAVE {}/{}", self.wave.min(MAX_WAVES), MAX_WAVES)
+        };
         crate::font::stencil_text(
             &wave_label,
             w * 0.5 - crate::font::stencil_width(&wave_label, 3.8) * 0.5,
@@ -2413,9 +2558,28 @@ impl Game {
             3.8,
             crate::gfx::pal::AMBER,
         );
+        if self.campaign_total > 0 && self.objective.is_none() {
+            if let Some(mission) = self.mission {
+                let label = format!("MISSION // {}", mission.title());
+                crate::font::stencil_text(
+                    &label,
+                    w * 0.5 - crate::font::stencil_width(&label, 1.5) * 0.5,
+                    80.0,
+                    1.5,
+                    with_alpha(crate::gfx::pal::WHITE, 0.5),
+                );
+            }
+        }
         let rem = self.enemies.len() + self.spawn_queue.len();
+        let hostile_label = if self.enemies.iter().any(|e| e.kind == DalekKind::Klingon)
+            || self.spawn_queue.contains(&DalekKind::Klingon)
+        {
+            "HOSTILES"
+        } else {
+            "DALEKS"
+        };
         crate::font::stencil_text(
-            "DALEKS",
+            hostile_label,
             w - 270.0,
             42.0,
             2.3,
@@ -2471,11 +2635,15 @@ impl Game {
                     ),
                 );
                 crate::font::stencil_text(
-                    "DEFEND NAVIGATION CONSOLE",
+                    &format!("{} {}", o.verb, o.label),
                     ox + 14.0,
                     oy + 8.0,
                     1.9,
-                    crate::gfx::pal::CYAN,
+                    if o.contested || (o.require_player && !o.player_present) {
+                        crate::gfx::pal::RED
+                    } else {
+                        crate::gfx::pal::CYAN
+                    },
                 );
                 let time_text = format!(
                     "{:02}:{:02}",
@@ -2507,16 +2675,26 @@ impl Game {
                     oy + 32.0,
                     bar_w * o.progress(),
                     8.0,
-                    if o.contested {
+                    if o.contested || (o.require_player && !o.player_present) {
                         crate::gfx::pal::RED
                     } else {
                         crate::gfx::pal::CYAN
                     },
                 );
-                if o.contested {
+                if o.require_player && !o.player_present {
                     if crate::ui::blinking(self.time) {
                         crate::font::stencil_text_centered(
-                            "CONSOLE CONTESTED // CLEAR THE DALEKS",
+                            "RETURN TO THE CONSOLE",
+                            w * 0.5,
+                            oy + 44.0,
+                            1.6,
+                            crate::gfx::pal::RED,
+                        );
+                    }
+                } else if o.contested {
+                    if crate::ui::blinking(self.time) {
+                        crate::font::stencil_text_centered(
+                            "OBJECTIVE CONTESTED // CLEAR THE DALEKS",
                             w * 0.5,
                             oy + 44.0,
                             1.6,
@@ -2525,7 +2703,11 @@ impl Game {
                     }
                 } else {
                     crate::font::stencil_text_centered(
-                        "HOLD POSITION",
+                        if o.verb == "REPAIR" {
+                            "REPAIRING"
+                        } else {
+                            "HOLD POSITION"
+                        },
                         w * 0.5,
                         oy + 44.0,
                         1.6,
@@ -2582,7 +2764,11 @@ impl Game {
 
         if self.wave_banner > 0.0 && self.wave_active {
             let a = (self.wave_banner / 0.6).clamp(0.0, 1.0).min(1.0);
-            let title = format!("WAVE {}", self.wave);
+            let title = if self.campaign_total > 0 {
+                format!("NODE {}", self.campaign_node)
+            } else {
+                format!("WAVE {}", self.wave)
+            };
             let tw = crate::font::stencil_width(&title, 7.0);
             crate::font::stencil_text(
                 &title,
@@ -2591,14 +2777,20 @@ impl Game {
                 7.0,
                 Color::new(1.0, 0.4, 0.15, a),
             );
+            let subtitle = if let Some(o) = self.objective.as_ref().filter(|o| o.active) {
+                format!("{} {}", o.verb, o.label)
+            } else if self.campaign_total > 0 {
+                format!(
+                    "MISSION // {}",
+                    self.mission.map(|m| m.title()).unwrap_or("DEPLOY")
+                )
+            } else if self.wave == MAX_WAVES {
+                "SUPREME DALEK SIGNATURE DETECTED".to_string()
+            } else {
+                "DALEK INCURSION // HOLD THE BAY".to_string()
+            };
             crate::font::stencil_text_centered(
-                if self.objective.as_ref().map_or(false, |o| o.active) {
-                    "DEFEND THE NAVIGATION CONSOLE"
-                } else if self.wave == MAX_WAVES {
-                    "SUPREME DALEK SIGNATURE DETECTED"
-                } else {
-                    "DALEK INCURSION // HOLD THE BAY"
-                },
+                &subtitle,
                 w * 0.5,
                 h * 0.22 + 72.0,
                 2.4,
@@ -2655,6 +2847,7 @@ impl Game {
         for (kind, offset, phase) in [
             (DalekKind::Sentinel, vec3(-5.6, 0.0, -2.8), 5.1),
             (DalekKind::Marksman, vec3(7.8, 0.0, -3.2), 3.3),
+            (DalekKind::Klingon, vec3(2.2, 0.0, 4.6), 4.4),
         ] {
             let stats = kind_stats(kind);
             let mut pos = base + offset;
@@ -2753,6 +2946,7 @@ fn composition(wave: u32) -> Vec<DalekKind> {
             v.extend([DalekKind::Recon; 2]);
             v.push(DalekKind::Heavy);
             v.push(DalekKind::Sentinel);
+            v.push(DalekKind::Klingon);
         }
         _ => {
             v.extend([DalekKind::Drone; 3]);
@@ -2762,6 +2956,7 @@ fn composition(wave: u32) -> Vec<DalekKind> {
             v.push(DalekKind::Heavy);
             v.push(DalekKind::Sentinel);
             v.push(DalekKind::Marksman);
+            v.push(DalekKind::Klingon);
             v.push(DalekKind::Supreme);
         }
     }

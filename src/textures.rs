@@ -403,6 +403,70 @@ fn build_starfield() -> Texture2D {
     })
 }
 
+/// "Starfleet Salvage" placard: a TOS homage sign for the cargo bay.
+fn build_salvage_sign() -> Texture2D {
+    let w = 640;
+    let h = 224;
+    let mut image = make_image(w, h, |x, y| {
+        let mut c = rgba(12, 18, 26, 255);
+        c = scale(c, 0.82 + noise(x, y, 733) * 0.3);
+        if x < 8 || y < 8 || x >= w - 8 || y >= h - 8 {
+            c = rgba(104, 122, 134, 255);
+        }
+        if (x as i32 - 16).abs() < 2 || (y as i32 - 16).abs() < 2 {
+            c = rgba(40, 52, 62, 255);
+        }
+        // blue/gold rail and a hazard stripe along the bottom.
+        if y > 26 && y < 32 {
+            c = if x % 128 < 64 {
+                rgba(40, 94, 142, 255)
+            } else {
+                rgba(182, 146, 48, 255)
+            };
+        }
+        if y > (h as u32 - 26) {
+            let stripe = ((x / 18) % 2) == 0;
+            c = if stripe {
+                rgba(172, 132, 28, 255)
+            } else {
+                rgba(18, 18, 18, 255)
+            };
+        }
+        c
+    });
+    font::stamp_bytes(
+        &mut image.bytes,
+        w,
+        h,
+        "STARFLEET SURPLUS",
+        34,
+        52,
+        8,
+        [212, 226, 232, 255],
+    );
+    font::stamp_bytes(
+        &mut image.bytes,
+        w,
+        h,
+        "UNITED FEDERATION OF PLANETS",
+        38,
+        126,
+        3,
+        [96, 154, 196, 255],
+    );
+    font::stamp_bytes(
+        &mut image.bytes,
+        w,
+        h,
+        "SALVAGE LOT 7 // DO NOT OPEN",
+        38,
+        158,
+        3,
+        [196, 156, 62, 255],
+    );
+    image_texture(&image)
+}
+
 fn build_drive_sign() -> Texture2D {
     let w = 1024;
     let h = 256;
@@ -710,6 +774,7 @@ pub struct Textures {
     pub crate_tex: Texture2D,
     pub hazard: Texture2D,
     pub sign: Texture2D,
+    pub salvage_sign: Texture2D,
     pub warning: Texture2D,
     pub starfield: Texture2D,
     pub drive_sign: Texture2D,
@@ -729,6 +794,7 @@ impl Textures {
             crate_tex: build_crate(),
             hazard: build_hazard(),
             sign: build_sign(),
+            salvage_sign: build_salvage_sign(),
             warning: build_warning(),
             starfield: build_starfield(),
             drive_sign: build_drive_sign(),

@@ -83,6 +83,7 @@ impl World {
         let mut crate_b = MeshBuilder::new();
         let mut hazard_b = MeshBuilder::new();
         let mut sign_b = MeshBuilder::new();
+        let mut salvage_b = MeshBuilder::new();
         let mut warning_b = MeshBuilder::new();
         let mut detail_b = MeshBuilder::new();
         let mut emissive_b = MeshBuilder::new();
@@ -438,6 +439,50 @@ impl World {
             dark_steel,
         );
 
+        // Starfleet salvage placard: a small TOS homage on the back wall.
+        let salvage_w = 4.4;
+        let salvage_h = 1.6;
+        let salvage_x = 7.6;
+        salvage_b.quad(
+            [
+                vec3(
+                    salvage_x - salvage_w / 2.0,
+                    3.05 - salvage_h / 2.0,
+                    -half_z + 0.14,
+                ),
+                vec3(
+                    salvage_x + salvage_w / 2.0,
+                    3.05 - salvage_h / 2.0,
+                    -half_z + 0.14,
+                ),
+                vec3(
+                    salvage_x + salvage_w / 2.0,
+                    3.05 + salvage_h / 2.0,
+                    -half_z + 0.14,
+                ),
+                vec3(
+                    salvage_x - salvage_w / 2.0,
+                    3.05 + salvage_h / 2.0,
+                    -half_z + 0.14,
+                ),
+            ],
+            [
+                vec2(0.0, 1.0),
+                vec2(1.0, 1.0),
+                vec2(1.0, 0.0),
+                vec2(0.0, 0.0),
+            ],
+            pal::WHITE,
+            false,
+        );
+        for y in [3.05 - salvage_h / 2.0 - 0.04, 3.05 + salvage_h / 2.0 + 0.04] {
+            detail_b.box_full(
+                vec3(salvage_x, y, -half_z + 0.09),
+                vec3(salvage_w + 0.14, 0.08, 0.08),
+                dark_steel,
+            );
+        }
+
         // warning sign on the front wall
         let warn_w = 4.6;
         let warn_h = 2.3;
@@ -575,6 +620,7 @@ impl World {
         meshes.push(crate_b.static_mesh(Some(textures.crate_tex.clone())));
         meshes.push(hazard_b.static_mesh(Some(textures.hazard.clone())));
         meshes.push(sign_b.static_mesh(Some(textures.sign.clone())));
+        meshes.push(salvage_b.static_mesh(Some(textures.salvage_sign.clone())));
         meshes.push(warning_b.static_mesh(Some(textures.warning.clone())));
         meshes.push(detail_b.static_mesh(None));
         meshes.push(emissive_b.static_mesh(None));
