@@ -116,7 +116,8 @@ prime-run cargo run --release
 ```
 
 Measured frame rates and the test method are in
-[docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md). Campaign pacing and the crew/route
+matrix are in [docs/BALANCE.md](docs/BALANCE.md).
 
 ### Platform notes
 
