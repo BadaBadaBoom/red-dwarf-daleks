@@ -2662,6 +2662,1314 @@ impl World {
         }
     }
 
+    /// Build the Engine Room arena: the industrial heart of Red Dwarf and the
+    /// mini-season finale. A towering reactor core under an extraction hood
+    /// dominates the back of the hall, ringed by hazard deck markings and
+    /// flanked by coolant tanks and pipe columns. Raised catwalks with solid
+    /// railings run along the side and back walls; they are visual only, and
+    /// all combat stays on the main floor plane.
+    ///
+    /// The existing generators are untouched. Game/menu integration can opt
+    /// into this arena by calling this method in place of [`World::generate`].
+    #[allow(dead_code)]
+    pub fn generate_engine_room(textures: &Textures, rng: &mut Rng) -> Self {
+        let half_x = 20.0;
+        let half_z = 14.0;
+        let wall_h = 5.6;
+        let ceiling = 5.45;
+        let player_spawn = vec3(0.0, 0.0, 10.40);
+        let reactor = vec3(0.0, 0.0, -3.20);
+        let enemy_spawn_markers = vec![
+            vec3(-16.0, 0.0, -10.0),
+            vec3(16.0, 0.0, -10.0),
+            vec3(-16.0, 0.0, 9.4),
+            vec3(16.0, 0.0, 9.4),
+            vec3(-9.2, 0.0, 1.2),
+            vec3(9.2, 0.0, 1.2),
+        ];
+
+        let mut floor_b = MeshBuilder::new();
+        let mut wall_b = MeshBuilder::new();
+        let mut ceiling_b = MeshBuilder::new();
+        let mut catwalk_b = MeshBuilder::new();
+        let mut sign_b = MeshBuilder::new();
+        let mut warning_b = MeshBuilder::new();
+        let mut hazard_b = MeshBuilder::new();
+        let mut crate_b = MeshBuilder::new();
+        let mut pipe_b = MeshBuilder::new();
+        let mut detail_b = MeshBuilder::new();
+        let mut emissive_b = MeshBuilder::new();
+        let mut obstacles: Vec<Aabb> = Vec::new();
+        let mut glows: Vec<Glow> = Vec::new();
+        let mut vents: Vec<Vec3> = Vec::new();
+
+        let dark_steel = Color::new(0.08, 0.09, 0.10, 1.0);
+        let mid_steel = Color::new(0.17, 0.18, 0.19, 1.0);
+        let plate_steel = Color::new(0.26, 0.27, 0.28, 1.0);
+        let rail_steel = Color::new(0.38, 0.37, 0.34, 1.0);
+        let pipe_red = Color::new(0.58, 0.14, 0.08, 1.0);
+        let pipe_green = Color::new(0.14, 0.32, 0.20, 1.0);
+        let pipe_amber = Color::new(0.68, 0.38, 0.07, 1.0);
+        let coolant_teal = Color::new(0.16, 0.48, 0.52, 1.0);
+        let hot_orange = Color::new(1.0, 0.34, 0.06, 1.0);
+        let hot_red = Color::new(0.96, 0.10, 0.05, 1.0);
+        let amber = Color::new(1.0, 0.52, 0.09, 1.0);
+
+        // ---------------------------------------------------------------- floor
+        floor_b.quad(
+            [
+                vec3(-half_x, 0.0, -half_z),
+                vec3(-half_x, 0.0, half_z),
+                vec3(half_x, 0.0, half_z),
+                vec3(half_x, 0.0, -half_z),
+            ],
+            [
+                vec2(0.0, 0.0),
+                vec2(0.0, half_z * 2.0 * 0.55),
+                vec2(half_x * 2.0 * 0.55, half_z * 2.0 * 0.55),
+                vec2(half_x * 2.0 * 0.55, 0.0),
+            ],
+            pal::WHITE,
+            false,
+        );
+
+        // Hazard border around the deck perimeter.
+        let e = 0.40;
+        let hs = 1.6;
+        hazard_b.quad(
+            [
+                vec3(-half_x, 0.012, -half_z),
+                vec3(-half_x, 0.012, -half_z + e),
+                vec3(half_x, 0.012, -half_z + e),
+                vec3(half_x, 0.012, -half_z),
+            ],
+            [
+                vec2(0.0, 0.0),
+                vec2(0.0, e * hs),
+                vec2(half_x * 2.0 * hs, e * hs),
+                vec2(half_x * 2.0 * hs, 0.0),
+            ],
+            pal::WHITE,
+            false,
+        );
+        hazard_b.quad(
+            [
+                vec3(-half_x, 0.012, half_z - e),
+                vec3(half_x, 0.012, half_z - e),
+                vec3(half_x, 0.012, half_z),
+                vec3(-half_x, 0.012, half_z),
+            ],
+            [
+                vec2(0.0, 0.0),
+                vec2(half_x * 2.0 * hs, 0.0),
+                vec2(half_x * 2.0 * hs, e * hs),
+                vec2(0.0, e * hs),
+            ],
+            pal::WHITE,
+            false,
+        );
+        hazard_b.quad(
+            [
+                vec3(-half_x, 0.012, -half_z),
+                vec3(-half_x + e, 0.012, -half_z),
+                vec3(-half_x + e, 0.012, half_z),
+                vec3(-half_x, 0.012, half_z),
+            ],
+            [
+                vec2(0.0, 0.0),
+                vec2(e * hs, 0.0),
+                vec2(e * hs, half_z * 2.0 * hs),
+                vec2(0.0, half_z * 2.0 * hs),
+            ],
+            pal::WHITE,
+            false,
+        );
+        hazard_b.quad(
+            [
+                vec3(half_x - e, 0.012, -half_z),
+                vec3(half_x, 0.012, -half_z),
+                vec3(half_x, 0.012, half_z),
+                vec3(half_x - e, 0.012, half_z),
+            ],
+            [
+                vec2(0.0, 0.0),
+                vec2(e * hs, 0.0),
+                vec2(e * hs, half_z * 2.0 * hs),
+                vec2(0.0, half_z * 2.0 * hs),
+            ],
+            pal::WHITE,
+            false,
+        );
+
+        // Amber guide lines funnel the player towards the reactor.
+        for x in [-2.30f32, 2.30] {
+            emissive_b.box_full(vec3(x, 0.028, 7.35), vec3(0.06, 0.016, 10.30), amber);
+            for k in 0..=4 {
+                glows.push(Glow {
+                    pos: vec3(x, 0.09, 2.7 + k as f32 * 2.3),
+                    size: 0.24,
+                    color: Color::new(1.0, 0.34, 0.04, 0.14),
+                    phase: k as f32 * 1.6 + x,
+                    pulse: 0.16,
+                });
+            }
+        }
+        // Containment hazard band and glowing ring around the reactor plinth.
+        let ring_r = 5.30f32;
+        let rw = 0.42f32;
+        for (x0, x1, z0, z1) in [
+            (-ring_r, ring_r, reactor.z - ring_r, reactor.z - ring_r + rw),
+            (-ring_r, ring_r, reactor.z + ring_r - rw, reactor.z + ring_r),
+            (
+                -ring_r,
+                -ring_r + rw,
+                reactor.z - ring_r,
+                reactor.z + ring_r,
+            ),
+            (ring_r - rw, ring_r, reactor.z - ring_r, reactor.z + ring_r),
+        ] {
+            let lx = x1 - x0;
+            let lz = z1 - z0;
+            hazard_b.quad(
+                [
+                    vec3(x0, 0.014, z0),
+                    vec3(x0, 0.014, z1),
+                    vec3(x1, 0.014, z1),
+                    vec3(x1, 0.014, z0),
+                ],
+                [
+                    vec2(0.0, 0.0),
+                    vec2(0.0, lz * 1.6),
+                    vec2(lx * 1.6, lz * 1.6),
+                    vec2(lx * 1.6, 0.0),
+                ],
+                pal::WHITE,
+                false,
+            );
+        }
+        for i in 0..20 {
+            let a = i as f32 * std::f32::consts::TAU / 20.0;
+            let p = reactor + vec3(a.sin() * 4.92, 0.022, a.cos() * 4.92);
+            emissive_b.box_rot(
+                p,
+                vec3(0.52, 0.012, 0.075),
+                Quat::from_rotation_y(a),
+                if i % 2 == 0 { amber } else { hot_red },
+            );
+            if i % 2 == 0 {
+                glows.push(Glow {
+                    pos: p + vec3(0.0, 0.06, 0.0),
+                    size: 0.26,
+                    color: Color::new(1.0, 0.30, 0.05, 0.16),
+                    phase: i as f32 * 1.4,
+                    pulse: 0.24,
+                });
+            }
+        }
+
+        // --------------------------------------------------------------- ceiling
+        ceiling_b.quad(
+            [
+                vec3(-half_x, ceiling, -half_z),
+                vec3(half_x, ceiling, -half_z),
+                vec3(half_x, ceiling, half_z),
+                vec3(-half_x, ceiling, half_z),
+            ],
+            [
+                vec2(0.0, 0.0),
+                vec2(half_x * 2.0 * 0.5, 0.0),
+                vec2(half_x * 2.0 * 0.5, half_z * 2.0 * 0.5),
+                vec2(0.0, half_z * 2.0 * 0.5),
+            ],
+            Color::new(0.62, 0.60, 0.58, 1.0),
+            false,
+        );
+
+        // ----------------------------------------------------------------- walls
+        let uv = 0.36;
+        wall_b.quad(
+            [
+                vec3(-half_x, 0.0, -half_z),
+                vec3(half_x, 0.0, -half_z),
+                vec3(half_x, wall_h, -half_z),
+                vec3(-half_x, wall_h, -half_z),
+            ],
+            [
+                vec2(0.0, 0.0),
+                vec2(half_x * 2.0 * uv, 0.0),
+                vec2(half_x * 2.0 * uv, wall_h * uv),
+                vec2(0.0, wall_h * uv),
+            ],
+            Color::new(0.78, 0.70, 0.64, 1.0),
+            false,
+        );
+        wall_b.quad(
+            [
+                vec3(half_x, 0.0, half_z),
+                vec3(-half_x, 0.0, half_z),
+                vec3(-half_x, wall_h, half_z),
+                vec3(half_x, wall_h, half_z),
+            ],
+            [
+                vec2(0.0, 0.0),
+                vec2(half_x * 2.0 * uv, 0.0),
+                vec2(half_x * 2.0 * uv, wall_h * uv),
+                vec2(0.0, wall_h * uv),
+            ],
+            Color::new(0.78, 0.70, 0.64, 1.0),
+            false,
+        );
+        wall_b.quad(
+            [
+                vec3(-half_x, 0.0, half_z),
+                vec3(-half_x, 0.0, -half_z),
+                vec3(-half_x, wall_h, -half_z),
+                vec3(-half_x, wall_h, half_z),
+            ],
+            [
+                vec2(0.0, 0.0),
+                vec2(half_z * 2.0 * uv, 0.0),
+                vec2(half_z * 2.0 * uv, wall_h * uv),
+                vec2(0.0, wall_h * uv),
+            ],
+            Color::new(0.72, 0.66, 0.61, 1.0),
+            false,
+        );
+        wall_b.quad(
+            [
+                vec3(half_x, 0.0, -half_z),
+                vec3(half_x, 0.0, half_z),
+                vec3(half_x, wall_h, half_z),
+                vec3(half_x, wall_h, -half_z),
+            ],
+            [
+                vec2(0.0, 0.0),
+                vec2(half_z * 2.0 * uv, 0.0),
+                vec2(half_z * 2.0 * uv, wall_h * uv),
+                vec2(0.0, wall_h * uv),
+            ],
+            Color::new(0.72, 0.66, 0.61, 1.0),
+            false,
+        );
+
+        // Wall ribs, base skirting and corner service pipes.
+        for x in (-18..=18).step_by(4) {
+            let x = x as f32;
+            detail_b.box_full(
+                vec3(x, wall_h * 0.5, -half_z + 0.12),
+                vec3(0.30, wall_h, 0.20),
+                dark_steel,
+            );
+            if x.abs() >= 12.0 {
+                detail_b.box_full(
+                    vec3(x, wall_h * 0.5, half_z - 0.12),
+                    vec3(0.30, wall_h, 0.20),
+                    dark_steel,
+                );
+            }
+        }
+        for z in (-12..=12).step_by(4) {
+            let z = z as f32;
+            for side in [-1.0f32, 1.0] {
+                detail_b.box_full(
+                    vec3(side * (half_x - 0.12), wall_h * 0.5, z),
+                    vec3(0.22, wall_h, 0.30),
+                    dark_steel,
+                );
+            }
+        }
+        for side in [-1.0f32, 1.0] {
+            detail_b.box_full(
+                vec3(side * (half_x - 0.20), 0.18, 0.0),
+                vec3(0.40, 0.36, half_z * 2.0),
+                dark_steel,
+            );
+            detail_b.box_full(
+                vec3(0.0, 0.18, side * (half_z - 0.20)),
+                vec3(half_x * 2.0, 0.36, 0.40),
+                dark_steel,
+            );
+        }
+        for (sx, sz) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+            let x = sx * (half_x - 0.42);
+            let z = sz * (half_z - 0.42);
+            pipe_b.cylinder_between(
+                vec3(x, 0.0, z),
+                vec3(x, wall_h - 0.05, z),
+                0.16,
+                10,
+                pipe_red,
+                false,
+            );
+            pipe_b.cylinder_between(
+                vec3(x - sx * 0.32, 0.0, z),
+                vec3(x - sx * 0.32, wall_h - 0.05, z),
+                0.09,
+                8,
+                pipe_amber,
+                false,
+            );
+            for y in [1.2f32, 2.6, 4.0] {
+                detail_b.cylinder_between(
+                    vec3(x, y, z),
+                    vec3(x, y + 0.16, z),
+                    0.21,
+                    6,
+                    plate_steel,
+                    false,
+                );
+            }
+        }
+        // Long high-pressure runs along the side and back walls.
+        for side in [-1.0f32, 1.0] {
+            let x = side * (half_x - 0.34);
+            for (y, r, c) in [
+                (3.42f32, 0.20f32, pipe_red),
+                (3.78, 0.14, pipe_amber),
+                (4.08, 0.11, coolant_teal),
+            ] {
+                pipe_b.cylinder_between(
+                    vec3(x, y, -half_z + 0.40),
+                    vec3(x, y, half_z - 0.40),
+                    r,
+                    8,
+                    c,
+                    false,
+                );
+            }
+            for z in (-10..=10).step_by(5) {
+                let z = z as f32;
+                detail_b.box_full(
+                    vec3(side * (half_x - 0.30), 3.75, z),
+                    vec3(0.60, 1.10, 0.22),
+                    dark_steel,
+                );
+            }
+        }
+        for (y, r, c) in [
+            (3.42f32, 0.20f32, pipe_red),
+            (3.78, 0.14, pipe_amber),
+            (4.08, 0.11, coolant_teal),
+        ] {
+            pipe_b.cylinder_between(
+                vec3(-half_x + 0.45, y, -half_z + 0.34),
+                vec3(half_x - 0.45, y, -half_z + 0.34),
+                r,
+                8,
+                c,
+                false,
+            );
+        }
+
+        // Ceiling trusses, lamps and extraction ducting.
+        for z in (-12..=12).step_by(4) {
+            let z = z as f32;
+            detail_b.box_full(
+                vec3(0.0, ceiling - 0.14, z),
+                vec3(half_x * 2.0, 0.22, 0.30),
+                dark_steel,
+            );
+        }
+        for x in [-8.0f32, 0.0, 8.0] {
+            detail_b.box_full(
+                vec3(x, ceiling - 0.10, 0.0),
+                vec3(0.22, 0.18, half_z * 2.0 - 0.6),
+                mid_steel,
+            );
+        }
+        let lamps = [
+            (vec3(-10.5, ceiling - 0.05, -8.0), amber),
+            (vec3(10.5, ceiling - 0.05, -8.0), amber),
+            (vec3(-10.5, ceiling - 0.05, 1.0), hot_red),
+            (vec3(10.5, ceiling - 0.05, 1.0), hot_red),
+            (vec3(-10.5, ceiling - 0.05, 10.0), amber),
+            (vec3(10.5, ceiling - 0.05, 10.0), amber),
+        ];
+        for (i, (p, color)) in lamps.iter().enumerate() {
+            detail_b.box_full(*p + vec3(0.0, 0.02, 0.0), vec3(2.4, 0.10, 0.42), dark_steel);
+            emissive_b.box_full(*p - vec3(0.0, 0.05, 0.0), vec3(2.1, 0.05, 0.20), *color);
+            glows.push(Glow {
+                pos: *p - vec3(0.0, 0.20, 0.0),
+                size: 1.15,
+                color: Color::new(color.r * 0.8, 0.16, 0.05, 0.11),
+                phase: i as f32 * 1.3,
+                pulse: 0.18,
+            });
+        }
+        // Circular extraction collar above the reactor.
+        for i in 0..16 {
+            let a = i as f32 * std::f32::consts::TAU / 16.0;
+            let p = reactor + vec3(a.sin() * 2.35, ceiling - 0.22, a.cos() * 2.35);
+            detail_b.box_rot(
+                p,
+                vec3(0.50, 0.18, 0.16),
+                Quat::from_rotation_y(a),
+                mid_steel,
+            );
+            if i % 2 == 0 {
+                emissive_b.box_rot(
+                    p - vec3(0.0, 0.11, 0.0),
+                    vec3(0.42, 0.035, 0.09),
+                    Quat::from_rotation_y(a),
+                    hot_orange,
+                );
+            }
+        }
+
+        // ------------------------------------------------ catwalks and railings
+        // Raised side galleries and a back gallery: visual only. Their inner
+        // railings are solid so the player and Daleks stay on the main deck.
+        let cat_y = 1.37;
+        let cat_top = 1.45;
+        for side in [-1.0f32, 1.0] {
+            let x_in = side * 17.70;
+            let x_out = side * 19.62;
+            let mid_x = (x_in + x_out) * 0.5;
+            let width = (x_out - x_in).abs();
+            catwalk_b.box_full(
+                vec3(mid_x, cat_y, -0.10),
+                vec3(width, 0.16, 25.00),
+                Color::new(0.82, 0.84, 0.86, 1.0),
+            );
+            detail_b.box_full(
+                vec3(x_in, cat_y + 0.02, -0.10),
+                vec3(0.24, 0.24, 25.00),
+                dark_steel,
+            );
+            for k in 0..=8 {
+                let z = -12.60 + k as f32 * (25.00 / 8.0);
+                catwalk_b.box_full(
+                    vec3(mid_x, cat_top + 0.004, z),
+                    vec3(width, 0.008, 0.045),
+                    Color::new(0.10, 0.11, 0.12, 1.0),
+                );
+            }
+            // Hazard lip along the gallery's inner edge.
+            let lip0 = x_in;
+            let lip1 = x_in + side * 0.36;
+            hazard_b.quad(
+                [
+                    vec3(lip0.min(lip1), cat_top + 0.008, -12.60),
+                    vec3(lip0.min(lip1), cat_top + 0.008, 12.40),
+                    vec3(lip0.max(lip1), cat_top + 0.008, 12.40),
+                    vec3(lip0.max(lip1), cat_top + 0.008, -12.60),
+                ],
+                [
+                    vec2(0.0, 0.0),
+                    vec2(0.0, 25.0 * 1.4),
+                    vec2(0.36 * 1.4, 25.0 * 1.4),
+                    vec2(0.36 * 1.4, 0.0),
+                ],
+                pal::WHITE,
+                false,
+            );
+
+            // Diagonal support brackets down to the wall.
+            for k in 0..=4 {
+                let z = -10.5 + k as f32 * 5.25;
+                detail_b.cylinder_between(
+                    vec3(side * 19.45, 0.55, z),
+                    vec3(side * 17.95, 1.30, z),
+                    0.075,
+                    4,
+                    plate_steel,
+                    false,
+                );
+            }
+
+            // Railing posts, rails and an emergency-lit top cap.
+            let rail_x = side * 17.70;
+            let z0 = -11.70f32;
+            let z1 = 12.30f32;
+            for k in 0..=10 {
+                let z = z0 + (z1 - z0) * k as f32 / 10.0;
+                detail_b.cylinder_between(
+                    vec3(rail_x, cat_top, z),
+                    vec3(rail_x, 2.55, z),
+                    0.050,
+                    4,
+                    rail_steel,
+                    false,
+                );
+                if k % 2 == 0 {
+                    glows.push(Glow {
+                        pos: vec3(rail_x, 2.58, z),
+                        size: 0.17,
+                        color: Color::new(1.0, 0.36, 0.05, 0.15),
+                        phase: rng.range(0.0, 10.0),
+                        pulse: 0.22,
+                    });
+                }
+            }
+            for (y, r, c) in [
+                (1.60f32, 0.042f32, dark_steel),
+                (2.06, 0.040, rail_steel),
+                (2.50, 0.058, rail_steel),
+            ] {
+                detail_b.cylinder_between(vec3(rail_x, y, z0), vec3(rail_x, y, z1), r, 4, c, false);
+            }
+            emissive_b.cylinder_between(
+                vec3(rail_x, 2.555, z0),
+                vec3(rail_x, 2.555, z1),
+                0.016,
+                4,
+                amber,
+                true,
+            );
+            obstacles.push(Aabb::from_center_size(
+                vec3(rail_x, 1.30, (z0 + z1) * 0.5),
+                vec3(0.30, 2.60, z1 - z0),
+            ));
+        }
+
+        // Back gallery deck and railing.
+        catwalk_b.box_full(
+            vec3(0.0, cat_y, -12.66),
+            vec3(39.24, 0.16, 1.90),
+            Color::new(0.82, 0.84, 0.86, 1.0),
+        );
+        for k in 0..=10 {
+            let x = -18.8 + k as f32 * (37.6 / 10.0);
+            catwalk_b.box_full(
+                vec3(x, cat_top + 0.004, -12.66),
+                vec3(0.045, 0.008, 1.90),
+                Color::new(0.10, 0.11, 0.12, 1.0),
+            );
+        }
+        hazard_b.quad(
+            [
+                vec3(-17.70, cat_top + 0.008, -11.70),
+                vec3(-17.70, cat_top + 0.008, -11.34),
+                vec3(17.70, cat_top + 0.008, -11.34),
+                vec3(17.70, cat_top + 0.008, -11.70),
+            ],
+            [
+                vec2(0.0, 0.0),
+                vec2(0.0, 0.36 * 1.4),
+                vec2(35.4 * 1.4, 0.36 * 1.4),
+                vec2(35.4 * 1.4, 0.0),
+            ],
+            pal::WHITE,
+            false,
+        );
+        let back_rail_z = -11.70f32;
+        for k in 0..=14 {
+            let x = -17.70 + k as f32 * (35.4 / 14.0);
+            detail_b.cylinder_between(
+                vec3(x, cat_top, back_rail_z),
+                vec3(x, 2.55, back_rail_z),
+                0.050,
+                4,
+                rail_steel,
+                false,
+            );
+            if k % 2 == 0 {
+                glows.push(Glow {
+                    pos: vec3(x, 2.58, back_rail_z),
+                    size: 0.17,
+                    color: Color::new(1.0, 0.36, 0.05, 0.15),
+                    phase: rng.range(0.0, 10.0),
+                    pulse: 0.22,
+                });
+            }
+        }
+        for (y, r, c) in [
+            (1.60f32, 0.042f32, dark_steel),
+            (2.06, 0.040, rail_steel),
+            (2.50, 0.058, rail_steel),
+        ] {
+            detail_b.cylinder_between(
+                vec3(-17.70, y, back_rail_z),
+                vec3(17.70, y, back_rail_z),
+                r,
+                4,
+                c,
+                false,
+            );
+        }
+        emissive_b.cylinder_between(
+            vec3(-17.70, 2.555, back_rail_z),
+            vec3(17.70, 2.555, back_rail_z),
+            0.016,
+            4,
+            amber,
+            true,
+        );
+        obstacles.push(Aabb::from_center_size(
+            vec3(0.0, 1.30, back_rail_z),
+            vec3(35.4, 2.60, 0.30),
+        ));
+        // Access ladders: visual only, tucked against the back wall.
+        for x in [-12.5f32, 12.5] {
+            for ox in [-0.30f32, 0.30] {
+                detail_b.cylinder_between(
+                    vec3(x + ox, cat_top, -13.55),
+                    vec3(x + ox, wall_h - 0.15, -13.55),
+                    0.055,
+                    4,
+                    rail_steel,
+                    false,
+                );
+            }
+            for k in 1..=7 {
+                let y = cat_top + k as f32 * 0.55;
+                detail_b.cylinder_between(
+                    vec3(x - 0.30, y, -13.55),
+                    vec3(x + 0.30, y, -13.55),
+                    0.035,
+                    4,
+                    rail_steel,
+                    false,
+                );
+            }
+        }
+
+        // --------------------------------------------------------- reactor core
+        // Octagonal plinth (hard cover) and reactor housing.
+        detail_b.frustum(reactor, 4.55, 4.32, 0.50, 12, dark_steel, false, true);
+        detail_b.frustum(
+            reactor + vec3(0.0, 0.50, 0.0),
+            4.30,
+            4.12,
+            0.16,
+            12,
+            plate_steel,
+            false,
+            true,
+        );
+        detail_b.frustum_smooth(
+            reactor + vec3(0.0, 0.66, 0.0),
+            3.28,
+            3.06,
+            3.84,
+            12,
+            Color::new(0.14, 0.13, 0.12, 1.0),
+            false,
+            false,
+        );
+        // Dark separator collars between the glowing rings.
+        for y in [1.28f32, 1.78, 2.28, 2.78, 3.28, 3.78] {
+            detail_b.frustum_smooth(
+                vec3(reactor.x, y, reactor.z),
+                3.40,
+                3.40,
+                0.14,
+                12,
+                mid_steel,
+                false,
+                false,
+            );
+        }
+        // Hot reactor rings: the visual centrepiece of the arena.
+        for (i, y) in [1.03f32, 1.53, 2.03, 2.53, 3.03, 3.53, 4.03]
+            .iter()
+            .enumerate()
+        {
+            let color = if i % 2 == 0 { hot_orange } else { hot_red };
+            emissive_b.frustum_smooth(
+                vec3(reactor.x, *y, reactor.z),
+                3.36,
+                3.36,
+                0.10,
+                12,
+                color,
+                true,
+                false,
+            );
+            for (j, (sx, sz)) in [(-1.0f32, 0.0f32), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)]
+                .iter()
+                .enumerate()
+            {
+                let p = vec3(reactor.x + sx * 3.50, *y + 0.04, reactor.z + sz * 3.50);
+                glows.push(Glow {
+                    pos: p,
+                    size: 0.55,
+                    color: Color::new(1.0, 0.22, 0.03, 0.15),
+                    phase: i as f32 * 1.2 + j as f32 * 0.7,
+                    pulse: 0.30,
+                });
+            }
+        }
+        // Vertical coolant pipes hugging the housing.
+        for i in 0..8 {
+            let a = i as f32 * std::f32::consts::TAU / 8.0;
+            let x = reactor.x + a.sin() * 3.58;
+            let z = reactor.z + a.cos() * 3.58;
+            let color = match i % 3 {
+                0 => pipe_red,
+                1 => pipe_amber,
+                _ => coolant_teal,
+            };
+            pipe_b.cylinder_between(vec3(x, 0.62, z), vec3(x, 4.55, z), 0.105, 6, color, false);
+            detail_b.cylinder_between(
+                vec3(x, 4.50, z),
+                vec3(x, 4.63, z),
+                0.16,
+                6,
+                plate_steel,
+                false,
+            );
+        }
+        // Housing crown, glowing throat and core bulb.
+        detail_b.frustum_smooth(
+            reactor + vec3(0.0, 4.50, 0.0),
+            3.10,
+            2.48,
+            0.30,
+            12,
+            plate_steel,
+            false,
+            true,
+        );
+        emissive_b.frustum_smooth(
+            reactor + vec3(0.0, 4.45, 0.0),
+            1.22,
+            1.04,
+            0.58,
+            12,
+            hot_orange,
+            true,
+            false,
+        );
+        emissive_b.sphere_smooth(
+            vec3(reactor.x, 5.06, reactor.z),
+            0.30,
+            8,
+            4,
+            Color::new(1.0, 0.62, 0.20, 1.0),
+            true,
+        );
+        for (i, (r, y)) in [(1.42f32, 4.72f32), (1.58, 4.92), (1.40, 5.10)]
+            .iter()
+            .enumerate()
+        {
+            emissive_b.frustum_smooth(
+                vec3(reactor.x, *y, reactor.z),
+                *r,
+                *r,
+                0.035,
+                10,
+                if i == 1 { amber } else { hot_orange },
+                true,
+                false,
+            );
+        }
+        glows.push(Glow {
+            pos: vec3(reactor.x, 4.95, reactor.z),
+            size: 3.1,
+            color: Color::new(1.0, 0.24, 0.04, 0.20),
+            phase: 0.7,
+            pulse: 0.22,
+        });
+        // Core collision: the plinth footprint is solid hard cover.
+        obstacles.push(Aabb::from_center_size(
+            vec3(reactor.x, 2.80, reactor.z),
+            vec3(9.10, 5.60, 9.10),
+        ));
+
+        // Pipe bridges feeding the reactor from both side walls.
+        for side in [-1.0f32, 1.0] {
+            let x_in = side * 4.05;
+            let x_out = side * 19.55;
+            for (zoff, y, r, c) in [
+                (-0.55f32, 4.42f32, 0.20f32, pipe_red),
+                (0.00, 4.52, 0.17, pipe_green),
+                (0.55, 4.36, 0.22, pipe_amber),
+            ] {
+                pipe_b.cylinder_between(
+                    vec3(x_in, y, reactor.z + zoff),
+                    vec3(x_out, y, reactor.z + zoff),
+                    r,
+                    8,
+                    c,
+                    false,
+                );
+                detail_b.cylinder_between(
+                    vec3(x_in, y, reactor.z + zoff),
+                    vec3(x_in + side * 0.28, y, reactor.z + zoff),
+                    r + 0.07,
+                    6,
+                    dark_steel,
+                    false,
+                );
+            }
+            // Lower feed pipes entering at shoulder height.
+            for (y, r, c) in [(2.92f32, 0.16f32, pipe_amber), (3.16, 0.12, coolant_teal)] {
+                pipe_b.cylinder_between(
+                    vec3(side * 4.15, y, reactor.z),
+                    vec3(side * 19.55, y, reactor.z),
+                    r,
+                    8,
+                    c,
+                    false,
+                );
+            }
+        }
+
+        // ------------------------------------------------------ coolant tanks
+        for (i, (x, z, color)) in [
+            (-12.60f32, -9.30f32, coolant_teal),
+            (12.60, -9.30, pipe_green),
+            (-13.00, 5.00, pipe_green),
+            (13.00, 5.00, coolant_teal),
+        ]
+        .iter()
+        .enumerate()
+        {
+            detail_b.box_full(vec3(*x, 0.10, *z), vec3(2.70, 0.20, 2.70), dark_steel);
+            detail_b.cylinder_between(
+                vec3(*x, 0.20, *z),
+                vec3(*x, 2.30, *z),
+                1.15,
+                10,
+                mid_steel,
+                false,
+            );
+            for y in [0.62f32, 1.46] {
+                emissive_b.frustum_smooth(
+                    vec3(*x, y, *z),
+                    1.18,
+                    1.18,
+                    0.08,
+                    10,
+                    *color,
+                    true,
+                    false,
+                );
+            }
+            detail_b.sphere_sector_smooth(
+                vec3(*x, 2.30, *z),
+                1.15,
+                10,
+                2,
+                0.0,
+                std::f32::consts::FRAC_PI_2,
+                mid_steel,
+                false,
+            );
+            detail_b.cylinder_between(
+                vec3(*x, 3.30, *z),
+                vec3(*x, 3.68, *z),
+                0.22,
+                6,
+                dark_steel,
+                false,
+            );
+            pipe_b.cylinder_between(
+                vec3(*x, 3.66, *z),
+                vec3(*x, 4.08, *z),
+                0.13,
+                6,
+                *color,
+                false,
+            );
+            detail_b.cylinder_between(
+                vec3(*x, 4.06, *z),
+                vec3(*x, 4.20, *z),
+                0.18,
+                6,
+                plate_steel,
+                false,
+            );
+            glows.push(Glow {
+                pos: vec3(*x, 1.05, *z),
+                size: 1.05,
+                color: Color::new(0.20, 0.55, 0.78, 0.10),
+                phase: i as f32 * 1.7,
+                pulse: 0.20,
+            });
+            obstacles.push(Aabb::from_center_size(
+                vec3(*x, 1.30, *z),
+                vec3(2.50, 2.60, 2.50),
+            ));
+        }
+
+        // ------------------------------------------------------- pipe columns
+        for side in [-1.0f32, 1.0] {
+            let x = side * 8.20;
+            let z = -6.80;
+            detail_b.cylinder_between(
+                vec3(x, 0.0, z),
+                vec3(x, ceiling, z),
+                0.56,
+                8,
+                mid_steel,
+                false,
+            );
+            for (y, r) in [(0.55f32, 0.66f32), (2.55, 0.62), (4.65, 0.66)] {
+                detail_b.cylinder_between(
+                    vec3(x, y, z),
+                    vec3(x, y + 0.18, z),
+                    r,
+                    8,
+                    dark_steel,
+                    false,
+                );
+            }
+            emissive_b.frustum_smooth(
+                vec3(x, 2.78, z),
+                0.60,
+                0.60,
+                0.10,
+                8,
+                hot_orange,
+                true,
+                false,
+            );
+            pipe_b.cylinder_between(
+                vec3(x + side * 0.62, 0.0, z + 0.20),
+                vec3(x + side * 0.62, 3.90, z + 0.20),
+                0.14,
+                6,
+                if side < 0.0 { pipe_red } else { pipe_green },
+                false,
+            );
+            obstacles.push(Aabb::from_center_size(
+                vec3(x, 1.40, z),
+                vec3(1.30, 2.80, 1.30),
+            ));
+        }
+
+        // --------------------------------------------------------- cargo crates
+        for (x, z, w, h, d, color) in [
+            (
+                -10.60f32,
+                7.60f32,
+                2.30f32,
+                1.40f32,
+                1.90f32,
+                Color::new(0.88, 0.84, 0.74, 1.0),
+            ),
+            (
+                10.90,
+                8.20,
+                1.90,
+                1.25,
+                1.70,
+                Color::new(0.82, 0.80, 0.72, 1.0),
+            ),
+            (
+                -14.50,
+                0.50,
+                2.10,
+                1.50,
+                1.80,
+                Color::new(0.88, 0.84, 0.74, 1.0),
+            ),
+            (
+                14.20,
+                -0.80,
+                2.40,
+                1.35,
+                1.90,
+                Color::new(0.82, 0.80, 0.72, 1.0),
+            ),
+        ] {
+            crate_b.box_full(vec3(x, h * 0.5, z), vec3(w, h, d), color);
+            detail_b.box_full(
+                vec3(x, h + 0.04, z),
+                vec3(w + 0.10, 0.08, d + 0.10),
+                dark_steel,
+            );
+            obstacles.push(Aabb {
+                min: vec3(x - w * 0.5, 0.0, z - d * 0.5),
+                max: vec3(x + w * 0.5, h, z + d * 0.5),
+            });
+        }
+
+        // ------------------------------------------------ entry door and signs
+        detail_b.box_full(
+            vec3(0.0, 1.32, half_z - 0.16),
+            vec3(6.80, 2.64, 0.22),
+            dark_steel,
+        );
+        for x in [-3.45f32, 3.45] {
+            detail_b.box_full(
+                vec3(x, 1.32, half_z - 0.26),
+                vec3(0.22, 2.70, 0.36),
+                mid_steel,
+            );
+        }
+        detail_b.box_full(
+            vec3(0.0, 2.66, half_z - 0.24),
+            vec3(7.20, 0.16, 0.36),
+            mid_steel,
+        );
+        detail_b.box_full(
+            vec3(0.0, 1.32, half_z - 0.28),
+            vec3(0.08, 2.58, 0.05),
+            Color::new(0.03, 0.03, 0.04, 1.0),
+        );
+        for x in [-2.40f32, 2.40] {
+            emissive_b.box_full(
+                vec3(x, 2.33, half_z - 0.32),
+                vec3(0.30, 0.06, 0.03),
+                hot_red,
+            );
+        }
+        hazard_b.quad(
+            [
+                vec3(3.15, 0.20, half_z - 0.36),
+                vec3(-3.15, 0.20, half_z - 0.36),
+                vec3(-3.15, 0.66, half_z - 0.36),
+                vec3(3.15, 0.66, half_z - 0.36),
+            ],
+            [
+                vec2(0.0, 1.0),
+                vec2(1.0, 1.0),
+                vec2(1.0, 0.0),
+                vec2(0.0, 0.0),
+            ],
+            pal::WHITE,
+            false,
+        );
+        // Engine Room sign above the blast door.
+        let sign_w = 8.60;
+        let sign_h = 2.15;
+        let sign_y = 4.18;
+        sign_b.quad(
+            [
+                vec3(sign_w * 0.5, sign_y - sign_h * 0.5, half_z - 0.14),
+                vec3(-sign_w * 0.5, sign_y - sign_h * 0.5, half_z - 0.14),
+                vec3(-sign_w * 0.5, sign_y + sign_h * 0.5, half_z - 0.14),
+                vec3(sign_w * 0.5, sign_y + sign_h * 0.5, half_z - 0.14),
+            ],
+            [
+                vec2(0.0, 1.0),
+                vec2(1.0, 1.0),
+                vec2(1.0, 0.0),
+                vec2(0.0, 0.0),
+            ],
+            pal::WHITE,
+            false,
+        );
+        for y in [sign_y - sign_h * 0.5 - 0.06, sign_y + sign_h * 0.5 + 0.06] {
+            detail_b.box_full(
+                vec3(0.0, y, half_z - 0.10),
+                vec3(sign_w + 0.22, 0.10, 0.12),
+                mid_steel,
+            );
+        }
+        // Reactor warnings flanking the entry.
+        for cx in [-12.0f32, 12.0] {
+            let w = 4.40;
+            let h = 2.10;
+            let cy = 2.55;
+            warning_b.quad(
+                [
+                    vec3(cx + w * 0.5, cy - h * 0.5, half_z - 0.14),
+                    vec3(cx - w * 0.5, cy - h * 0.5, half_z - 0.14),
+                    vec3(cx - w * 0.5, cy + h * 0.5, half_z - 0.14),
+                    vec3(cx + w * 0.5, cy + h * 0.5, half_z - 0.14),
+                ],
+                [
+                    vec2(0.0, 1.0),
+                    vec2(1.0, 1.0),
+                    vec2(1.0, 0.0),
+                    vec2(0.0, 0.0),
+                ],
+                pal::WHITE,
+                false,
+            );
+            for y in [cy - h * 0.5 - 0.05, cy + h * 0.5 + 0.05] {
+                detail_b.box_full(
+                    vec3(cx, y, half_z - 0.10),
+                    vec3(w + 0.20, 0.10, 0.12),
+                    mid_steel,
+                );
+            }
+        }
+        // Reactor warnings on the back wall either side of the core.
+        for cx in [-13.2f32, 13.2] {
+            let w = 5.00;
+            let h = 2.20;
+            let cy = 3.05;
+            warning_b.quad(
+                [
+                    vec3(cx - w * 0.5, cy - h * 0.5, -half_z + 0.14),
+                    vec3(cx + w * 0.5, cy - h * 0.5, -half_z + 0.14),
+                    vec3(cx + w * 0.5, cy + h * 0.5, -half_z + 0.14),
+                    vec3(cx - w * 0.5, cy + h * 0.5, -half_z + 0.14),
+                ],
+                [
+                    vec2(0.0, 1.0),
+                    vec2(1.0, 1.0),
+                    vec2(1.0, 0.0),
+                    vec2(0.0, 0.0),
+                ],
+                pal::WHITE,
+                false,
+            );
+            for y in [cy - h * 0.5 - 0.05, cy + h * 0.5 + 0.05] {
+                detail_b.box_full(
+                    vec3(cx, y, -half_z + 0.10),
+                    vec3(w + 0.20, 0.10, 0.12),
+                    mid_steel,
+                );
+            }
+        }
+        // Side-wall reactor placards, above the gallery rail.
+        for side in [-1.0f32, 1.0] {
+            let x = side * (half_x - 0.16);
+            let cz = 5.40;
+            let w = 4.20;
+            let h = 1.80;
+            let cy = 3.60;
+            if side > 0.0 {
+                warning_b.quad(
+                    [
+                        vec3(x, cy - h * 0.5, cz - w * 0.5),
+                        vec3(x, cy - h * 0.5, cz + w * 0.5),
+                        vec3(x, cy + h * 0.5, cz + w * 0.5),
+                        vec3(x, cy + h * 0.5, cz - w * 0.5),
+                    ],
+                    [
+                        vec2(0.0, 1.0),
+                        vec2(1.0, 1.0),
+                        vec2(1.0, 0.0),
+                        vec2(0.0, 0.0),
+                    ],
+                    pal::WHITE,
+                    false,
+                );
+            } else {
+                warning_b.quad(
+                    [
+                        vec3(x, cy - h * 0.5, cz + w * 0.5),
+                        vec3(x, cy - h * 0.5, cz - w * 0.5),
+                        vec3(x, cy + h * 0.5, cz - w * 0.5),
+                        vec3(x, cy + h * 0.5, cz + w * 0.5),
+                    ],
+                    [
+                        vec2(0.0, 1.0),
+                        vec2(1.0, 1.0),
+                        vec2(1.0, 0.0),
+                        vec2(0.0, 0.0),
+                    ],
+                    pal::WHITE,
+                    false,
+                );
+            }
+            for y in [cy - h * 0.5 - 0.05, cy + h * 0.5 + 0.05] {
+                detail_b.box_full(
+                    vec3(side * (half_x - 0.20), y, cz),
+                    vec3(0.10, 0.10, w + 0.20),
+                    mid_steel,
+                );
+            }
+        }
+
+        // --------------------------------------------------------- emergency
+        // Red ceiling beacons in the four corners.
+        for (i, (sx, sz)) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]
+            .iter()
+            .enumerate()
+        {
+            let p = vec3(sx * (half_x - 2.2), 5.06, sz * (half_z - 2.2));
+            detail_b.box_full(p + vec3(0.0, 0.10, 0.0), vec3(0.36, 0.20, 0.36), dark_steel);
+            emissive_b.sphere(p, 0.16, 6, 4, hot_red, true);
+            glows.push(Glow {
+                pos: p,
+                size: 0.95,
+                color: Color::new(1.0, 0.16, 0.03, 0.22),
+                phase: i as f32 * 1.9,
+                pulse: 0.48,
+            });
+        }
+        // Amber rotating beacons on the reactor crown.
+        for i in 0..4 {
+            let a = i as f32 * std::f32::consts::TAU / 4.0 + 0.4;
+            let p = reactor + vec3(a.sin() * 2.95, 4.72, a.cos() * 2.95);
+            emissive_b.sphere(p, 0.13, 6, 4, amber, true);
+            glows.push(Glow {
+                pos: p,
+                size: 0.70,
+                color: Color::new(1.0, 0.34, 0.04, 0.22),
+                phase: i as f32 * 1.5,
+                pulse: 0.55,
+            });
+        }
+        // Red emergency strip along the back wall above the gallery.
+        emissive_b.box_full(
+            vec3(0.0, 2.72, -half_z + 0.055),
+            vec3(half_x * 2.0 - 1.0, 0.055, 0.03),
+            hot_red,
+        );
+        for k in 0..=8 {
+            glows.push(Glow {
+                pos: vec3(-17.0 + k as f32 * 4.25, 2.72, -half_z + 0.12),
+                size: 0.34,
+                color: Color::new(1.0, 0.12, 0.03, 0.18),
+                phase: k as f32 * 1.4,
+                pulse: 0.30,
+            });
+        }
+
+        // ------------------------------------------------------------- vents
+        for (i, p) in [
+            vec3(-6.80, 0.02, 6.20),
+            vec3(6.80, 0.02, 6.20),
+            vec3(0.0, 0.02, -9.50),
+        ]
+        .iter()
+        .enumerate()
+        {
+            detail_b.box_full(
+                *p,
+                vec3(1.20, 0.025, 1.20),
+                Color::new(0.04, 0.05, 0.06, 1.0),
+            );
+            for k in 0..4 {
+                detail_b.box_full(
+                    *p + vec3(-0.42 + k as f32 * 0.28, 0.02, 0.0),
+                    vec3(0.08, 0.022, 1.05),
+                    Color::new(0.18, 0.19, 0.20, 1.0),
+                );
+            }
+            // Hot glow spilling out of the vent.
+            emissive_b.box_full(
+                *p + vec3(0.0, 0.018, 0.0),
+                vec3(0.88, 0.010, 0.88),
+                Color::new(0.30, 0.10, 0.04, 1.0),
+            );
+            glows.push(Glow {
+                pos: *p + vec3(0.0, 0.10, 0.0),
+                size: 0.80,
+                color: Color::new(1.0, 0.32, 0.05, 0.10),
+                phase: i as f32 * 1.9,
+                pulse: 0.20,
+            });
+            vents.push(*p);
+        }
+
+        // ------------------------------------------------------- mesh assembly
+        let mut meshes = Vec::new();
+        meshes.push(floor_b.static_mesh(Some(textures.engine_floor.clone())));
+        meshes.push(wall_b.static_mesh(Some(textures.wall.clone())));
+        meshes.push(ceiling_b.static_mesh(Some(textures.ceiling.clone())));
+        meshes.push(catwalk_b.static_mesh(Some(textures.engine_floor.clone())));
+        meshes.push(sign_b.static_mesh(Some(textures.engine_sign.clone())));
+        meshes.push(warning_b.static_mesh(Some(textures.reactor_warning.clone())));
+        meshes.push(hazard_b.static_mesh(Some(textures.hazard.clone())));
+        meshes.push(crate_b.static_mesh(Some(textures.crate_tex.clone())));
+        meshes.push(pipe_b.static_mesh(Some(textures.engine_pipe.clone())));
+        meshes.push(detail_b.static_mesh(None));
+        meshes.push(emissive_b.static_mesh(None));
+
+        Self {
+            half_x,
+            half_z,
+            wall_h,
+            obstacles,
+            meshes,
+            glows,
+            vents,
+            player_spawn,
+            nav_console: None,
+            enemy_spawn_markers,
+        }
+    }
+
     pub fn draw(&self) {
         for mesh in &self.meshes {
             draw_mesh(mesh);

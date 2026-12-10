@@ -745,6 +745,232 @@ fn build_obs_starfield() -> Texture2D {
     })
 }
 
+/// Dark diamond-tread deck plating for the Engine Room: heavy graphite
+/// plates, raised tread ridges, oil staining and worn amber walkway paint.
+fn build_engine_floor() -> Texture2D {
+    make_texture(256, 256, |x, y| {
+        let sx = x % 64;
+        let sy = y % 64;
+        let mut c = rgba(27, 30, 33, 255);
+        let n = smooth_noise(x, y, 32, 617);
+        c = scale(c, 0.78 + n * 0.34);
+
+        // Heavy plate seams with a bright chamfered lip.
+        if sx < 3 || sy < 3 {
+            c = rgba(7, 9, 11, 255);
+        } else if sx < 6 || sy < 6 {
+            c = rgba(58, 64, 68, 255);
+        }
+
+        // Raised diamond tread: two opposing diagonal ridge sets per plate.
+        let tx = sx as i32 - 32;
+        let ty = sy as i32 - 32;
+        let d1 = (tx + ty).rem_euclid(16);
+        let d2 = (tx - ty).rem_euclid(16);
+        if d1 < 3 || d2 < 3 {
+            let ridge = 0.55 + noise(x / 2, y / 2, 73) * 0.45;
+            c = blend(c, rgba(88, 94, 98, 255), ridge * 0.55);
+            if d1 == 0 || d2 == 0 {
+                c = scale(c, 0.68);
+            }
+        }
+
+        // Worn amber walkway paint patches, heavily scuffed.
+        let paint = smooth_noise(x / 5 + 13, y / 5 + 7, 16, 427);
+        if paint > 0.68 && sy > 12 && sy < 52 {
+            c = blend(c, rgba(142, 98, 22, 255), (paint - 0.68) * 1.8);
+            if hash(x / 3, y / 3, 811) > 4_100_000_000 {
+                c = scale(c, 0.62);
+            }
+        }
+
+        // Oil pooling and rust creeping out of the seams.
+        if noise(x / 9, y / 9, 191) > 0.80 {
+            c = blend(c, rgba(12, 13, 14, 255), 0.45);
+        }
+        if (sx < 10 || sy < 10) && noise(x, y, 353) > 0.66 {
+            c = blend(c, rgba(96, 53, 26, 255), 0.40);
+        }
+        if hash(x / 2, y / 2, 877) > 4_294_700_000 {
+            c = blend(c, rgba(104, 110, 112, 255), 0.35);
+        }
+        c
+    })
+}
+
+/// Painted and heat-stained service pipe skin. The texture is deliberately
+/// desaturated so vertex-colour tinting can make red, green and amber runs.
+fn build_engine_pipe() -> Texture2D {
+    make_texture(128, 128, |x, y| {
+        let mut c = rgba(142, 138, 128, 255);
+        let n = smooth_noise(x, y, 16, 929);
+        c = scale(c, 0.76 + n * 0.42);
+
+        // Longitudinal weld seam and circumferential flange bands.
+        if (x as i32 - 20).abs() < 2 {
+            c = scale(c, 0.55);
+        }
+        for band in [0u32, 60, 124] {
+            if (y as i32 - band as i32).abs() < 3 {
+                c = scale(c, 0.56);
+            } else if (y as i32 - band as i32).abs() < 6 {
+                c = blend(c, rgba(190, 184, 168, 255), 0.28);
+            }
+        }
+
+        // Heat discolouration, grime and paint chipping.
+        let heat = smooth_noise(x / 3 + 31, y / 3 + 9, 16, 233);
+        if heat > 0.62 {
+            c = blend(c, rgba(104, 58, 30, 255), (heat - 0.62) * 1.3);
+        }
+        if noise(x / 4, y, 97) > 0.84 {
+            c = scale(c, 0.64);
+        }
+        if hash(x, y, 177) > 4_294_200_000 {
+            c = blend(c, rgba(58, 60, 58, 255), 0.55);
+        }
+        c
+    })
+}
+
+/// Engine Room entry signage in the room's red/amber emergency palette.
+fn build_engine_sign() -> Texture2D {
+    let w = 1024;
+    let h = 256;
+    let mut image = make_image(w, h, |x, y| {
+        let mut c = rgba(12, 8, 7, 255);
+        c = scale(c, 0.80 + noise(x, y, 733) * 0.38);
+        // Steel frame and inner keyline.
+        if x < 7 || y < 7 || x >= w - 7 || y >= h - 7 {
+            c = rgba(118, 106, 94, 255);
+        }
+        if (x as i32 - 13).abs() < 2 || (y as i32 - 13).abs() < 2 {
+            c = rgba(58, 38, 30, 255);
+        }
+        if x % 256 < 2 {
+            c = rgba(26, 15, 12, 255);
+        }
+        if y % 4 == 0 {
+            c = scale(c, 0.92);
+        }
+        // Red and amber status rails.
+        if y > 21 && y < 28 {
+            c = if x % 112 < 72 {
+                rgba(176, 38, 22, 255)
+            } else {
+                rgba(190, 106, 20, 255)
+            };
+        }
+        if y > 226 && y < 232 && x % 72 < 44 {
+            c = rgba(154, 48, 20, 255);
+        }
+        // Hazard chevrons in the lower band.
+        if y > 236 && x % 28 < 14 {
+            c = rgba(160, 112, 24, 255);
+        }
+        c
+    });
+    font::stamp_bytes(
+        &mut image.bytes,
+        w,
+        h,
+        "ENGINE ROOM",
+        104,
+        54,
+        13,
+        [86, 20, 12, 255],
+    );
+    font::stamp_bytes(
+        &mut image.bytes,
+        w,
+        h,
+        "ENGINE ROOM",
+        98,
+        47,
+        13,
+        [234, 208, 170, 255],
+    );
+    font::stamp_bytes(
+        &mut image.bytes,
+        w,
+        h,
+        "REACTOR CORE // DECK 7",
+        198,
+        158,
+        5,
+        [226, 118, 34, 255],
+    );
+    font::stamp_bytes(
+        &mut image.bytes,
+        w,
+        h,
+        "AUTHORISED PERSONNEL ONLY",
+        282,
+        206,
+        3,
+        [158, 138, 116, 255],
+    );
+    image_texture(&image)
+}
+
+/// Reactor hazard placard: a hotter, red-bordered warning for the Engine Room.
+fn build_reactor_warning() -> Texture2D {
+    let w = 512;
+    let h = 256;
+    let mut image = make_image(w, h, |x, y| {
+        let border = x < 18 || y < 18 || x >= w - 18 || y >= h - 18;
+        let mut c = rgba(18, 10, 8, 255);
+        if border {
+            let stripe = ((x + y) / 16) % 2 == 0;
+            c = if stripe {
+                rgba(188, 84, 22, 255)
+            } else {
+                rgba(22, 14, 11, 255)
+            };
+        }
+        c = scale(c, 0.78 + noise(x, y, 407) * 0.34);
+        // Faint radial heat bloom behind the text.
+        let dx = x as f32 - w as f32 * 0.5;
+        let dy = y as f32 - h as f32 * 0.5;
+        let d = (dx * dx + dy * dy).sqrt();
+        if d < 180.0 {
+            c = blend(c, rgba(112, 26, 12, 255), (1.0 - d / 180.0) * 0.22);
+        }
+        c
+    });
+    font::stamp_bytes(
+        &mut image.bytes,
+        w,
+        h,
+        "DANGER",
+        96,
+        58,
+        14,
+        [238, 58, 30, 255],
+    );
+    font::stamp_bytes(
+        &mut image.bytes,
+        w,
+        h,
+        "REACTOR CORE",
+        112,
+        134,
+        7,
+        [232, 208, 166, 255],
+    );
+    font::stamp_bytes(
+        &mut image.bytes,
+        w,
+        h,
+        "CLASS 4 THERMAL HAZARD",
+        92,
+        196,
+        3,
+        [224, 138, 44, 255],
+    );
+    image_texture(&image)
+}
+
 fn build_glow() -> Texture2D {
     make_texture(64, 64, |x, y| {
         let dx = (x as f32 - 31.5) / 31.5;
@@ -781,6 +1007,10 @@ pub struct Textures {
     pub obs_floor: Texture2D,
     pub obs_sign: Texture2D,
     pub obs_starfield: Texture2D,
+    pub engine_floor: Texture2D,
+    pub engine_pipe: Texture2D,
+    pub engine_sign: Texture2D,
+    pub reactor_warning: Texture2D,
     pub glow: Texture2D,
     pub vignette: Texture2D,
 }
@@ -801,6 +1031,10 @@ impl Textures {
             obs_floor: build_obs_floor(),
             obs_sign: build_obs_sign(),
             obs_starfield: build_obs_starfield(),
+            engine_floor: build_engine_floor(),
+            engine_pipe: build_engine_pipe(),
+            engine_sign: build_engine_sign(),
+            reactor_warning: build_reactor_warning(),
             glow: build_glow(),
             vignette: build_vignette(),
         }
