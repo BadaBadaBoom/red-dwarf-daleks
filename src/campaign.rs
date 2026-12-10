@@ -134,6 +134,7 @@ pub enum MissionKind {
     Repair,
     Rescue,
     Escort,
+    Salvage,
     Hack,
     Escape,
     Boss,
@@ -147,6 +148,7 @@ impl MissionKind {
             MissionKind::Repair => "REPAIR",
             MissionKind::Rescue => "RESCUE",
             MissionKind::Escort => "ESCORT",
+            MissionKind::Salvage => "SALVAGE",
             MissionKind::Hack => "HACK",
             MissionKind::Escape => "ESCAPE",
             MissionKind::Boss => "EXTERMINATE",
@@ -231,7 +233,7 @@ impl CampaignNode {
                 arena: CampaignArena::CargoBay,
                 mission: MissionKind::Escort,
                 title: "CARGO BAY 3",
-                subtitle: "ESCORT THE CARGO DRONE",
+                subtitle: "ESCORT THE DRONE // SALVAGE THE CARGO",
                 wave: 2,
             },
             3 => Self {
@@ -461,8 +463,9 @@ mod tests {
     }
 
     #[test]
-    fn escape_mission_has_its_own_title() {
+    fn escape_and_salvage_have_their_own_titles() {
         assert_eq!(MissionKind::Escape.title(), "ESCAPE");
+        assert_eq!(MissionKind::Salvage.title(), "SALVAGE");
     }
 
     #[test]

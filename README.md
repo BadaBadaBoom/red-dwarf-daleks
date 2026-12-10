@@ -23,8 +23,8 @@ embedded UI font; every game asset is generated in code.)
 - **Wave-based FPS combat** across four procedural arenas: the cargo bay, the
   Drive Room, the Observation Deck and the Engine Room.
 - **Mini-Season campaign**: choose a crew member, follow a five-node deck map and
-  complete Rescue, Defend, Repair, Escort, Hack and Escape missions before the
-  Engine Room finale. Checkpoints save between nodes, and the route branches at node two.
+  complete Rescue, Defend, Repair, Escort, Salvage, Hack and Escape missions
+  before the Engine Room finale. Checkpoints save between nodes, and the route branches at node two.
 - **Crew select**: Lister, Rimmer, the Cat and Kryten are all playable.
   Lister brings hull and fire rate; Rimmer brings damage resistance and a **Q**
   hologram decoy; the Cat brings speed and a **Q** claw swipe; Kryten brings hull
@@ -54,6 +54,9 @@ embedded UI font; every game asset is generated in code.)
   contest it, and reinforcements arrive until the console is secured.
 - **Engine Room hazards**: Holly warns before coolant vents erupt during the finale.
   Steam bursts scald anything standing on the vent.
+- **Cargo salvage**: once the escort drone reaches the bay door, three Starfleet
+  salvage crates are scattered across the cargo bay. Recover all three before the
+  drone extracts; a 60-second window prevents a stall if one is unreachable.
 - **Reactor meltdown escape**: completing the Hack objective starts a 20-second
   meltdown. Run across the Engine Room to the lift, hold it for 3 seconds, and get
   out before the reactor blows.
@@ -101,7 +104,8 @@ The title screen offers two ways to play:
 
 - **MINI-SEASON** — the campaign prototype: choose a crew member, follow the deck
   map through Cargo Bay (rescue the Canary) → Drive Room or Observation Deck → Escort →
-  Hack + Escape → Engine Room → Supreme Dalek finale, and complete the missions. Checkpoints
+  Escort + Salvage → Hack + Escape → Engine Room → Supreme Dalek finale, and
+  complete the missions. Checkpoints
   save between nodes; select MINI-SEASON again to continue.
 - **FREE PLAY** — the original five-wave arena rotation.
 
@@ -165,7 +169,8 @@ slows while they contest it.
 | ![Canary rescue](screenshots/rescue.jpg) | ![Console defence](screenshots/objective.jpg) |
 | ![Field manual](screenshots/help.jpg) | ![Intermission draft](screenshots/intermission.jpg) |
 | ![Victory](screenshots/victory.jpg) | ![Settings](screenshots/settings.jpg) |
-| ![Escape meltdown](screenshots/escape.jpg) | ![Game over](screenshots/game_over.jpg) |
+| ![Cargo salvage](screenshots/salvage_mission.jpg) | ![Escape meltdown](screenshots/escape.jpg) |
+| ![Game over](screenshots/game_over.jpg) | |
 
 ## How it is put together
 
@@ -243,6 +248,9 @@ RD_AUTOPLAY=1 RD_CAMPAIGN=1 RD_CAMPAIGN_STEP=4 cargo run --release
 # Start directly in the Engine Room escape phase, or let its timer expire.
 RD_AUTOPLAY=1 RD_CAMPAIGN=1 RD_ESCAPE_TEST=1 cargo run --release
 RD_AUTOPLAY=1 RD_AUTOPLAY_IDLE=1 RD_CAMPAIGN=1 RD_ESCAPE_TEST=1 cargo run --release
+
+# Start directly in the Cargo Bay salvage phase.
+RD_AUTOPLAY=1 RD_CAMPAIGN=1 RD_SALVAGE_TEST=1 cargo run --release
 
 # Control the TOS faction cameo without changing saved settings.
 RD_FACTION_PRESENCE=off cargo run --release

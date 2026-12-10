@@ -424,6 +424,11 @@ pub struct Game {
     escape_complete: bool,
     escape_failed: bool,
     escape_hold: f32,
+    pub salvage_crates: Vec<Vec3>,
+    pub salvage_collected: u32,
+    pub salvage_needed: u32,
+    salvage_active: bool,
+    salvage_timer: f32,
     pub crew: Crew,
     pub ability_cd: f32,
     decoy: Option<Decoy>,
@@ -519,6 +524,11 @@ impl Game {
             escape_complete: false,
             escape_failed: false,
             escape_hold: 0.0,
+            salvage_crates: Vec::new(),
+            salvage_collected: 0,
+            salvage_needed: 0,
+            salvage_active: false,
+            salvage_timer: 0.0,
             crew: Crew::Lister,
             ability_cd: 0.0,
             decoy: None,
@@ -562,6 +572,78 @@ impl Game {
 
     pub fn set_escape_exit(&mut self, pos: Vec3) {
         self.escape_exit = pos;
+    }
+
+    fn start_salvage_phase(&mut self, world: Option<&World>) {
+        self.mission = Some(MissionKind::Salvage);
+        let candidates = [
+            vec3(-12.5, 0.0, 7.5),
+            vec3(12.5, 0.0, 7.5),
+            vec3(0.0, 0.0, 9.0),
+            vec3(-12.5, 0.0, -8.0),
+            vec3(12.5, 0.0, -8.0),
+            vec3(0.0, 0.0, -9.0),
+            vec3(-6.0, 0.0, 0.0),
+            vec3(6.0, 0.0, 0.0),
+            vec3(0.0, 0.0, 5.0),
+            vec3(0.0, 0.0, -5.0),
+        ];
+        let mut chosen: Vec<Vec3> = Vec::new();
+        for p in candidates {
+            if let Some(w) = world {
+                if w.point_blocked(p, 1.6) {
+                    continue;
+                }
+            }
+            if chosen.iter().any(|q| (*q - p).length() < 6.0) {
+                continue;
+            }
+            chosen.push(p);
+            if chosen.len() == 3 {
+                break;
+            }
+        }
+        while chosen.len() < 3 {
+            chosen.push(vec3(
+                -2.8 + chosen.len() as f32 * 2.8,
+                0.0,
+                1.8 - chosen.len() as f32 * 1.8,
+            ));
+        }
+        self.salvage_crates = chosen;
+        self.salvage_collected = 0;
+        self.salvage_needed = self.salvage_crates.len() as u32;
+        self.salvage_active = true;
+        self.salvage_timer = 60.0;
+        self.objective = None;
+        self.spawn_queue = vec![
+            EnemyKind::Drone,
+            EnemyKind::Drone,
+            EnemyKind::Recon,
+            EnemyKind::Silver,
+        ];
+        self.apply_faction_presence();
+        self.spawn_timer = 0.4;
+        self.wave_active = true;
+        self.push_toast("CARGO SECURED // SALVAGE SPILL");
+        self.push_toast("COLLECT THE SALVAGE CRATES");
+    }
+
+    pub fn salvage_target(&self) -> Option<Vec3> {
+        if !self.salvage_active {
+            return None;
+        }
+        let mut best = f32::INFINITY;
+        let mut target = None;
+        for pos in &self.salvage_crates {
+            let d = *pos - self.player.pos;
+            let d2 = d.x * d.x + d.z * d.z;
+            if d2 < best {
+                best = d2;
+                target = Some(*pos);
+            }
+        }
+        target
     }
 
     pub fn hostile_factions(&self) -> [bool; 3] {
@@ -967,6 +1049,9 @@ impl Game {
                 });
                 self.push_toast("ESCORT THE CARGO DRONE");
             }
+            MissionKind::Salvage => {
+                self.start_salvage_phase(None);
+            }
             MissionKind::Hack => {
                 self.escape_started = false;
                 self.escape_complete = false;
@@ -1324,8 +1409,50 @@ impl Game {
             self.push_toast("REACTOR BLAST // YOU DIDN'T MAKE IT");
             return Outcome::EscapeFailed;
         }
+        if self.salvage_active {
+            self.salvage_timer -= dt;
+            if self.salvage_timer <= 0.0 {
+                self.salvage_active = false;
+                self.salvage_crates.clear();
+                self.push_toast("CARGO DRONE EXTRACTS // SALVAGE PARTIAL");
+                return Outcome::WaveCleared;
+            }
+            let mut i = 0;
+            while i < self.salvage_crates.len() {
+                let pos = self.salvage_crates[i];
+                let d = pos - self.player.pos;
+                if d.x * d.x + d.z * d.z < 1.6 * 1.6 {
+                    self.salvage_crates.swap_remove(i);
+                    self.salvage_collected += 1;
+                    self.score += 200;
+                    self.spawn_burst(
+                        pos + Vec3::Y * 0.5,
+                        Color::new(1.0, 0.8, 0.3, 1.0),
+                        20,
+                        2.6,
+                        0.08,
+                        1.0,
+                    );
+                    self.push_toast(format!(
+                        "SALVAGE {}/{} +200",
+                        self.salvage_collected, self.salvage_needed
+                    ));
+                    audio.play(Sfx::Pickup);
+                } else {
+                    i += 1;
+                }
+            }
+            if self.salvage_crates.is_empty() {
+                self.salvage_active = false;
+                self.push_toast("CARGO RECOVERED // SALVAGE SECURED");
+                return Outcome::WaveCleared;
+            }
+        }
         if objective_complete {
-            if self.mission == Some(MissionKind::Hack) && !self.escape_started {
+            if self.mission == Some(MissionKind::Escort) {
+                self.start_salvage_phase(Some(world));
+                audio.play(Sfx::Pickup);
+            } else if self.mission == Some(MissionKind::Hack) && !self.escape_started {
                 self.escape_started = true;
                 self.mission = Some(MissionKind::Escape);
                 let center = self.escape_exit;
@@ -1452,6 +1579,7 @@ impl Game {
         }
         let objective_done = self.objective.as_ref().map_or(true, |o| !o.active);
         if self.wave_active
+            && !self.salvage_active
             && objective_done
             && self.spawn_queue.is_empty()
             && self.enemies.is_empty()
@@ -2937,6 +3065,16 @@ impl Game {
             gfx::draw_model(mesh, model, WHITE);
         }
 
+        if self.salvage_active {
+            for pos in &self.salvage_crates {
+                let bob = (self.time * 2.0 + pos.x * 1.7).sin() * 0.05;
+                let model = Mat4::from_translation(*pos + vec3(0.0, 0.22 + bob, 0.0))
+                    * Mat4::from_rotation_y(self.time * 1.3 + pos.z)
+                    * Mat4::from_scale(Vec3::splat(1.0));
+                gfx::draw_model(&assets.salvage, model, WHITE);
+            }
+        }
+
         self.tribbles.draw(self.time);
 
         if let Some(d) = &self.decoy {
@@ -3105,6 +3243,17 @@ impl Game {
                     Color::new(0.3, 1.0, 0.45, 0.16)
                 },
             });
+        }
+        if self.salvage_active {
+            for pos in &self.salvage_crates {
+                for k in 0..3 {
+                    items.push(Billboard {
+                        pos: *pos + Vec3::Y * (0.35 + k as f32 * 0.55),
+                        size: 0.50,
+                        color: Color::new(1.0, 0.78, 0.25, 0.20),
+                    });
+                }
+            }
         }
         if let Some(d) = &self.decoy {
             items.push(Billboard {
@@ -3495,7 +3644,7 @@ impl Game {
             3.8,
             crate::gfx::pal::AMBER,
         );
-        if self.campaign_total > 0 && self.objective.is_none() {
+        if self.campaign_total > 0 && self.objective.is_none() && !self.salvage_active {
             if let Some(mission) = self.mission {
                 let label = format!("MISSION // {}", mission.title());
                 crate::font::stencil_text(
@@ -3688,6 +3837,65 @@ impl Game {
                     );
                 }
             }
+        }
+
+        if self.salvage_active {
+            let ow = 470.0;
+            let ox = (w - ow) * 0.5;
+            let oy = 88.0;
+            draw_rectangle(ox, oy, ow, 58.0, Color::new(0.0, 0.008, 0.012, 0.55));
+            draw_rectangle_lines(
+                ox,
+                oy,
+                ow,
+                58.0,
+                1.0,
+                with_alpha(crate::gfx::pal::AMBER, 0.55),
+            );
+            crate::font::stencil_text(
+                &format!("SALVAGE {}/{}", self.salvage_collected, self.salvage_needed),
+                ox + 14.0,
+                oy + 8.0,
+                1.9,
+                crate::gfx::pal::AMBER,
+            );
+            let secs = self.salvage_timer.ceil() as u32;
+            let time_text = format!("{:02}:{:02}", secs / 60, secs % 60);
+            let tw = crate::font::stencil_width(&time_text, 1.9);
+            crate::font::stencil_text(
+                &time_text,
+                ox + ow - tw - 14.0,
+                oy + 8.0,
+                1.9,
+                crate::gfx::pal::WHITE,
+            );
+            let bar_w = ow - 28.0;
+            let progress = if self.salvage_needed == 0 {
+                1.0
+            } else {
+                self.salvage_collected as f32 / self.salvage_needed as f32
+            };
+            draw_rectangle(
+                ox + 14.0,
+                oy + 32.0,
+                bar_w,
+                8.0,
+                Color::new(0.02, 0.03, 0.04, 0.9),
+            );
+            draw_rectangle(
+                ox + 14.0,
+                oy + 32.0,
+                bar_w * progress,
+                8.0,
+                crate::gfx::pal::AMBER,
+            );
+            crate::font::stencil_text_centered(
+                "COLLECT THE SALVAGE CRATES",
+                w * 0.5,
+                oy + 44.0,
+                1.6,
+                with_alpha(crate::gfx::pal::WHITE, 0.55),
+            );
         }
 
         // boss bar

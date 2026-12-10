@@ -363,6 +363,10 @@ impl App {
             campaign.step = 3;
             campaign.branch = Some(Branch::DriveRoom);
         }
+        if std::env::var("RD_SALVAGE_TEST").is_ok() {
+            campaign.step = 2;
+            campaign.branch = Some(Branch::DriveRoom);
+        }
         self.campaign = Some(campaign);
         self.campaign_has_save = false;
         self.open_deck_map();
@@ -476,12 +480,15 @@ impl App {
             let target = vec3(0.0, 1.0, -self.world.half_z + 2.0);
             game.set_escort_path(start, target);
         }
-        let mission =
-            if std::env::var("RD_ESCAPE_TEST").is_ok() && node.mission == MissionKind::Hack {
-                MissionKind::Escape
-            } else {
-                node.mission
-            };
+        let mission = if std::env::var("RD_ESCAPE_TEST").is_ok()
+            && node.mission == MissionKind::Hack
+        {
+            MissionKind::Escape
+        } else if std::env::var("RD_SALVAGE_TEST").is_ok() && node.mission == MissionKind::Escort {
+            MissionKind::Salvage
+        } else {
+            node.mission
+        };
         game.start_campaign_mission(node.wave, mission, &self.audio);
         self.game = game;
         self.last_stats = RunStats::default();
@@ -795,6 +802,9 @@ impl App {
     fn autoplay_input(&mut self, dt: f32) -> InputState {
         if std::env::var("RD_AUTOPLAY_IDLE").is_ok() {
             return InputState::default();
+        }
+        if let Some(target) = self.game.salvage_target() {
+            return self.autoplay_move_toward(target);
         }
         let objective = self.game.objective;
         if let Some(o) = objective {
@@ -1256,15 +1266,27 @@ impl App {
                                     );
                                 }
                             }
-                            if info.is_empty() {
+                            let salvage = if let Some(t) = self.game.salvage_target() {
+                                let d = (t - self.game.player.pos).length();
                                 format!(
-                                    " fk={} fs={}",
-                                    self.game.faction_kills, self.game.faction_shots
+                                    " sv={}/{} sd={:.1}",
+                                    self.game.salvage_collected, self.game.salvage_needed, d
                                 )
                             } else {
                                 format!(
-                                    "{} fk={} fs={}",
-                                    info, self.game.faction_kills, self.game.faction_shots
+                                    " sv={}/{}",
+                                    self.game.salvage_collected, self.game.salvage_needed
+                                )
+                            };
+                            if info.is_empty() {
+                                format!(
+                                    " fk={} fs={}{}",
+                                    self.game.faction_kills, self.game.faction_shots, salvage
+                                )
+                            } else {
+                                format!(
+                                    "{} fk={} fs={}{}",
+                                    info, self.game.faction_kills, self.game.faction_shots, salvage
                                 )
                             }
                         } else {
