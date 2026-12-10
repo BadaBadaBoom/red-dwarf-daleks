@@ -20,9 +20,9 @@ use audio::{Audio, Sfx};
 use campaign::{Branch, Campaign, CampaignArena, Crew};
 use game::{Game, InputState, MAX_WAVES, Outcome};
 use gfx::{pal, with_alpha};
-use models::DalekKind;
+use models::EnemyKind;
 use rng::Rng;
-use settings::{Difficulty, RunStats, ScoreEntry, Scores, Settings};
+use settings::{Difficulty, FactionPresence, RunStats, ScoreEntry, Scores, Settings};
 use ui::Menu;
 use world::World;
 
@@ -111,6 +111,8 @@ struct App {
     arena: Arena,
     campaign: Option<Campaign>,
     campaign_has_save: bool,
+    crew_choice: usize,
+    crew_rects: Vec<Rect>,
     deck_choice: usize,
     deck_rects: Vec<Rect>,
     rng: Rng,
@@ -159,6 +161,13 @@ impl App {
             settings.music = 0.0;
             settings.sfx = 0.0;
         }
+        if let Ok(v) = std::env::var("RD_FACTION_PRESENCE") {
+            settings.faction_presence = match v.to_ascii_lowercase().as_str() {
+                "off" => FactionPresence::Off,
+                "full" => FactionPresence::Full,
+                _ => FactionPresence::Cameo,
+            };
+        }
         let mut rng = Rng::from_entropy();
         let world = World::generate(&assets.tex, &mut rng);
         let game = Game::new(world.player_spawn, settings.difficulty, rng.next_u64());
@@ -173,6 +182,8 @@ impl App {
             arena: Arena::CargoBay,
             campaign: None,
             campaign_has_save,
+            crew_choice: 0,
+            crew_rects: Vec::new(),
             deck_choice: 0,
             deck_rects: Vec::new(),
             rng,
@@ -291,6 +302,8 @@ impl App {
         );
         self.game.set_arena_label(self.arena.hud());
         self.game.set_objective_anchor(self.world.nav_console);
+        self.game
+            .set_faction_presence(self.settings.faction_presence);
         self.last_stats = RunStats::default();
         self.new_high_score = false;
         self.intermission_timer = 0.0;
@@ -320,14 +333,23 @@ impl App {
     }
 
     fn start_campaign_autoplay(&mut self) {
-        self.campaign = Some(Campaign::new(self.rng.next_u64()));
+        let mut campaign = Campaign::new(self.rng.next_u64());
+        if std::env::var("RD_CAMPAIGN_CREW").ok().as_deref() == Some("rimmer") {
+            campaign.crew = Crew::Rimmer;
+            campaign.max_health = 100.0;
+            campaign.health = 100.0;
+        }
+        self.campaign = Some(campaign);
         self.campaign_has_save = false;
         self.open_deck_map();
     }
 
     fn confirm_crew(&mut self) {
+        let crew = Crew::from_index(self.crew_choice);
         if let Some(campaign) = &mut self.campaign {
-            campaign.crew = Crew::Lister;
+            campaign.crew = crew;
+            campaign.max_health = 100.0 + crew.max_hull_bonus();
+            campaign.health = campaign.max_health;
             campaign.save();
         }
         self.campaign_has_save = true;
@@ -397,7 +419,7 @@ impl App {
         game.restore_picks(&picks);
         game.player.max_health = max_health.max(100.0);
         game.player.health = health.clamp(1.0, game.player.max_health);
-        game.apply_crew_passive(crew);
+        game.set_crew(crew);
         game.tribbles.petted = tribbles_petted;
         game.tribbles.popped = tribbles_popped;
         game.tribbles.absorbed = tribbles_absorbed;
@@ -407,6 +429,7 @@ impl App {
         };
         game.set_arena_label(label);
         game.set_campaign_progress(step + 1, total);
+        game.set_faction_presence(self.settings.faction_presence);
         let anchor = match node.arena {
             CampaignArena::ObservationDeck => Some(vec3(0.0, 1.0, 3.0)),
             _ => self.world.nav_console,
@@ -574,6 +597,11 @@ impl App {
                 let next = (current as i32 + dir.signum() as i32).rem_euclid(options.len() as i32);
                 self.settings.render_scale = options[next as usize];
             }
+            7 => {
+                let idx = self.settings.faction_presence.index() as i32 + dir.signum() as i32;
+                self.settings.faction_presence =
+                    FactionPresence::from_index(idx.rem_euclid(3) as usize);
+            }
             _ => {}
         }
         self.audio.play(Sfx::UiMove);
@@ -598,7 +626,7 @@ impl App {
     }
 
     fn update_settings(&mut self) {
-        let rows = 8;
+        let rows = 9;
         let mut moved = false;
         if is_key_pressed(KeyCode::Up) || is_key_pressed(KeyCode::W) {
             self.settings_index = (self.settings_index + rows - 1) % rows;
@@ -611,7 +639,7 @@ impl App {
         if moved {
             self.audio.play(Sfx::UiMove);
         }
-        if matches!(self.settings_index, 0..=3 | 5 | 6) {
+        if matches!(self.settings_index, 0..=3 | 5 | 6 | 7) {
             if is_key_pressed(KeyCode::Left) || is_key_pressed(KeyCode::A) {
                 self.adjust_setting(self.settings_index, -1.0);
             }
@@ -627,6 +655,8 @@ impl App {
             } else if self.settings_index == 6 {
                 self.adjust_setting(6, 1.0);
             } else if self.settings_index == 7 {
+                self.adjust_setting(7, 1.0);
+            } else if self.settings_index == 8 {
                 self.finish_settings();
                 return;
             }
@@ -644,9 +674,11 @@ impl App {
             for (i, r) in rects.iter().enumerate() {
                 if mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h {
                     self.settings_index = i;
-                    if i == 7 {
+                    if i == 8 {
                         self.finish_settings();
                         return;
+                    } else if i == 7 {
+                        self.adjust_setting(7, 1.0);
                     } else if i == 6 {
                         self.adjust_setting(6, 1.0);
                     } else if i == 5 {
@@ -693,6 +725,7 @@ impl App {
                     jump: false,
                     sprint: !blocked,
                     fire: true,
+                    ability: true,
                     look: Vec2::ZERO,
                     look_keys: vec2(diff.signum(), 0.0),
                 };
@@ -704,6 +737,7 @@ impl App {
             jump: ((self.time * 0.7).sin() > 0.97),
             sprint: false,
             fire: true,
+            ability: true,
             look: Vec2::ZERO,
             look_keys: Vec2::ZERO,
         };
@@ -799,19 +833,49 @@ impl App {
             }
             Screen::CrewSelect => {
                 if self.autoplay {
+                    self.crew_choice =
+                        if std::env::var("RD_CAMPAIGN_CREW").ok().as_deref() == Some("rimmer") {
+                            1
+                        } else {
+                            0
+                        };
                     self.confirm_crew();
                 } else if is_key_pressed(KeyCode::Escape) {
                     self.audio.play(Sfx::UiBack);
                     self.campaign = None;
                     self.go_title();
-                } else if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
-                    self.audio.play(Sfx::UiSelect);
-                    self.confirm_crew();
-                } else if is_mouse_button_pressed(MouseButton::Left) {
-                    let (w, h) = ui::dimensions();
-                    let r = Rect::new(w * 0.5 - 240.0, h - 130.0, 480.0, 54.0);
-                    let m = ui::virtual_mouse();
-                    if m.x >= r.x && m.x <= r.x + r.w && m.y >= r.y && m.y <= r.y + r.h {
+                } else {
+                    if is_key_pressed(KeyCode::Left) || is_key_pressed(KeyCode::A) {
+                        self.crew_choice = 0;
+                        self.audio.play(Sfx::UiMove);
+                    }
+                    if is_key_pressed(KeyCode::Right) || is_key_pressed(KeyCode::D) {
+                        self.crew_choice = 1;
+                        self.audio.play(Sfx::UiMove);
+                    }
+                    if is_key_pressed(KeyCode::Key1) {
+                        self.crew_choice = 0;
+                    }
+                    if is_key_pressed(KeyCode::Key2) {
+                        self.crew_choice = 1;
+                    }
+                    if is_mouse_button_pressed(MouseButton::Left) {
+                        let m = ui::virtual_mouse();
+                        let rects = self.crew_rects.clone();
+                        for (i, r) in rects.iter().enumerate() {
+                            if m.x >= r.x && m.x <= r.x + r.w && m.y >= r.y && m.y <= r.y + r.h {
+                                self.crew_choice = i;
+                                break;
+                            }
+                        }
+                        let (w, h) = ui::dimensions();
+                        let r = Rect::new(w * 0.5 - 240.0, h - 130.0, 480.0, 54.0);
+                        if m.x >= r.x && m.x <= r.x + r.w && m.y >= r.y && m.y <= r.y + r.h {
+                            self.audio.play(Sfx::UiSelect);
+                            self.confirm_crew();
+                        }
+                    }
+                    if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
                         self.audio.play(Sfx::UiSelect);
                         self.confirm_crew();
                     }
@@ -957,6 +1021,7 @@ impl App {
                     (is_key_down(KeyCode::Up) as i32 - is_key_down(KeyCode::Down) as i32) as f32,
                 );
                 input.fire = self.mouse_locked && is_mouse_button_down(MouseButton::Left);
+                input.ability = is_key_pressed(KeyCode::Q);
                 if self.mouse_locked {
                     if self.mouse_skip > 0 {
                         self.mouse_skip -= 1;
@@ -1382,11 +1447,15 @@ impl App {
         let model = Mat4::from_translation(vec3(2.4, 0.0, 0.5))
             * Mat4::from_rotation_y(t * 0.22 + 0.7)
             * Mat4::from_scale(Vec3::splat(1.22));
-        gfx::draw_model(&self.assets.dalek[DalekKind::Drone.index()], model, WHITE);
+        gfx::draw_model(&self.assets.enemies[EnemyKind::Drone.index()], model, WHITE);
         let model2 = Mat4::from_translation(vec3(-0.6, 0.0, -3.4))
             * Mat4::from_rotation_y(0.9 + (t * 0.1).sin() * 0.1)
             * Mat4::from_scale(Vec3::splat(1.0));
-        gfx::draw_model(&self.assets.dalek[DalekKind::Silver.index()], model2, WHITE);
+        gfx::draw_model(
+            &self.assets.enemies[EnemyKind::Silver.index()],
+            model2,
+            WHITE,
+        );
 
         let mut items = self.world.glow_billboards(t);
         let eye_local = vec3(0.0, 1.42, 0.33) * 1.22;
@@ -1499,78 +1568,112 @@ impl App {
             2.0,
             pal::AMBER,
         );
-
         let px = w * 0.07;
         let py = 150.0;
         let pw = w * 0.86;
         let ph = h - 340.0;
         ui::draw_panel(px, py, pw, ph, 0.72);
+        self.crew_rects.clear();
 
-        let crew = Crew::ALL[0];
-        let cx = px + 44.0;
-        let cy = py + 44.0;
-        let cw = 560.0;
-        let ch = ph - 88.0;
-        draw_rectangle(cx, cy, cw, ch, Color::new(0.02, 0.03, 0.04, 0.92));
-        draw_rectangle(cx, cy, cw, 5.0, crew.accent());
-        draw_rectangle_lines(cx, cy, cw, ch, 2.0, with_alpha(crew.accent(), 0.9));
-        font::stencil_text(
-            "CREW MANIFEST // 01",
-            cx + 26.0,
-            cy + 26.0,
-            1.4,
-            with_alpha(pal::AMBER, 0.8),
-        );
-        font::stencil_text(crew.name(), cx + 26.0, cy + 64.0, 5.0, pal::WHITE);
-        font::stencil_text(crew.role(), cx + 28.0, cy + 120.0, 1.8, crew.accent());
-        draw_line(
-            cx + 26.0,
-            cy + 150.0,
-            cx + cw - 26.0,
-            cy + 150.0,
-            1.0,
-            with_alpha(crew.accent(), 0.3),
-        );
-        ui::draw_wrapped(
-            crew.desc(),
-            cx + 26.0,
-            cy + 174.0,
-            cw - 52.0,
-            22.0,
-            30.0,
-            with_alpha(pal::WHITE, 0.8),
-        );
-        font::stencil_text("SLACKER'S LUCK", cx + 26.0, cy + 250.0, 1.6, pal::AMBER);
-        font::stencil_text(
-            "+10 MAX HULL  //  +5% FIRE RATE",
-            cx + 26.0,
-            cy + 278.0,
-            1.5,
-            with_alpha(pal::WHITE, 0.65),
-        );
-        font::stencil_text(
-            "STARTS WITH: TYPE-II PHASER",
-            cx + 26.0,
-            cy + 312.0,
-            1.4,
-            with_alpha(pal::WHITE, 0.45),
-        );
+        let card_w = 440.0;
+        let card_h = 420.0;
+        let gap = 30.0;
+        let total = card_w * 2.0 + gap;
+        let x0 = (w - total) * 0.5;
+        let cy = py + 40.0;
+        for (i, crew) in Crew::ALL.iter().copied().enumerate() {
+            let x = x0 + i as f32 * (card_w + gap);
+            self.crew_rects.push(Rect::new(x, cy, card_w, card_h));
+            let selected = i == self.crew_choice;
+            draw_rectangle(x, cy, card_w, card_h, Color::new(0.018, 0.024, 0.03, 0.94));
+            draw_rectangle(
+                x,
+                cy,
+                card_w,
+                5.0,
+                if selected {
+                    crew.accent()
+                } else {
+                    with_alpha(crew.accent(), 0.4)
+                },
+            );
+            draw_rectangle_lines(
+                x,
+                cy,
+                card_w,
+                card_h,
+                if selected { 3.0 } else { 1.0 },
+                if selected {
+                    crew.accent()
+                } else {
+                    with_alpha(pal::WHITE, 0.2)
+                },
+            );
+            font::stencil_text(
+                &format!("CREW // {:02}", i + 1),
+                x + 24.0,
+                cy + 22.0,
+                1.4,
+                with_alpha(pal::AMBER, 0.8),
+            );
+            font::stencil_text(crew.name(), x + 24.0, cy + 58.0, 4.6, pal::WHITE);
+            font::stencil_text(crew.role(), x + 26.0, cy + 112.0, 1.7, crew.accent());
+            draw_line(
+                x + 24.0,
+                cy + 140.0,
+                x + card_w - 24.0,
+                cy + 140.0,
+                1.0,
+                with_alpha(crew.accent(), 0.3),
+            );
+            ui::draw_wrapped(
+                crew.desc(),
+                x + 24.0,
+                cy + 162.0,
+                card_w - 48.0,
+                21.0,
+                28.0,
+                with_alpha(pal::WHITE, 0.8),
+            );
+            let passive = match crew {
+                Crew::Lister => "+10 MAX HULL  //  +5% FIRE RATE",
+                Crew::Rimmer => "+15% DAMAGE RESISTANCE",
+            };
+            font::stencil_text("PASSIVE", x + 24.0, cy + 270.0, 1.4, pal::AMBER);
+            font::stencil_text(
+                passive,
+                x + 24.0,
+                cy + 296.0,
+                1.5,
+                with_alpha(pal::WHITE, 0.7),
+            );
+            font::stencil_text("ABILITY", x + 24.0, cy + 336.0, 1.4, pal::AMBER);
+            let ability = if crew == Crew::Rimmer {
+                format!("Q // {}", crew.ability_name())
+            } else {
+                format!("{} (PASSIVE)", crew.ability_name())
+            };
+            font::stencil_text(
+                &ability,
+                x + 24.0,
+                cy + 362.0,
+                1.5,
+                with_alpha(pal::WHITE, 0.7),
+            );
+            if selected {
+                font::stencil_text(
+                    "SELECTED",
+                    x + card_w - 120.0,
+                    cy + card_h - 28.0,
+                    1.4,
+                    crew.accent(),
+                );
+            }
+        }
 
-        let lx = cx + cw + 40.0;
-        let lw = (px + pw - 44.0 - lx).max(280.0);
-        font::stencil_text(
-            "RESERVE CREW // LOCKED",
-            lx,
-            py + 44.0,
-            1.6,
-            with_alpha(pal::WHITE, 0.5),
-        );
+        let ly = cy + card_h + 24.0;
+        let locked_w = (total - 24.0) * 0.5;
         for (i, (name, role, hint)) in [
-            (
-                "RIMMER",
-                "HOLOGRAM SUPPORT",
-                "Decoys, tactics, insufferable advice.",
-            ),
             (
                 "THE CAT",
                 "SPEED / STYLE",
@@ -1581,17 +1684,17 @@ impl App {
         .iter()
         .enumerate()
         {
-            let y = py + 80.0 + i as f32 * 138.0;
-            draw_rectangle(lx, y, lw, 118.0, Color::new(0.015, 0.02, 0.028, 0.85));
-            draw_rectangle_lines(lx, y, lw, 118.0, 1.0, with_alpha(pal::WHITE, 0.12));
-            font::stencil_text(name, lx + 20.0, y + 18.0, 2.2, with_alpha(pal::WHITE, 0.35));
-            font::stencil_text(role, lx + 20.0, y + 50.0, 1.4, with_alpha(pal::WHITE, 0.25));
-            font::stencil_text(hint, lx + 20.0, y + 78.0, 1.2, with_alpha(pal::WHITE, 0.22));
+            let x = x0 + i as f32 * (locked_w + 24.0);
+            draw_rectangle(x, ly, locked_w, 96.0, Color::new(0.012, 0.018, 0.024, 0.85));
+            draw_rectangle_lines(x, ly, locked_w, 96.0, 1.0, with_alpha(pal::WHITE, 0.12));
+            font::stencil_text(name, x + 18.0, ly + 16.0, 1.9, with_alpha(pal::WHITE, 0.35));
+            font::stencil_text(role, x + 18.0, ly + 44.0, 1.3, with_alpha(pal::WHITE, 0.25));
+            font::stencil_text(hint, x + 18.0, ly + 68.0, 1.2, with_alpha(pal::WHITE, 0.22));
             font::stencil_text(
                 "LOCKED",
-                lx + lw - 92.0,
-                y + 18.0,
-                1.4,
+                x + locked_w - 86.0,
+                ly + 16.0,
+                1.3,
                 with_alpha(pal::RED, 0.5),
             );
         }
@@ -1602,10 +1705,10 @@ impl App {
         font::stencil_text_centered("DEPLOY TO DECK MAP", w * 0.5, r.y + 18.0, 2.0, pal::WHITE);
 
         font::stencil_text_centered(
-            "ENTER TO DEPLOY  //  ESC TO RETURN",
+            "LEFT/RIGHT OR 1/2 SELECT CREW  //  ENTER TO DEPLOY  //  ESC TO RETURN",
             w * 0.5,
             h - 52.0,
-            2.0,
+            1.6,
             pal::AMBER,
         );
     }
@@ -2090,7 +2193,7 @@ impl App {
             pal::WHITE,
         );
         ui::draw_wrapped(
-            "The beam is a hitscan weapon. Aim at the eyestalk for a damage bonus. Daleks are armoured: keep moving, use cargo crates for cover and watch for plasma bolts. The scanner at the bottom of the HUD tracks nearby Daleks and the objective. The Mini-Season adds crew choice, a deck map and defend/repair missions.",
+            "The beam is a hitscan weapon. Aim at the eyestalk for a damage bonus. Daleks are armoured: keep moving, use cargo crates for cover and watch for plasma bolts. The scanner at the bottom of the HUD tracks nearby Daleks and the objective. The Mini-Season adds crew choice, a deck map and defend/repair missions. Lister brings hull and fire rate; Rimmer brings resistance and a Q hologram decoy.",
             left_x,
             top + 374.0,
             600.0,
@@ -2157,10 +2260,10 @@ impl App {
         ui::draw_panel(px, py, pw, ph, 0.7);
         self.settings_rects.clear();
 
-        let row_h = 58.0;
-        let gap = 7.0;
+        let row_h = 52.0;
+        let gap = 6.0;
         let start_y = py + 28.0;
-        for i in 0..8 {
+        for i in 0..9 {
             let r = Rect::new(
                 px + 28.0,
                 start_y + i as f32 * (row_h + gap),
@@ -2181,6 +2284,7 @@ impl App {
                 4 => "FULLSCREEN",
                 5 => "FPS DISPLAY",
                 6 => "RENDER SCALE",
+                7 => "FACTION PRESENCE",
                 _ => "SAVE & RETURN",
             };
             let label_col = if selected {
@@ -2300,6 +2404,15 @@ impl App {
                         r.x + r.w - 140.0,
                         r.y + 19.0,
                         2.4,
+                        if selected { pal::AMBER } else { pal::WHITE },
+                    );
+                }
+                7 => {
+                    font::stencil_text(
+                        self.settings.faction_presence.name(),
+                        r.x + r.w - 240.0,
+                        r.y + 16.0,
+                        1.9,
                         if selected { pal::AMBER } else { pal::WHITE },
                     );
                 }
@@ -2605,12 +2718,12 @@ impl App {
             }
             let alpha = (1.0 - dist / 26.0).clamp(0.2, 0.85);
             let (col, size) = match e.kind {
-                DalekKind::Supreme => (Color::new(1.0, 0.15, 0.1, alpha), 3.4),
-                DalekKind::Heavy => (Color::new(1.0, 0.5, 0.1, alpha), 3.0),
-                DalekKind::Sentinel => (with_alpha(pal::CYAN, alpha), 2.8),
-                DalekKind::Marksman => (Color::new(0.86, 0.55, 1.0, alpha), 2.4),
-                DalekKind::Klingon => (Color::new(1.0, 0.72, 0.2, alpha), 2.8),
-                DalekKind::Recon => (with_alpha(pal::AMBER, alpha), 2.2),
+                EnemyKind::Supreme => (Color::new(1.0, 0.15, 0.1, alpha), 3.4),
+                EnemyKind::Heavy => (Color::new(1.0, 0.5, 0.1, alpha), 3.0),
+                EnemyKind::Sentinel => (with_alpha(pal::CYAN, alpha), 2.8),
+                EnemyKind::Marksman => (Color::new(0.86, 0.55, 1.0, alpha), 2.4),
+                EnemyKind::Klingon => (with_alpha(e.kind.faction().accent(), alpha), 2.8),
+                EnemyKind::Recon => (with_alpha(pal::AMBER, alpha), 2.2),
                 _ => (with_alpha(pal::RED, alpha), 2.2),
             };
             draw_circle(cx + ox, cy + oy, size, col);

@@ -5,9 +5,9 @@ use crate::assets::Assets;
 use crate::audio::{Audio, Sfx};
 use crate::campaign::{Crew, MissionKind};
 use crate::gfx::{self, Billboard, MeshBuilder, with_alpha};
-use crate::models::DalekKind;
+use crate::models::{EnemyKind, Faction};
 use crate::rng::Rng;
-use crate::settings::{Difficulty, RunStats};
+use crate::settings::{Difficulty, FactionPresence, RunStats};
 use crate::tribbles::{TribbleEvent, TribbleSystem};
 use crate::upgrades::Upgrade;
 use crate::world::{World, ray_sphere};
@@ -80,6 +80,7 @@ pub struct InputState {
     pub jump: bool,
     pub sprint: bool,
     pub fire: bool,
+    pub ability: bool,
     pub look: Vec2,
     pub look_keys: Vec2,
 }
@@ -131,7 +132,7 @@ impl Player {
 }
 
 pub struct Enemy {
-    pub kind: DalekKind,
+    pub kind: EnemyKind,
     pub pos: Vec3,
     pub yaw: f32,
     pub hp: f32,
@@ -163,6 +164,11 @@ struct Ricochet {
     life: f32,
     max_life: f32,
     color: Color,
+}
+
+struct Decoy {
+    pos: Vec3,
+    life: f32,
 }
 
 struct Pickup {
@@ -206,9 +212,9 @@ struct KindStats {
     burst: u32,
 }
 
-fn kind_stats(kind: DalekKind) -> KindStats {
+fn kind_stats(kind: EnemyKind) -> KindStats {
     match kind {
-        DalekKind::Drone => KindStats {
+        EnemyKind::Drone => KindStats {
             hp: 62.0,
             speed: 2.0,
             fire_interval: 2.6,
@@ -219,7 +225,7 @@ fn kind_stats(kind: DalekKind) -> KindStats {
             range: 7.0,
             burst: 1,
         },
-        DalekKind::Silver => KindStats {
+        EnemyKind::Silver => KindStats {
             hp: 108.0,
             speed: 2.2,
             fire_interval: 2.3,
@@ -230,7 +236,7 @@ fn kind_stats(kind: DalekKind) -> KindStats {
             range: 8.0,
             burst: 1,
         },
-        DalekKind::Special => KindStats {
+        EnemyKind::Special => KindStats {
             hp: 175.0,
             speed: 1.65,
             fire_interval: 3.0,
@@ -241,7 +247,7 @@ fn kind_stats(kind: DalekKind) -> KindStats {
             range: 9.0,
             burst: 1,
         },
-        DalekKind::Supreme => KindStats {
+        EnemyKind::Supreme => KindStats {
             hp: 640.0,
             speed: 1.55,
             fire_interval: 1.9,
@@ -252,7 +258,7 @@ fn kind_stats(kind: DalekKind) -> KindStats {
             range: 10.0,
             burst: 3,
         },
-        DalekKind::Recon => KindStats {
+        EnemyKind::Recon => KindStats {
             hp: 46.0,
             speed: 3.4,
             fire_interval: 2.2,
@@ -263,7 +269,7 @@ fn kind_stats(kind: DalekKind) -> KindStats {
             range: 4.5,
             burst: 1,
         },
-        DalekKind::Heavy => KindStats {
+        EnemyKind::Heavy => KindStats {
             hp: 240.0,
             speed: 1.15,
             fire_interval: 4.2,
@@ -274,7 +280,7 @@ fn kind_stats(kind: DalekKind) -> KindStats {
             range: 13.0,
             burst: 1,
         },
-        DalekKind::Sentinel => KindStats {
+        EnemyKind::Sentinel => KindStats {
             hp: 220.0,
             speed: 1.45,
             fire_interval: 3.2,
@@ -285,7 +291,7 @@ fn kind_stats(kind: DalekKind) -> KindStats {
             range: 9.0,
             burst: 1,
         },
-        DalekKind::Marksman => KindStats {
+        EnemyKind::Marksman => KindStats {
             hp: 85.0,
             speed: 1.9,
             fire_interval: 4.0,
@@ -296,7 +302,7 @@ fn kind_stats(kind: DalekKind) -> KindStats {
             range: 15.0,
             burst: 1,
         },
-        DalekKind::Klingon => KindStats {
+        EnemyKind::Klingon => KindStats {
             hp: 190.0,
             speed: 2.6,
             fire_interval: 2.7,
@@ -321,7 +327,7 @@ pub struct Game {
     toasts: Vec<Toast>,
     pub wave: u32,
     pub wave_active: bool,
-    spawn_queue: Vec<DalekKind>,
+    spawn_queue: Vec<EnemyKind>,
     spawn_timer: f32,
     pub score: u32,
     pub kills: u32,
@@ -355,6 +361,10 @@ pub struct Game {
     pub mission: Option<MissionKind>,
     pub campaign_node: u8,
     pub campaign_total: u8,
+    pub faction_presence: FactionPresence,
+    pub crew: Crew,
+    pub ability_cd: f32,
+    decoy: Option<Decoy>,
     holly_event_done: bool,
 }
 
@@ -430,6 +440,10 @@ impl Game {
             mission: None,
             campaign_node: 0,
             campaign_total: 0,
+            faction_presence: FactionPresence::Cameo,
+            crew: Crew::Lister,
+            ability_cd: 0.0,
+            decoy: None,
             holly_event_done: false,
         }
     }
@@ -445,6 +459,18 @@ impl Game {
     pub fn set_campaign_progress(&mut self, node: u8, total: u8) {
         self.campaign_node = node;
         self.campaign_total = total;
+    }
+
+    pub fn set_faction_presence(&mut self, presence: FactionPresence) {
+        self.faction_presence = presence;
+    }
+
+    fn apply_faction_presence(&mut self) {
+        self.spawn_queue
+            .retain(|k| self.faction_presence.allows_trek() || k.faction() != Faction::Klingon);
+        if self.faction_presence.full() && self.wave >= 3 {
+            self.spawn_queue.push(EnemyKind::Klingon);
+        }
     }
 
     pub fn fire_interval(&self) -> f32 {
@@ -523,8 +549,31 @@ impl Game {
         self.last_upgrade = None;
     }
 
-    pub fn apply_crew_passive(&mut self, crew: Crew) {
+    pub fn set_crew(&mut self, crew: Crew) {
+        self.crew = crew;
         self.loadout.fire_rate += crew.fire_rate_bonus();
+        self.loadout.resist = (self.loadout.resist + crew.resist_bonus()).min(0.65);
+    }
+
+    fn try_ability(&mut self, world: &World, audio: &Audio) {
+        if self.crew != Crew::Rimmer || self.ability_cd > 0.0 || self.decoy.is_some() {
+            return;
+        }
+        let f = self.player.forward();
+        let flat = vec3(f.x, 0.0, f.z).normalize_or_zero();
+        let right = vec3(-flat.z, 0.0, flat.x);
+        let mut pos = self.player.pos + right * 1.4;
+        for offset in [right * 1.4, flat * 2.0, -right * 1.4, -flat * 1.6] {
+            let candidate = self.player.pos + offset;
+            if !world.point_blocked(candidate, 0.35) {
+                pos = candidate;
+                break;
+            }
+        }
+        self.decoy = Some(Decoy { pos, life: 6.0 });
+        self.ability_cd = 16.0;
+        self.push_toast("RIMMER: HOLOGRAM DECOY DEPLOYED");
+        audio.play_scaled(Sfx::Spawn, 0.7);
     }
 
     pub fn stats(&self) -> RunStats {
@@ -542,13 +591,14 @@ impl Game {
         self.wave = wave;
         self.wave_active = true;
         self.spawn_queue = composition(wave);
+        self.apply_faction_presence();
         self.rng.shuffle(&mut self.spawn_queue);
         if wave == MAX_WAVES {
             // the Supreme Dalek makes its entrance last
             if let Some(pos) = self
                 .spawn_queue
                 .iter()
-                .position(|k| *k == DalekKind::Supreme)
+                .position(|k| *k == EnemyKind::Supreme)
             {
                 let k = self.spawn_queue.remove(pos);
                 self.spawn_queue.push(k);
@@ -589,13 +639,14 @@ impl Game {
         match mission {
             MissionKind::Repair => {
                 self.spawn_queue = vec![
-                    DalekKind::Drone,
-                    DalekKind::Drone,
-                    DalekKind::Drone,
-                    DalekKind::Recon,
-                    DalekKind::Silver,
-                    DalekKind::Klingon,
+                    EnemyKind::Drone,
+                    EnemyKind::Drone,
+                    EnemyKind::Drone,
+                    EnemyKind::Recon,
+                    EnemyKind::Silver,
+                    EnemyKind::Klingon,
                 ];
+                self.apply_faction_presence();
                 if let Some(o) = self.objective.as_mut() {
                     o.duration = 18.0;
                     o.elapsed = 0.0;
@@ -661,7 +712,7 @@ impl Game {
     }
 
     pub fn boss(&self) -> Option<&Enemy> {
-        self.enemies.iter().find(|e| e.kind == DalekKind::Supreme)
+        self.enemies.iter().find(|e| e.kind == EnemyKind::Supreme)
     }
 
     pub fn update(
@@ -676,6 +727,15 @@ impl Game {
         self.wave_banner = (self.wave_banner - dt).max(0.0);
         self.combo_timer = (self.combo_timer - dt).max(0.0);
         self.shield_toast_cd = (self.shield_toast_cd - dt).max(0.0);
+        self.ability_cd = (self.ability_cd - dt).max(0.0);
+        let mut decoy_dead = false;
+        if let Some(d) = &mut self.decoy {
+            d.life -= dt;
+            decoy_dead = d.life <= 0.0;
+        }
+        if decoy_dead {
+            self.decoy = None;
+        }
         if self.combo_timer <= 0.0 {
             self.combo = (self.combo - dt * 0.55).max(1.0);
         }
@@ -699,6 +759,9 @@ impl Game {
         self.toasts.retain(|t| t.life > 0.0);
 
         if let Some(input) = input {
+            if input.ability {
+                self.try_ability(world, audio);
+            }
             if self.player.alive && !self.showcase {
                 self.update_player(dt, world, audio, input);
             }
@@ -736,7 +799,7 @@ impl Game {
             let boss_state = self
                 .enemies
                 .iter()
-                .find(|e| e.kind == DalekKind::Supreme)
+                .find(|e| e.kind == EnemyKind::Supreme)
                 .map(|e| (e.hp / e.max_hp, e.pos));
             if let Some((frac, pos)) = boss_state {
                 let phase = if frac <= 0.33 {
@@ -749,9 +812,9 @@ impl Game {
                 while self.boss_phase < phase {
                     self.boss_phase += 1;
                     let kind = if self.boss_phase == 1 {
-                        DalekKind::Recon
+                        EnemyKind::Recon
                     } else {
-                        DalekKind::Heavy
+                        EnemyKind::Heavy
                     };
                     for i in 0..(self.boss_phase as usize + 1) {
                         let mut spawn =
@@ -761,7 +824,7 @@ impl Game {
                         // The enraged Supreme deploys one marksman among its
                         // heavy escort, giving the new sniper a boss-fight role.
                         let escort = if self.boss_phase == 2 && i == 1 {
-                            DalekKind::Marksman
+                            EnemyKind::Marksman
                         } else {
                             kind
                         };
@@ -991,7 +1054,7 @@ impl Game {
             }
             let shielded = !headshot
                 && self.enemies.get(idx).map_or(false, |e| {
-                    e.kind == DalekKind::Sentinel && sentinel_shield_blocks(e, dir)
+                    e.kind == EnemyKind::Sentinel && sentinel_shield_blocks(e, dir)
                 });
             if shielded {
                 shield_blocks += 1;
@@ -1155,7 +1218,7 @@ impl Game {
         self.push_toast(format!("{} DESTROYED +{}", e.kind.name(), gained));
         let dist = (e.pos - self.player.pos).length();
         audio.play_scaled(Sfx::Explosion, att(dist));
-        if e.kind == DalekKind::Supreme {
+        if e.kind == EnemyKind::Supreme {
             self.boss_alive = false;
             self.boss_phase = 0;
             audio.play(Sfx::DalekVoice);
@@ -1230,14 +1293,14 @@ impl Game {
             let player_delta = self.player.pos - pos;
             let player_dist =
                 (player_delta.x * player_delta.x + player_delta.z * player_delta.z).sqrt();
-            let is_recon = kind == DalekKind::Recon;
-            let is_sentinel = kind == DalekKind::Sentinel;
-            let is_marksman = kind == DalekKind::Marksman;
-            let is_klingon = kind == DalekKind::Klingon;
+            let is_recon = kind == EnemyKind::Recon;
+            let is_sentinel = kind == EnemyKind::Sentinel;
+            let is_marksman = kind == EnemyKind::Marksman;
+            let is_klingon = kind == EnemyKind::Klingon;
 
             // During a console defense Daleks push the objective unless the
             // player is close enough to pull them off it.
-            let guard_target = if kind != DalekKind::Supreme && player_dist > 6.5 {
+            let guard_target = if kind != EnemyKind::Supreme && player_dist > 6.5 {
                 self.objective
                     .as_ref()
                     .filter(|o| o.active)
@@ -1329,7 +1392,7 @@ impl Game {
             }
             // keep a little distance between Daleks
             let speed = stats.speed
-                * if kind == DalekKind::Supreme && self.boss_phase >= 2 {
+                * if kind == EnemyKind::Supreme && self.boss_phase >= 2 {
                     1.22
                 } else {
                     1.0
@@ -1372,23 +1435,23 @@ impl Game {
                 let mut timer = self.enemies[i].fire_timer;
                 timer -= dt;
                 let can_fire = match kind {
-                    DalekKind::Heavy => player_dist < 20.0,
-                    DalekKind::Marksman => los && player_dist < 30.0,
+                    EnemyKind::Heavy => player_dist < 20.0,
+                    EnemyKind::Marksman => los && player_dist < 30.0,
                     _ => los && player_dist < 27.0,
                 };
                 if can_fire {
                     if windup > 0.0 {
                         let w = windup + dt;
                         let windup_time = match kind {
-                            DalekKind::Heavy => 0.85,
-                            DalekKind::Marksman => 1.2,
-                            DalekKind::Sentinel => 0.55,
+                            EnemyKind::Heavy => 0.85,
+                            EnemyKind::Marksman => 1.2,
+                            EnemyKind::Sentinel => 0.55,
                             _ => 0.42,
                         };
                         if w >= windup_time {
                             self.fire_bolt(i, audio);
                             self.enemies[i].windup = 0.0;
-                            let enrage = if kind == DalekKind::Supreme {
+                            let enrage = if kind == EnemyKind::Supreme {
                                 match self.boss_phase {
                                     2 => 0.55,
                                     1 => 0.78,
@@ -1472,10 +1535,18 @@ impl Game {
         let rot = Mat4::from_rotation_y(e.yaw);
         let muzzle = e.pos + rot.transform_vector3(vec3(0.31 * scale, 1.06 * scale, 0.47 * scale));
         let dist = (e.pos - self.player.pos).length();
-        if e.kind == DalekKind::Heavy {
+        let decoy_target = self
+            .decoy
+            .as_ref()
+            .filter(|d| d.life > 0.0)
+            .map(|d| d.pos + Vec3::Y * 1.0)
+            .filter(|p| (*p - muzzle).length() < 18.0);
+        if e.kind == EnemyKind::Heavy {
             // lob a mortar onto the player's last known position
             let g = 9.8;
-            let target = self.player.pos + vec3(self.player.vx * 0.35, 0.0, self.player.vz * 0.35);
+            let target = decoy_target.unwrap_or_else(|| {
+                self.player.pos + vec3(self.player.vx * 0.35, 0.0, self.player.vz * 0.35)
+            });
             let t = (dist / 11.0).clamp(0.75, 1.55);
             let mut vel = (target - muzzle) / t;
             vel.y += 0.5 * g * t;
@@ -1491,7 +1562,7 @@ impl Game {
             audio.play_scaled(Sfx::DalekShot, att(dist));
             return;
         }
-        if e.kind == DalekKind::Marksman {
+        if e.kind == EnemyKind::Marksman {
             // Fast, accurate sniper bolt; the telegraph has already shown the
             // line and the lead, so the player can step out of it.
             let muzzle = marksman_muzzle(e);
@@ -1511,7 +1582,9 @@ impl Game {
             return;
         }
         let flight = (dist / stats.proj_speed).clamp(0.0, 1.2);
-        let target = self.player.eye() + vec3(self.player.vx, 0.0, self.player.vz) * flight * 0.65;
+        let target = decoy_target.unwrap_or_else(|| {
+            self.player.eye() + vec3(self.player.vx, 0.0, self.player.vz) * flight * 0.65
+        });
         let base = (target - muzzle).normalize_or_zero();
         let count = stats.burst;
         for shot in 0..count {
@@ -1526,7 +1599,7 @@ impl Game {
                 pos: muzzle,
                 vel: dir * stats.proj_speed,
                 damage: stats.damage * self.difficulty.damage_mul(),
-                color: if e.kind == DalekKind::Special {
+                color: if e.kind == EnemyKind::Special {
                     Color::new(1.0, 0.35, 0.08, 1.0)
                 } else {
                     Color::new(0.65, 0.9, 1.0, 1.0)
@@ -1824,12 +1897,12 @@ impl Game {
             });
             if reinforce {
                 let kind = if self.rng.chance(0.4) {
-                    DalekKind::Recon
+                    EnemyKind::Recon
                 } else {
-                    DalekKind::Drone
+                    EnemyKind::Drone
                 };
                 self.spawn_queue.push(kind);
-                self.spawn_queue.push(DalekKind::Drone);
+                self.spawn_queue.push(EnemyKind::Drone);
             } else {
                 return;
             }
@@ -1848,7 +1921,7 @@ impl Game {
         self.spawn_enemy_at(kind, spawn, audio);
     }
 
-    fn spawn_enemy_at(&mut self, kind: DalekKind, spawn: Vec3, audio: &Audio) {
+    fn spawn_enemy_at(&mut self, kind: EnemyKind, spawn: Vec3, audio: &Audio) {
         let stats = kind_stats(kind);
         let hp = stats.hp * self.difficulty.hp_mul();
         self.enemies.push(Enemy {
@@ -1876,16 +1949,16 @@ impl Game {
             0.12,
             0.0,
         );
-        if kind == DalekKind::Supreme {
+        if kind == EnemyKind::Supreme {
             self.boss_alive = true;
             audio.play(Sfx::DalekVoice);
             self.push_toast("WARNING: SUPREME DALEK DETECTED");
         }
         if !self.intro_seen[kind.index()] {
             let intro = match kind {
-                DalekKind::Sentinel => Some("SENTINEL DALEK // FLANK ITS SHIELD"),
-                DalekKind::Marksman => Some("MARKSMAN DALEK // WATCH THE LASER"),
-                DalekKind::Klingon => Some("KLINGON PATROL // HONOUR BOUND"),
+                EnemyKind::Sentinel => Some("SENTINEL DALEK // FLANK ITS SHIELD"),
+                EnemyKind::Marksman => Some("MARKSMAN DALEK // WATCH THE LASER"),
+                EnemyKind::Klingon => Some("KLINGON PATROL // HONOUR BOUND"),
                 _ => None,
             };
             if let Some(text) = intro {
@@ -2068,17 +2141,14 @@ impl Game {
             };
             let idx = e.kind.index();
             let near = match e.kind {
-                DalekKind::Supreme => 26.0,
-                DalekKind::Heavy | DalekKind::Sentinel => 12.0,
+                EnemyKind::Supreme => 26.0,
+                EnemyKind::Heavy | EnemyKind::Sentinel => 12.0,
                 _ => 9.5,
             };
-            let mesh = if e.kind == DalekKind::Klingon {
-                // The Klingon mesh is already low-poly and has no LOD variant.
-                &assets.klingon
-            } else if self.showcase || (e.pos - cam.position).length() <= near {
-                &assets.dalek[idx]
+            let mesh = if self.showcase || (e.pos - cam.position).length() <= near {
+                &assets.enemies[idx]
             } else {
-                &assets.dalek_lod[idx]
+                &assets.enemy_lod[idx]
             };
             gfx::draw_model(mesh, model, tint);
         }
@@ -2086,7 +2156,7 @@ impl Game {
         // Marksman laser sight: a thin red telegraph line that tracks the
         // player for the full 1.2 s wind-up.
         for e in &self.enemies {
-            if e.kind != DalekKind::Marksman || e.windup <= 0.0 || e.spawn_t < 0.65 {
+            if e.kind != EnemyKind::Marksman || e.windup <= 0.0 || e.spawn_t < 0.65 {
                 continue;
             }
             let target = self.marksman_target(e);
@@ -2122,6 +2192,19 @@ impl Game {
         }
 
         self.tribbles.draw(self.time);
+
+        if let Some(d) = &self.decoy {
+            let flicker = 0.78 + (self.time * 31.0).sin() * 0.14;
+            let bob = (self.time * 4.0).sin() * 0.01;
+            let model = Mat4::from_translation(d.pos + vec3(0.0, 0.03 + bob, 0.0))
+                * Mat4::from_rotation_y(self.player.yaw)
+                * Mat4::from_scale(Vec3::splat(1.0));
+            gfx::draw_model(
+                &assets.rimmer_decoy,
+                model,
+                Color::new(flicker, 1.0, 1.0, 0.9),
+            );
+        }
 
         for b in &self.bolts {
             let mut mb = MeshBuilder::new();
@@ -2190,19 +2273,19 @@ impl Game {
                 + rot.transform_point3(vec3(0.0, 1.42, 0.32) * e.scale)
                 + vec3(0.0, (self.time * 2.3 + e.phase).sin() * 0.012, 0.0);
             let charge_rate = match e.kind {
-                DalekKind::Recon => 0.7,
-                DalekKind::Heavy => 0.85,
-                DalekKind::Sentinel => 0.55,
-                DalekKind::Marksman => 1.2,
+                EnemyKind::Recon => 0.7,
+                EnemyKind::Heavy => 0.85,
+                EnemyKind::Sentinel => 0.55,
+                EnemyKind::Marksman => 1.2,
                 _ => 0.42,
             };
             let charge = (e.windup / charge_rate).clamp(0.0, 1.0);
             let eye_color = match e.kind {
-                DalekKind::Recon => Color::new(1.0, 0.3, 0.15, 0.35 + charge * 0.55),
-                DalekKind::Heavy => Color::new(1.0, 0.55, 0.15, 0.35 + charge * 0.55),
-                DalekKind::Supreme => Color::new(0.4, 1.0, 0.5, 0.35 + charge * 0.5),
-                DalekKind::Sentinel => Color::new(0.3, 0.85, 1.0, 0.30 + charge * 0.55),
-                DalekKind::Marksman => Color::new(1.0, 0.2, 0.12, 0.32 + charge * 0.6),
+                EnemyKind::Recon => Color::new(1.0, 0.3, 0.15, 0.35 + charge * 0.55),
+                EnemyKind::Heavy => Color::new(1.0, 0.55, 0.15, 0.35 + charge * 0.55),
+                EnemyKind::Supreme => Color::new(0.4, 1.0, 0.5, 0.35 + charge * 0.5),
+                EnemyKind::Sentinel => Color::new(0.3, 0.85, 1.0, 0.30 + charge * 0.55),
+                EnemyKind::Marksman => Color::new(1.0, 0.2, 0.12, 0.32 + charge * 0.6),
                 _ => Color::new(0.4, 0.85, 1.0, 0.28 + charge * 0.55),
             };
             items.push(Billboard {
@@ -2210,7 +2293,7 @@ impl Game {
                 size: 0.10 + charge * 0.10,
                 color: eye_color,
             });
-            if e.kind == DalekKind::Sentinel {
+            if e.kind == EnemyKind::Sentinel {
                 let shield = e.pos
                     + rot.transform_point3(vec3(0.0, 1.05, 0.40) * e.scale)
                     + vec3(0.0, (self.time * 2.3 + e.phase).sin() * 0.012, 0.0);
@@ -2220,7 +2303,7 @@ impl Game {
                     color: Color::new(0.30, 0.80, 1.0, 0.22 + e.shield_flash * 1.1),
                 });
             }
-            if e.kind == DalekKind::Marksman && e.windup > 0.0 {
+            if e.kind == EnemyKind::Marksman && e.windup > 0.0 {
                 items.push(Billboard {
                     pos: self.marksman_target(e),
                     size: 0.16,
@@ -2233,6 +2316,13 @@ impl Game {
                 pos: p.pos + vec3(0.0, 0.05, 0.0),
                 size: 0.55,
                 color: Color::new(0.3, 1.0, 0.45, 0.16),
+            });
+        }
+        if let Some(d) = &self.decoy {
+            items.push(Billboard {
+                pos: d.pos + Vec3::Y * 1.15,
+                size: 0.40,
+                color: Color::new(0.3, 0.9, 1.0, 0.24),
             });
         }
         for b in &self.bolts {
@@ -2308,7 +2398,7 @@ impl Game {
     pub fn draw_enemy_bars(&self, cam: &Camera3D) {
         let mat = cam.matrix();
         for e in &self.enemies {
-            if e.spawn_t < 0.8 || (e.hp >= e.max_hp && e.kind != DalekKind::Supreme) {
+            if e.spawn_t < 0.8 || (e.hp >= e.max_hp && e.kind != EnemyKind::Supreme) {
                 continue;
             }
             let world_pos = e.pos + vec3(0.0, 1.85 * e.scale, 0.0);
@@ -2436,6 +2526,28 @@ impl Game {
                     c,
                 );
             }
+        }
+
+        if self.campaign_total > 0 {
+            let (text, col) = if self.crew == Crew::Rimmer {
+                if self.ability_cd <= 0.0 {
+                    (
+                        "Q // HOLOGRAM DECOY READY".to_string(),
+                        crate::gfx::pal::CYAN,
+                    )
+                } else {
+                    (
+                        format!("Q // HOLOGRAM DECOY {:.1}s", self.ability_cd),
+                        with_alpha(crate::gfx::pal::WHITE, 0.5),
+                    )
+                }
+            } else {
+                (
+                    format!("PASSIVE // {}", self.crew.ability_name()),
+                    with_alpha(crate::gfx::pal::AMBER, 0.6),
+                )
+            };
+            crate::font::stencil_text(&text, 48.0, h - 152.0, 1.4, col);
         }
 
         // health
@@ -2571,8 +2683,8 @@ impl Game {
             }
         }
         let rem = self.enemies.len() + self.spawn_queue.len();
-        let hostile_label = if self.enemies.iter().any(|e| e.kind == DalekKind::Klingon)
-            || self.spawn_queue.contains(&DalekKind::Klingon)
+        let hostile_label = if self.enemies.iter().any(|e| e.kind.faction().is_trek())
+            || self.spawn_queue.iter().any(|k| k.faction().is_trek())
         {
             "HOSTILES"
         } else {
@@ -2815,9 +2927,9 @@ impl Game {
         self.enemies.clear();
         let base = self.player.pos + vec3(0.0, 0.0, -8.0);
         for (i, (kind, offset)) in [
-            (DalekKind::Drone, vec3(-3.0, 0.0, 0.0)),
-            (DalekKind::Special, vec3(2.6, 0.0, -1.7)),
-            (DalekKind::Silver, vec3(5.3, 0.0, 1.4)),
+            (EnemyKind::Drone, vec3(-3.0, 0.0, 0.0)),
+            (EnemyKind::Special, vec3(2.6, 0.0, -1.7)),
+            (EnemyKind::Silver, vec3(5.3, 0.0, 1.4)),
         ]
         .iter()
         .enumerate()
@@ -2845,9 +2957,9 @@ impl Game {
         }
         // Showcase the newer variants and the tribble infestation too.
         for (kind, offset, phase) in [
-            (DalekKind::Sentinel, vec3(-5.6, 0.0, -2.8), 5.1),
-            (DalekKind::Marksman, vec3(7.8, 0.0, -3.2), 3.3),
-            (DalekKind::Klingon, vec3(2.2, 0.0, 4.6), 4.4),
+            (EnemyKind::Sentinel, vec3(-5.6, 0.0, -2.8), 5.1),
+            (EnemyKind::Marksman, vec3(7.8, 0.0, -3.2), 3.3),
+            (EnemyKind::Klingon, vec3(2.2, 0.0, 4.6), 4.4),
         ] {
             let stats = kind_stats(kind);
             let mut pos = base + offset;
@@ -2923,41 +3035,41 @@ impl Game {
     }
 }
 
-fn composition(wave: u32) -> Vec<DalekKind> {
+fn composition(wave: u32) -> Vec<EnemyKind> {
     let mut v = Vec::new();
     match wave {
-        1 => v.extend([DalekKind::Drone; 3]),
+        1 => v.extend([EnemyKind::Drone; 3]),
         2 => {
-            v.extend([DalekKind::Drone; 6]);
-            v.extend([DalekKind::Recon; 2]);
-            v.push(DalekKind::Silver);
+            v.extend([EnemyKind::Drone; 6]);
+            v.extend([EnemyKind::Recon; 2]);
+            v.push(EnemyKind::Silver);
         }
         3 => {
-            v.extend([DalekKind::Drone; 4]);
-            v.extend([DalekKind::Silver; 2]);
-            v.extend([DalekKind::Recon; 2]);
-            v.push(DalekKind::Sentinel);
-            v.push(DalekKind::Marksman);
+            v.extend([EnemyKind::Drone; 4]);
+            v.extend([EnemyKind::Silver; 2]);
+            v.extend([EnemyKind::Recon; 2]);
+            v.push(EnemyKind::Sentinel);
+            v.push(EnemyKind::Marksman);
         }
         4 => {
-            v.extend([DalekKind::Drone; 4]);
-            v.extend([DalekKind::Silver; 2]);
-            v.push(DalekKind::Special);
-            v.extend([DalekKind::Recon; 2]);
-            v.push(DalekKind::Heavy);
-            v.push(DalekKind::Sentinel);
-            v.push(DalekKind::Klingon);
+            v.extend([EnemyKind::Drone; 4]);
+            v.extend([EnemyKind::Silver; 2]);
+            v.push(EnemyKind::Special);
+            v.extend([EnemyKind::Recon; 2]);
+            v.push(EnemyKind::Heavy);
+            v.push(EnemyKind::Sentinel);
+            v.push(EnemyKind::Klingon);
         }
         _ => {
-            v.extend([DalekKind::Drone; 3]);
-            v.extend([DalekKind::Silver; 2]);
-            v.push(DalekKind::Special);
-            v.extend([DalekKind::Recon; 2]);
-            v.push(DalekKind::Heavy);
-            v.push(DalekKind::Sentinel);
-            v.push(DalekKind::Marksman);
-            v.push(DalekKind::Klingon);
-            v.push(DalekKind::Supreme);
+            v.extend([EnemyKind::Drone; 3]);
+            v.extend([EnemyKind::Silver; 2]);
+            v.push(EnemyKind::Special);
+            v.extend([EnemyKind::Recon; 2]);
+            v.push(EnemyKind::Heavy);
+            v.push(EnemyKind::Sentinel);
+            v.push(EnemyKind::Marksman);
+            v.push(EnemyKind::Klingon);
+            v.push(EnemyKind::Supreme);
         }
     }
     v
@@ -3111,7 +3223,7 @@ mod tests {
         assert!((bounce - Vec3::NEG_X).length() < 1e-5);
     }
 
-    fn test_enemy(kind: DalekKind, yaw: f32) -> Enemy {
+    fn test_enemy(kind: EnemyKind, yaw: f32) -> Enemy {
         Enemy {
             kind,
             pos: Vec3::ZERO,
@@ -3133,7 +3245,7 @@ mod tests {
     fn sentinel_shield_covers_the_front_cone_only() {
         // Facing +Z. The player's beam travels the opposite way when the
         // player stands in front.
-        let sentinel = test_enemy(DalekKind::Sentinel, 0.0);
+        let sentinel = test_enemy(EnemyKind::Sentinel, 0.0);
         assert!(sentinel_shield_blocks(&sentinel, -Vec3::Z));
         assert!(sentinel_shield_blocks(&sentinel, -vec3(0.5, 0.0, 0.866)));
         assert!(!sentinel_shield_blocks(&sentinel, Vec3::X));
@@ -3145,13 +3257,13 @@ mod tests {
     fn new_variants_enter_after_the_opening_waves() {
         for wave in 1..=2 {
             let comp = composition(wave);
-            assert!(!comp.contains(&DalekKind::Sentinel));
-            assert!(!comp.contains(&DalekKind::Marksman));
+            assert!(!comp.contains(&EnemyKind::Sentinel));
+            assert!(!comp.contains(&EnemyKind::Marksman));
         }
-        assert!(composition(3).contains(&DalekKind::Sentinel));
-        assert!(composition(3).contains(&DalekKind::Marksman));
-        assert!(composition(4).contains(&DalekKind::Sentinel));
-        assert!(composition(5).contains(&DalekKind::Sentinel));
-        assert!(composition(5).contains(&DalekKind::Marksman));
+        assert!(composition(3).contains(&EnemyKind::Sentinel));
+        assert!(composition(3).contains(&EnemyKind::Marksman));
+        assert!(composition(4).contains(&EnemyKind::Sentinel));
+        assert!(composition(5).contains(&EnemyKind::Sentinel));
+        assert!(composition(5).contains(&EnemyKind::Marksman));
     }
 }

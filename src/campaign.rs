@@ -8,50 +8,78 @@ use crate::settings::config_dir;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Crew {
     Lister,
+    Rimmer,
 }
 
 impl Crew {
-    pub const ALL: [Crew; 1] = [Crew::Lister];
+    pub const ALL: [Crew; 2] = [Crew::Lister, Crew::Rimmer];
 
     pub fn index(self) -> usize {
         match self {
             Crew::Lister => 0,
+            Crew::Rimmer => 1,
         }
+    }
+
+    pub fn from_index(i: usize) -> Self {
+        Self::ALL[i.min(Self::ALL.len() - 1)]
     }
 
     pub fn name(self) -> &'static str {
         match self {
             Crew::Lister => "LISTER",
+            Crew::Rimmer => "RIMMER",
         }
     }
 
     pub fn role(self) -> &'static str {
         match self {
             Crew::Lister => "SLACKER / SCAVENGER",
+            Crew::Rimmer => "HOLOGRAM SUPPORT",
         }
     }
 
     pub fn desc(self) -> &'static str {
         match self {
             Crew::Lister => "Cheap curry, cheaper luck. Starts with +10 hull and +5% fire rate.",
+            Crew::Rimmer => {
+                "A hologram with a plan. +15% damage resistance and a deployable decoy."
+            }
         }
     }
 
     pub fn accent(self) -> Color {
         match self {
             Crew::Lister => pal::AMBER,
+            Crew::Rimmer => pal::CYAN,
         }
     }
 
     pub fn max_hull_bonus(self) -> f32 {
         match self {
             Crew::Lister => 10.0,
+            Crew::Rimmer => 0.0,
         }
     }
 
     pub fn fire_rate_bonus(self) -> f32 {
         match self {
             Crew::Lister => 0.05,
+            Crew::Rimmer => 0.0,
+        }
+    }
+
+    pub fn resist_bonus(self) -> f32 {
+        match self {
+            Crew::Lister => 0.0,
+            Crew::Rimmer => 0.15,
+        }
+    }
+
+    pub fn ability_name(self) -> &'static str {
+        match self {
+            Crew::Lister => "SLACKER'S LUCK",
+            Crew::Rimmer => "HOLOGRAM DECOY",
         }
     }
 }
@@ -261,7 +289,7 @@ impl Campaign {
             let val = parts.next().unwrap_or("").trim();
             match key {
                 "version" => seen_version = val == "1",
-                "crew" => c.crew = Crew::Lister,
+                "crew" => c.crew = Crew::from_index(val.parse().unwrap_or(0)),
                 "seed" => c.seed = val.parse().unwrap_or(0),
                 "step" => c.step = val.parse::<u8>().unwrap_or(0).min(2),
                 "total" => c.total = val.parse::<u8>().unwrap_or(3).max(1),
@@ -343,5 +371,19 @@ mod tests {
         assert_eq!(c.crew, Crew::Lister);
         assert_eq!(c.max_health, 110.0);
         assert_eq!(c.health, 110.0);
+    }
+}
+
+#[cfg(test)]
+mod crew_tests {
+    use super::*;
+
+    #[test]
+    fn rimmer_uses_resistance_and_the_decoy() {
+        let crew = Crew::Rimmer;
+        assert_eq!(crew.max_hull_bonus(), 0.0);
+        assert!((crew.resist_bonus() - 0.15).abs() < 1e-6);
+        assert_eq!(crew.ability_name(), "HOLOGRAM DECOY");
+        assert_eq!(Crew::from_index(1), Crew::Rimmer);
     }
 }

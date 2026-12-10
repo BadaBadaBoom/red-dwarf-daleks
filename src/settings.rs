@@ -63,6 +63,49 @@ impl Difficulty {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FactionPresence {
+    Off,
+    Cameo,
+    Full,
+}
+
+impl FactionPresence {
+    pub const ALL: [FactionPresence; 3] = [
+        FactionPresence::Off,
+        FactionPresence::Cameo,
+        FactionPresence::Full,
+    ];
+
+    pub fn index(self) -> usize {
+        match self {
+            FactionPresence::Off => 0,
+            FactionPresence::Cameo => 1,
+            FactionPresence::Full => 2,
+        }
+    }
+
+    pub fn from_index(i: usize) -> Self {
+        Self::ALL[i.min(2)]
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            FactionPresence::Off => "OFF",
+            FactionPresence::Cameo => "CAMEO",
+            FactionPresence::Full => "FULL COLD WAR",
+        }
+    }
+
+    pub fn allows_trek(self) -> bool {
+        !matches!(self, FactionPresence::Off)
+    }
+
+    pub fn full(self) -> bool {
+        matches!(self, FactionPresence::Full)
+    }
+}
+
 #[derive(Clone)]
 pub struct Settings {
     pub sensitivity: f32,
@@ -72,6 +115,7 @@ pub struct Settings {
     pub fullscreen: bool,
     pub show_fps: bool,
     pub render_scale: f32,
+    pub faction_presence: FactionPresence,
 }
 
 impl Default for Settings {
@@ -84,6 +128,7 @@ impl Default for Settings {
             fullscreen: true,
             show_fps: false,
             render_scale: 1.0,
+            faction_presence: FactionPresence::Cameo,
         }
     }
 }
@@ -133,6 +178,11 @@ impl Settings {
                         s.render_scale = v.clamp(0.5, 1.0);
                     }
                 }
+                "faction_presence" => {
+                    if let Ok(v) = val.parse::<usize>() {
+                        s.faction_presence = FactionPresence::from_index(v);
+                    }
+                }
                 _ => {}
             }
         }
@@ -147,14 +197,15 @@ impl Settings {
             let _ = fs::create_dir_all(dir);
         }
         let text = format!(
-            "sensitivity={}\nmusic={}\nsfx={}\ndifficulty={}\nfullscreen={}\nshow_fps={}\nrender_scale={}\n",
+            "sensitivity={}\nmusic={}\nsfx={}\ndifficulty={}\nfullscreen={}\nshow_fps={}\nrender_scale={}\nfaction_presence={}\n",
             self.sensitivity,
             self.music,
             self.sfx,
             self.difficulty.index(),
             self.fullscreen as u8,
             self.show_fps as u8,
-            self.render_scale
+            self.render_scale,
+            self.faction_presence.index()
         );
         let _ = fs::write(path, text);
     }
@@ -310,5 +361,19 @@ impl Scores {
             })
             .collect();
         let _ = fs::write(path, text);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn faction_presence_controls_trek_spawns() {
+        assert!(!FactionPresence::Off.allows_trek());
+        assert!(FactionPresence::Cameo.allows_trek());
+        assert!(FactionPresence::Full.allows_trek());
+        assert!(FactionPresence::Full.full());
+        assert_eq!(FactionPresence::from_index(2), FactionPresence::Full);
     }
 }

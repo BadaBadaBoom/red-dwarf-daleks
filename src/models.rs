@@ -3,7 +3,7 @@ use macroquad::prelude::*;
 use crate::gfx::MeshBuilder;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum DalekKind {
+pub enum EnemyKind {
     Drone,
     Silver,
     Special,
@@ -15,45 +15,93 @@ pub enum DalekKind {
     Klingon,
 }
 
-impl DalekKind {
-    pub const ALL: [DalekKind; 9] = [
-        DalekKind::Drone,
-        DalekKind::Silver,
-        DalekKind::Special,
-        DalekKind::Supreme,
-        DalekKind::Recon,
-        DalekKind::Heavy,
-        DalekKind::Sentinel,
-        DalekKind::Marksman,
-        DalekKind::Klingon,
+impl EnemyKind {
+    pub const ALL: [EnemyKind; 9] = [
+        EnemyKind::Drone,
+        EnemyKind::Silver,
+        EnemyKind::Special,
+        EnemyKind::Supreme,
+        EnemyKind::Recon,
+        EnemyKind::Heavy,
+        EnemyKind::Sentinel,
+        EnemyKind::Marksman,
+        EnemyKind::Klingon,
     ];
 
     pub fn index(self) -> usize {
         match self {
-            DalekKind::Drone => 0,
-            DalekKind::Silver => 1,
-            DalekKind::Special => 2,
-            DalekKind::Supreme => 3,
-            DalekKind::Recon => 4,
-            DalekKind::Heavy => 5,
-            DalekKind::Sentinel => 6,
-            DalekKind::Marksman => 7,
-            DalekKind::Klingon => 8,
+            EnemyKind::Drone => 0,
+            EnemyKind::Silver => 1,
+            EnemyKind::Special => 2,
+            EnemyKind::Supreme => 3,
+            EnemyKind::Recon => 4,
+            EnemyKind::Heavy => 5,
+            EnemyKind::Sentinel => 6,
+            EnemyKind::Marksman => 7,
+            EnemyKind::Klingon => 8,
         }
     }
 
     pub fn name(self) -> &'static str {
         match self {
-            DalekKind::Drone => "DALEK DRONE",
-            DalekKind::Silver => "SILVER DALEK",
-            DalekKind::Special => "SPECIAL WEAPONS DALEK",
-            DalekKind::Supreme => "SUPREME DALEK",
-            DalekKind::Recon => "RECON DALEK",
-            DalekKind::Heavy => "HEAVY WEAPONS DALEK",
-            DalekKind::Sentinel => "SENTINEL DALEK",
-            DalekKind::Marksman => "MARKSMAN DALEK",
-            DalekKind::Klingon => "KLINGON WARRIOR",
+            EnemyKind::Drone => "DALEK DRONE",
+            EnemyKind::Silver => "SILVER DALEK",
+            EnemyKind::Special => "SPECIAL WEAPONS DALEK",
+            EnemyKind::Supreme => "SUPREME DALEK",
+            EnemyKind::Recon => "RECON DALEK",
+            EnemyKind::Heavy => "HEAVY WEAPONS DALEK",
+            EnemyKind::Sentinel => "SENTINEL DALEK",
+            EnemyKind::Marksman => "MARKSMAN DALEK",
+            EnemyKind::Klingon => "KLINGON WARRIOR",
         }
+    }
+
+    pub fn faction(self) -> Faction {
+        match self {
+            EnemyKind::Klingon => Faction::Klingon,
+            _ => Faction::Dalek,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Faction {
+    Dalek,
+    Klingon,
+}
+
+impl Faction {
+    #[allow(dead_code)]
+    pub fn name(self) -> &'static str {
+        match self {
+            Faction::Dalek => "DALEK",
+            Faction::Klingon => "KLINGON",
+        }
+    }
+
+    pub fn is_trek(self) -> bool {
+        matches!(self, Faction::Klingon)
+    }
+
+    pub fn accent(self) -> Color {
+        match self {
+            Faction::Dalek => Color::new(0.85, 0.35, 0.15, 1.0),
+            Faction::Klingon => Color::new(1.0, 0.72, 0.2, 1.0),
+        }
+    }
+}
+
+pub fn build_enemy(kind: EnemyKind) -> Mesh {
+    match kind {
+        EnemyKind::Klingon => build_klingon(),
+        _ => build_dalek(kind),
+    }
+}
+
+pub fn build_enemy_lod(kind: EnemyKind) -> Mesh {
+    match kind {
+        EnemyKind::Klingon => build_klingon(),
+        _ => build_dalek_lod(kind),
     }
 }
 
@@ -71,10 +119,10 @@ struct Palette {
     gun: Color,
 }
 
-fn palette(kind: DalekKind) -> Palette {
+fn palette(kind: EnemyKind) -> Palette {
     match kind {
         // Klingons use `build_klingon`; this keeps `build_dalek` total.
-        DalekKind::Drone | DalekKind::Klingon => Palette {
+        EnemyKind::Drone | EnemyKind::Klingon => Palette {
             body: col(151, 96, 47),
             body_light: col(184, 128, 68),
             dark: col(48, 40, 34),
@@ -83,7 +131,7 @@ fn palette(kind: DalekKind) -> Palette {
             eye: col(96, 213, 255),
             gun: col(60, 52, 44),
         },
-        DalekKind::Silver => Palette {
+        EnemyKind::Silver => Palette {
             body: col(151, 163, 175),
             body_light: col(196, 205, 214),
             dark: col(53, 59, 68),
@@ -92,7 +140,7 @@ fn palette(kind: DalekKind) -> Palette {
             eye: col(82, 183, 255),
             gun: col(45, 49, 58),
         },
-        DalekKind::Special => Palette {
+        EnemyKind::Special => Palette {
             body: col(137, 34, 29),
             body_light: col(176, 60, 43),
             dark: col(46, 20, 18),
@@ -101,7 +149,7 @@ fn palette(kind: DalekKind) -> Palette {
             eye: col(255, 122, 51),
             gun: col(44, 34, 30),
         },
-        DalekKind::Supreme => Palette {
+        EnemyKind::Supreme => Palette {
             body: col(52, 46, 38),
             body_light: col(79, 69, 52),
             dark: col(26, 25, 22),
@@ -110,7 +158,7 @@ fn palette(kind: DalekKind) -> Palette {
             eye: col(82, 255, 122),
             gun: col(30, 29, 25),
         },
-        DalekKind::Recon => Palette {
+        EnemyKind::Recon => Palette {
             body: col(54, 58, 62),
             body_light: col(86, 92, 98),
             dark: col(22, 24, 28),
@@ -119,7 +167,7 @@ fn palette(kind: DalekKind) -> Palette {
             eye: col(255, 96, 40),
             gun: col(30, 32, 36),
         },
-        DalekKind::Heavy => Palette {
+        EnemyKind::Heavy => Palette {
             body: col(120, 104, 54),
             body_light: col(158, 138, 74),
             dark: col(42, 38, 28),
@@ -128,7 +176,7 @@ fn palette(kind: DalekKind) -> Palette {
             eye: col(255, 60, 40),
             gun: col(52, 46, 34),
         },
-        DalekKind::Sentinel => Palette {
+        EnemyKind::Sentinel => Palette {
             body: col(28, 34, 54),
             body_light: col(58, 70, 104),
             dark: col(10, 12, 20),
@@ -137,7 +185,7 @@ fn palette(kind: DalekKind) -> Palette {
             eye: col(90, 205, 255),
             gun: col(20, 24, 36),
         },
-        DalekKind::Marksman => Palette {
+        EnemyKind::Marksman => Palette {
             body: col(64, 98, 92),
             body_light: col(104, 138, 112),
             dark: col(28, 36, 34),
@@ -167,9 +215,9 @@ struct DalekStyle {
     long_barrel: bool,
 }
 
-fn style(kind: DalekKind) -> DalekStyle {
+fn style(kind: EnemyKind) -> DalekStyle {
     match kind {
-        DalekKind::Recon => DalekStyle {
+        EnemyKind::Recon => DalekStyle {
             girth: 0.88,
             shoulder_girth: 0.82,
             dome_scale: 0.92,
@@ -182,7 +230,7 @@ fn style(kind: DalekKind) -> DalekStyle {
             sentinel_shield: false,
             long_barrel: false,
         },
-        DalekKind::Heavy => DalekStyle {
+        EnemyKind::Heavy => DalekStyle {
             girth: 1.08,
             shoulder_girth: 1.12,
             dome_scale: 1.03,
@@ -195,7 +243,7 @@ fn style(kind: DalekKind) -> DalekStyle {
             sentinel_shield: false,
             long_barrel: false,
         },
-        DalekKind::Sentinel => DalekStyle {
+        EnemyKind::Sentinel => DalekStyle {
             girth: 1.10,
             shoulder_girth: 1.18,
             dome_scale: 1.02,
@@ -208,7 +256,7 @@ fn style(kind: DalekKind) -> DalekStyle {
             sentinel_shield: true,
             long_barrel: false,
         },
-        DalekKind::Marksman => DalekStyle {
+        EnemyKind::Marksman => DalekStyle {
             girth: 0.88,
             shoulder_girth: 0.84,
             dome_scale: 0.94,
@@ -274,7 +322,7 @@ fn profile_radius(profile: &[(f32, f32)], y: f32) -> f32 {
     profile.last().map(|p| p.0).unwrap_or(0.0)
 }
 
-pub fn build_dalek(kind: DalekKind) -> Mesh {
+pub fn build_dalek(kind: EnemyKind) -> Mesh {
     let p = palette(kind);
     let s = style(kind);
     let mut b = MeshBuilder::new();
@@ -303,7 +351,7 @@ pub fn build_dalek(kind: DalekKind) -> Mesh {
 /// A cheap, smooth silhouette used for Daleks beyond close range. It keeps the
 /// skirt/shoulder/dome profile and variant tells but skips rivets, panel seams,
 /// slats and small furniture, cutting the per-frame CPU vertex transform cost.
-pub fn build_dalek_lod(kind: DalekKind) -> Mesh {
+pub fn build_dalek_lod(kind: EnemyKind) -> Mesh {
     let p = palette(kind);
     let s = style(kind);
     let g = s.girth;
@@ -2085,6 +2133,59 @@ fn add_batleth(b: &mut MeshBuilder, p: &KlingonPalette) {
     b.append(&bat, mat);
 }
 
+/// A flickering hard-light Rimmer decoy for the Hologram Decoy ability.
+pub fn build_rimmer_decoy() -> Mesh {
+    let mut b = MeshBuilder::new();
+    let holo = Color::new(0.22, 0.78, 1.0, 0.65);
+    let bright = Color::new(0.65, 1.0, 1.0, 0.82);
+    let dark = Color::new(0.08, 0.42, 0.68, 0.6);
+
+    // Boots and legs.
+    for side in [-1.0f32, 1.0] {
+        b.box_full(vec3(side * 0.13, 0.09, 0.02), vec3(0.18, 0.16, 0.30), dark);
+        b.box_full(vec3(side * 0.13, 0.48, 0.0), vec3(0.15, 0.72, 0.18), holo);
+    }
+    // Torso, jacket and shoulders.
+    b.box_full(vec3(0.0, 1.15, 0.0), vec3(0.48, 0.56, 0.26), holo);
+    b.box_full(vec3(0.0, 1.43, 0.0), vec3(0.62, 0.15, 0.30), bright);
+    for side in [-1.0f32, 1.0] {
+        b.box_full(
+            vec3(side * 0.12, 1.22, 0.145),
+            vec3(0.16, 0.38, 0.025),
+            bright,
+        );
+        b.box_full(vec3(side * 0.35, 1.13, 0.0), vec3(0.12, 0.52, 0.15), holo);
+        b.sphere_smooth(vec3(side * 0.35, 0.86, 0.0), 0.075, 8, 4, bright, false);
+    }
+    // Scanline bands.
+    for y in [0.98f32, 1.20, 1.38] {
+        b.box_full(vec3(0.0, y, 0.0), vec3(0.52, 0.012, 0.28), bright);
+    }
+    // Neck, head and cap.
+    b.cylinder_smooth_between(
+        vec3(0.0, 1.48, 0.0),
+        vec3(0.0, 1.57, 0.0),
+        0.075,
+        8,
+        dark,
+        false,
+    );
+    b.sphere_smooth(vec3(0.0, 1.67, 0.0), 0.145, 10, 6, holo, false);
+    b.box_full(vec3(0.0, 1.78, 0.0), vec3(0.31, 0.08, 0.29), bright);
+    b.box_full(vec3(0.0, 1.745, 0.17), vec3(0.31, 0.03, 0.12), dark);
+    // A holographic emitter ring at the feet.
+    b.cylinder_smooth_between(
+        vec3(0.0, 0.015, 0.0),
+        vec3(0.0, 0.03, 0.0),
+        0.40,
+        18,
+        bright,
+        true,
+    );
+
+    b.dynamic_mesh(None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2092,8 +2193,8 @@ mod tests {
     #[test]
     fn dalek_meshes_fit_u16_and_triangle_budget() {
         let mut total_tris = 0usize;
-        for kind in DalekKind::ALL {
-            if kind == DalekKind::Klingon {
+        for kind in EnemyKind::ALL {
+            if kind == EnemyKind::Klingon {
                 continue;
             }
             let mesh = build_dalek(kind);
@@ -2116,8 +2217,8 @@ mod tests {
         assert!(total_tris < 150_000, "total Dalek triangle budget exceeded");
 
         let mut lod_tris = 0usize;
-        for kind in DalekKind::ALL {
-            if kind == DalekKind::Klingon {
+        for kind in EnemyKind::ALL {
+            if kind == EnemyKind::Klingon {
                 continue;
             }
             let mesh = build_dalek_lod(kind);
@@ -2140,6 +2241,14 @@ mod tests {
             phaser.indices.len() / 3
         );
         assert!(phaser.vertices.len() <= u16::MAX as usize);
+    }
+
+    #[test]
+    fn faction_taxonomy_is_explicit() {
+        assert_eq!(EnemyKind::Klingon.faction(), Faction::Klingon);
+        assert_eq!(EnemyKind::Drone.faction(), Faction::Dalek);
+        assert!(Faction::Klingon.is_trek());
+        assert!(!Faction::Dalek.is_trek());
     }
 
     #[test]
@@ -2180,7 +2289,7 @@ mod tests {
             (1.75..=1.90).contains(&max_y),
             "Klingon height out of range: {max_y}"
         );
-        assert_eq!(DalekKind::Klingon.index(), 8);
-        assert_eq!(DalekKind::Klingon.name(), "KLINGON WARRIOR");
+        assert_eq!(EnemyKind::Klingon.index(), 8);
+        assert_eq!(EnemyKind::Klingon.name(), "KLINGON WARRIOR");
     }
 }
