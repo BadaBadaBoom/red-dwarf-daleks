@@ -5,7 +5,7 @@ use crate::assets::Assets;
 use crate::audio::{Audio, Sfx};
 use crate::campaign::{Crew, MissionKind};
 use crate::gfx::{self, Billboard, MeshBuilder, with_alpha};
-use crate::models::{EnemyKind, Faction};
+use crate::models::EnemyKind;
 use crate::rng::Rng;
 use crate::settings::{Difficulty, FactionPresence, RunStats};
 use crate::tribbles::{TribbleEvent, TribbleSystem};
@@ -61,6 +61,9 @@ pub struct Objective {
     pub player_present: bool,
     pub verb: &'static str,
     pub label: &'static str,
+    pub moving: bool,
+    pub target: Vec3,
+    pub speed: f32,
 }
 
 impl Objective {
@@ -169,6 +172,11 @@ struct Ricochet {
 struct Decoy {
     pos: Vec3,
     life: f32,
+}
+
+struct RepairDrone {
+    life: f32,
+    tick: f32,
 }
 
 struct Pickup {
@@ -313,6 +321,39 @@ fn kind_stats(kind: EnemyKind) -> KindStats {
             range: 8.0,
             burst: 1,
         },
+        EnemyKind::RomulanScout => KindStats {
+            hp: 95.0,
+            speed: 2.35,
+            fire_interval: 2.4,
+            damage: 16.0,
+            scale: 1.0,
+            proj_speed: 24.0,
+            score: 300,
+            range: 12.0,
+            burst: 1,
+        },
+        EnemyKind::RomulanCommander => KindStats {
+            hp: 260.0,
+            speed: 1.6,
+            fire_interval: 2.0,
+            damage: 18.0,
+            scale: 1.15,
+            proj_speed: 22.0,
+            score: 600,
+            range: 12.0,
+            burst: 2,
+        },
+        EnemyKind::GornWarrior => KindStats {
+            hp: 320.0,
+            speed: 1.25,
+            fire_interval: 3.5,
+            damage: 18.0,
+            scale: 1.25,
+            proj_speed: 14.0,
+            score: 450,
+            range: 6.0,
+            burst: 1,
+        },
     }
 }
 
@@ -350,12 +391,13 @@ pub struct Game {
     pub last_upgrade: Option<Upgrade>,
     pub objective: Option<Objective>,
     pub objective_anchor: Option<Vec3>,
+    pub escort_path: Option<(Vec3, Vec3)>,
     pub arena_label: &'static str,
     pub boss_phase: u8,
     pub combo: f32,
     combo_timer: f32,
     shield_toast_cd: f32,
-    intro_seen: [bool; 9],
+    intro_seen: [bool; 12],
     pub tribbles: TribbleSystem,
     tribble_wave: u32,
     pub mission: Option<MissionKind>,
@@ -365,6 +407,7 @@ pub struct Game {
     pub crew: Crew,
     pub ability_cd: f32,
     decoy: Option<Decoy>,
+    drone: Option<RepairDrone>,
     holly_event_done: bool,
 }
 
@@ -429,12 +472,13 @@ impl Game {
             last_upgrade: None,
             objective: None,
             objective_anchor: None,
+            escort_path: None,
             arena_label: "DECK 3 // CARGO BAY",
             boss_phase: 0,
             combo: 1.0,
             combo_timer: 0.0,
             shield_toast_cd: 0.0,
-            intro_seen: [false; 9],
+            intro_seen: [false; 12],
             tribbles: TribbleSystem::new(),
             tribble_wave: 0,
             mission: None,
@@ -444,12 +488,17 @@ impl Game {
             crew: Crew::Lister,
             ability_cd: 0.0,
             decoy: None,
+            drone: None,
             holly_event_done: false,
         }
     }
 
     pub fn set_objective_anchor(&mut self, anchor: Option<Vec3>) {
         self.objective_anchor = anchor;
+    }
+
+    pub fn set_escort_path(&mut self, start: Vec3, target: Vec3) {
+        self.escort_path = Some((start, target));
     }
 
     pub fn set_arena_label(&mut self, label: &'static str) {
@@ -467,7 +516,7 @@ impl Game {
 
     fn apply_faction_presence(&mut self) {
         self.spawn_queue
-            .retain(|k| self.faction_presence.allows_trek() || k.faction() != Faction::Klingon);
+            .retain(|k| self.faction_presence.allows_trek() || !k.faction().is_trek());
         if self.faction_presence.full() && self.wave >= 3 {
             self.spawn_queue.push(EnemyKind::Klingon);
         }
@@ -553,27 +602,88 @@ impl Game {
         self.crew = crew;
         self.loadout.fire_rate += crew.fire_rate_bonus();
         self.loadout.resist = (self.loadout.resist + crew.resist_bonus()).min(0.65);
+        self.loadout.speed = (self.loadout.speed + crew.speed_bonus()).min(1.72);
     }
 
     fn try_ability(&mut self, world: &World, audio: &Audio) {
-        if self.crew != Crew::Rimmer || self.ability_cd > 0.0 || self.decoy.is_some() {
+        if self.ability_cd > 0.0 || !self.player.alive {
             return;
         }
-        let f = self.player.forward();
-        let flat = vec3(f.x, 0.0, f.z).normalize_or_zero();
-        let right = vec3(-flat.z, 0.0, flat.x);
-        let mut pos = self.player.pos + right * 1.4;
-        for offset in [right * 1.4, flat * 2.0, -right * 1.4, -flat * 1.6] {
-            let candidate = self.player.pos + offset;
-            if !world.point_blocked(candidate, 0.35) {
-                pos = candidate;
-                break;
+        match self.crew {
+            Crew::Lister => {}
+            Crew::Rimmer => {
+                if self.decoy.is_some() {
+                    return;
+                }
+                let f = self.player.forward();
+                let flat = vec3(f.x, 0.0, f.z).normalize_or_zero();
+                let right = vec3(-flat.z, 0.0, flat.x);
+                let mut pos = self.player.pos + right * 1.4;
+                for offset in [right * 1.4, flat * 2.0, -right * 1.4, -flat * 1.6] {
+                    let candidate = self.player.pos + offset;
+                    if !world.point_blocked(candidate, 0.35) {
+                        pos = candidate;
+                        break;
+                    }
+                }
+                self.decoy = Some(Decoy { pos, life: 6.0 });
+                self.ability_cd = 16.0;
+                self.push_toast("RIMMER: HOLOGRAM DECOY DEPLOYED");
+                audio.play_scaled(Sfx::Spawn, 0.7);
+            }
+            Crew::Cat => {
+                self.cat_claw(audio);
+                self.ability_cd = 6.0;
+            }
+            Crew::Kryten => {
+                if self.drone.is_some() {
+                    return;
+                }
+                self.drone = Some(RepairDrone {
+                    life: 6.0,
+                    tick: 0.0,
+                });
+                self.ability_cd = 20.0;
+                self.push_toast("KRYTEN: REPAIR DRONE DEPLOYED");
+                audio.play_scaled(Sfx::Spawn, 0.8);
             }
         }
-        self.decoy = Some(Decoy { pos, life: 6.0 });
-        self.ability_cd = 16.0;
-        self.push_toast("RIMMER: HOLOGRAM DECOY DEPLOYED");
-        audio.play_scaled(Sfx::Spawn, 0.7);
+    }
+
+    fn cat_claw(&mut self, audio: &Audio) {
+        let f = self.player.forward();
+        let flat = vec3(f.x, 0.0, f.z).normalize_or_zero();
+        let mut killed = Vec::new();
+        for i in 0..self.enemies.len() {
+            let d = self.enemies[i].pos - self.player.pos;
+            let dist = (d.x * d.x + d.z * d.z).sqrt();
+            if dist > 3.4 || dist < 0.01 {
+                continue;
+            }
+            let dir = vec3(d.x, 0.0, d.z).normalize_or_zero();
+            if dir.dot(flat) < 0.05 {
+                continue;
+            }
+            self.enemies[i].hp -= 55.0;
+            self.enemies[i].hit_flash = 0.18;
+            self.spawn_burst(
+                self.enemies[i].pos + Vec3::Y * 0.9,
+                Color::new(0.7, 1.0, 0.7, 1.0),
+                10,
+                2.4,
+                0.05,
+                3.0,
+            );
+            if self.enemies[i].hp <= 0.0 {
+                killed.push(i);
+            }
+        }
+        for i in killed.into_iter().rev() {
+            self.kill_enemy(i, audio);
+        }
+        self.shake = (self.shake + 0.06).min(0.3);
+        self.push_toast("CAT: CLAW SWIPE");
+        audio.play_scaled(Sfx::Hit, 0.85);
     }
 
     pub fn stats(&self) -> RunStats {
@@ -620,6 +730,9 @@ impl Game {
                 player_present: true,
                 verb: "DEFEND",
                 label: "NAVIGATION CONSOLE",
+                moving: false,
+                target: center,
+                speed: 0.0,
             })
         } else {
             None
@@ -666,6 +779,9 @@ impl Game {
                         player_present: false,
                         verb: "REPAIR",
                         label: "SHIP SYSTEMS",
+                        moving: false,
+                        target: center,
+                        speed: 0.0,
                     });
                 }
                 self.push_toast("REPAIR THE SHIP SYSTEMS");
@@ -679,6 +795,43 @@ impl Game {
                     o.verb = "DEFEND";
                     o.label = "NAVIGATION CONSOLE";
                 }
+            }
+            MissionKind::Escort => {
+                let (start, target) = self.escort_path.unwrap_or((
+                    self.player.pos + Vec3::Y,
+                    self.player.pos + vec3(0.0, 1.0, -10.0),
+                ));
+                let distance = ((target.x - start.x).powi(2) + (target.z - start.z).powi(2))
+                    .sqrt()
+                    .max(1.0);
+                let speed = 0.9;
+                let duration = (distance / speed).max(6.0);
+                self.spawn_queue = vec![
+                    EnemyKind::Drone,
+                    EnemyKind::Drone,
+                    EnemyKind::Drone,
+                    EnemyKind::Drone,
+                    EnemyKind::Drone,
+                    EnemyKind::Recon,
+                    EnemyKind::Silver,
+                ];
+                self.apply_faction_presence();
+                self.objective = Some(Objective {
+                    center: start,
+                    radius: 5.0,
+                    duration,
+                    elapsed: 0.0,
+                    active: true,
+                    contested: false,
+                    require_player: true,
+                    player_present: true,
+                    verb: "ESCORT",
+                    label: "CARGO DRONE",
+                    moving: true,
+                    target,
+                    speed,
+                });
+                self.push_toast("ESCORT THE CARGO DRONE");
             }
             MissionKind::Survive | MissionKind::Boss => {}
         }
@@ -735,6 +888,31 @@ impl Game {
         }
         if decoy_dead {
             self.decoy = None;
+        }
+        let mut drone_dead = false;
+        let mut drone_heal = 0.0;
+        if let Some(d) = &mut self.drone {
+            d.life -= dt;
+            d.tick -= dt;
+            if d.tick <= 0.0 {
+                d.tick = 0.5;
+                drone_heal = 2.5;
+            }
+            drone_dead = d.life <= 0.0;
+        }
+        if drone_heal > 0.0 && self.player.alive && !self.showcase {
+            self.player.health = (self.player.health + drone_heal).min(self.player.max_health);
+            self.spawn_burst(
+                self.player.pos + vec3(0.0, 0.8, 0.0),
+                Color::new(0.45, 1.0, 0.7, 1.0),
+                3,
+                0.8,
+                0.03,
+                0.5,
+            );
+        }
+        if drone_dead {
+            self.drone = None;
         }
         if self.combo_timer <= 0.0 {
             self.combo = (self.combo - dt * 0.55).max(1.0);
@@ -858,7 +1036,19 @@ impl Game {
                 o.contested = contested;
                 o.player_present = player_near;
                 if (!o.require_player || player_near) && !contested {
-                    o.elapsed = (o.elapsed + dt).min(o.duration);
+                    if o.moving {
+                        let to = o.target - o.center;
+                        let dist = (to.x * to.x + to.z * to.z).sqrt();
+                        if dist > 0.15 {
+                            let step = (o.speed * dt).min(dist);
+                            o.center += to / dist * step;
+                            o.elapsed = (o.elapsed + dt).min(o.duration);
+                        } else {
+                            o.elapsed = o.duration;
+                        }
+                    } else {
+                        o.elapsed = (o.elapsed + dt).min(o.duration);
+                    }
                 }
                 if o.elapsed >= o.duration {
                     o.active = false;
@@ -1297,6 +1487,8 @@ impl Game {
             let is_sentinel = kind == EnemyKind::Sentinel;
             let is_marksman = kind == EnemyKind::Marksman;
             let is_klingon = kind == EnemyKind::Klingon;
+            let is_gorn = kind == EnemyKind::GornWarrior;
+            let is_romulan = matches!(kind, EnemyKind::RomulanScout | EnemyKind::RomulanCommander);
 
             // During a console defense Daleks push the objective unless the
             // player is close enough to pull them off it.
@@ -1346,13 +1538,32 @@ impl Game {
                         self.enemies[i].strafe_dir = -self.enemies[i].strafe_dir;
                     }
                 }
-            } else if is_klingon {
-                // Klingon warrior: close the distance and fire at point-blank.
-                if player_dist > 1.8 {
+            } else if is_klingon || is_gorn {
+                // Melee bruisers: close the distance and fire at point-blank.
+                let stop = if is_gorn { 2.3 } else { 1.8 };
+                if player_dist > stop {
                     let desired = vec2(player_delta.x, player_delta.z).normalize_or_zero();
                     move_vec = steer_around(world, pos, desired, 0.55 * scale);
                 } else {
                     move_vec = Vec2::ZERO;
+                }
+            } else if is_romulan {
+                // Romulan skirmishers keep a firing line and strafe hard.
+                let desired = vec2(player_delta.x, player_delta.z).normalize_or_zero();
+                if !los && player_dist > 3.0 {
+                    move_vec = steer_around(world, pos, desired, 0.55 * scale);
+                } else if player_dist < 6.0 {
+                    move_vec = steer_around(world, pos, -desired, 0.55 * scale);
+                } else {
+                    let side = if self.enemies[i].strafe_dir >= 0.0 {
+                        vec2(-player_delta.z, player_delta.x)
+                    } else {
+                        vec2(player_delta.z, -player_delta.x)
+                    };
+                    move_vec = side.normalize_or_zero() * 0.75;
+                    if phase.sin() > 0.985 {
+                        self.enemies[i].strafe_dir = -self.enemies[i].strafe_dir;
+                    }
                 }
             } else if let Some(center) = guard_target {
                 let nav_delta = center - pos;
@@ -1959,6 +2170,10 @@ impl Game {
                 EnemyKind::Sentinel => Some("SENTINEL DALEK // FLANK ITS SHIELD"),
                 EnemyKind::Marksman => Some("MARKSMAN DALEK // WATCH THE LASER"),
                 EnemyKind::Klingon => Some("KLINGON PATROL // HONOUR BOUND"),
+                EnemyKind::RomulanScout | EnemyKind::RomulanCommander => {
+                    Some("ROMULAN PATROL // CLOAK SIGNATURE")
+                }
+                EnemyKind::GornWarrior => Some("GORN WARRIOR // HEAVY CONTACT"),
                 _ => None,
             };
             if let Some(text) = intro {
@@ -2206,6 +2421,30 @@ impl Game {
             );
         }
 
+        if self.drone.is_some() {
+            let t = self.time * 3.0;
+            let f = self.player.forward();
+            let flat = vec3(f.x, 0.0, f.z).normalize_or_zero();
+            let right = vec3(-flat.z, 0.0, flat.x);
+            let offset = flat * 2.2 + right * 1.0 + vec3(0.0, 1.35 + (t * 2.0).sin() * 0.06, 0.0);
+            let model = Mat4::from_translation(self.player.pos + offset)
+                * Mat4::from_rotation_y(t)
+                * Mat4::from_scale(Vec3::splat(0.38));
+            gfx::draw_model(
+                &assets.kryten_drone,
+                model,
+                Color::new(0.45, 1.0, 0.75, 1.0),
+            );
+        }
+
+        if let Some(o) = self.objective.as_ref().filter(|o| o.active && o.moving) {
+            let bob = (self.time * 2.4).sin() * 0.05;
+            let model = Mat4::from_translation(o.center + vec3(0.0, 0.25 + bob, 0.0))
+                * Mat4::from_rotation_y(self.time * 1.2)
+                * Mat4::from_scale(Vec3::splat(0.55));
+            gfx::draw_model(&assets.escort_drone, model, Color::new(1.0, 0.72, 0.2, 1.0));
+        }
+
         for b in &self.bolts {
             let mut mb = MeshBuilder::new();
             let tail = b.pos - b.vel * 0.035;
@@ -2323,6 +2562,13 @@ impl Game {
                 pos: d.pos + Vec3::Y * 1.15,
                 size: 0.40,
                 color: Color::new(0.3, 0.9, 1.0, 0.24),
+            });
+        }
+        if let Some(o) = self.objective.as_ref().filter(|o| o.active && o.moving) {
+            items.push(Billboard {
+                pos: o.center + Vec3::Y * 0.55,
+                size: 0.45,
+                color: Color::new(1.0, 0.72, 0.2, 0.28),
             });
         }
         for b in &self.bolts {
@@ -2529,22 +2775,20 @@ impl Game {
         }
 
         if self.campaign_total > 0 {
-            let (text, col) = if self.crew == Crew::Rimmer {
-                if self.ability_cd <= 0.0 {
-                    (
-                        "Q // HOLOGRAM DECOY READY".to_string(),
-                        crate::gfx::pal::CYAN,
-                    )
-                } else {
-                    (
-                        format!("Q // HOLOGRAM DECOY {:.1}s", self.ability_cd),
-                        with_alpha(crate::gfx::pal::WHITE, 0.5),
-                    )
-                }
-            } else {
+            let (text, col) = if self.crew == Crew::Lister {
                 (
                     format!("PASSIVE // {}", self.crew.ability_name()),
                     with_alpha(crate::gfx::pal::AMBER, 0.6),
+                )
+            } else if self.ability_cd <= 0.0 {
+                (
+                    format!("Q // {} READY", self.crew.ability_name()),
+                    self.crew.accent(),
+                )
+            } else {
+                (
+                    format!("Q // {} {:.1}s", self.crew.ability_name(), self.ability_cd),
+                    with_alpha(crate::gfx::pal::WHITE, 0.5),
                 )
             };
             crate::font::stencil_text(&text, 48.0, h - 152.0, 1.4, col);
@@ -2796,7 +3040,11 @@ impl Game {
                 if o.require_player && !o.player_present {
                     if crate::ui::blinking(self.time) {
                         crate::font::stencil_text_centered(
-                            "RETURN TO THE CONSOLE",
+                            if o.moving {
+                                "RETURN TO THE CARGO DRONE"
+                            } else {
+                                "RETURN TO THE CONSOLE"
+                            },
                             w * 0.5,
                             oy + 44.0,
                             1.6,
@@ -2815,7 +3063,9 @@ impl Game {
                     }
                 } else {
                     crate::font::stencil_text_centered(
-                        if o.verb == "REPAIR" {
+                        if o.moving {
+                            "ESCORTING"
+                        } else if o.verb == "REPAIR" {
                             "REPAIRING"
                         } else {
                             "HOLD POSITION"
@@ -2960,6 +3210,8 @@ impl Game {
             (EnemyKind::Sentinel, vec3(-5.6, 0.0, -2.8), 5.1),
             (EnemyKind::Marksman, vec3(7.8, 0.0, -3.2), 3.3),
             (EnemyKind::Klingon, vec3(2.2, 0.0, 4.6), 4.4),
+            (EnemyKind::RomulanScout, vec3(-8.2, 0.0, -4.5), 5.8),
+            (EnemyKind::GornWarrior, vec3(8.2, 0.0, -5.0), 2.7),
         ] {
             let stats = kind_stats(kind);
             let mut pos = base + offset;
@@ -3050,6 +3302,7 @@ fn composition(wave: u32) -> Vec<EnemyKind> {
             v.extend([EnemyKind::Recon; 2]);
             v.push(EnemyKind::Sentinel);
             v.push(EnemyKind::Marksman);
+            v.push(EnemyKind::RomulanScout);
         }
         4 => {
             v.extend([EnemyKind::Drone; 4]);
@@ -3059,6 +3312,8 @@ fn composition(wave: u32) -> Vec<EnemyKind> {
             v.push(EnemyKind::Heavy);
             v.push(EnemyKind::Sentinel);
             v.push(EnemyKind::Klingon);
+            v.push(EnemyKind::RomulanScout);
+            v.push(EnemyKind::GornWarrior);
         }
         _ => {
             v.extend([EnemyKind::Drone; 3]);
@@ -3069,6 +3324,8 @@ fn composition(wave: u32) -> Vec<EnemyKind> {
             v.push(EnemyKind::Sentinel);
             v.push(EnemyKind::Marksman);
             v.push(EnemyKind::Klingon);
+            v.push(EnemyKind::RomulanCommander);
+            v.push(EnemyKind::GornWarrior);
             v.push(EnemyKind::Supreme);
         }
     }

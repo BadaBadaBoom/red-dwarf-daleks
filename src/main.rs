@@ -17,7 +17,7 @@ use macroquad::prelude::*;
 
 use assets::Assets;
 use audio::{Audio, Sfx};
-use campaign::{Branch, Campaign, CampaignArena, Crew};
+use campaign::{Branch, Campaign, CampaignArena, Crew, MissionKind};
 use game::{Game, InputState, MAX_WAVES, Outcome};
 use gfx::{pal, with_alpha};
 use models::EnemyKind;
@@ -74,6 +74,7 @@ enum Arena {
     CargoBay,
     DriveRoom,
     ObservationDeck,
+    EngineRoom,
 }
 
 impl Arena {
@@ -82,6 +83,7 @@ impl Arena {
             Arena::CargoBay => "CARGO BAY 3",
             Arena::DriveRoom => "DRIVE ROOM",
             Arena::ObservationDeck => "OBSERVATION DECK",
+            Arena::EngineRoom => "ENGINE ROOM",
         }
     }
 
@@ -90,6 +92,7 @@ impl Arena {
             Arena::CargoBay => "DECK 3 // CARGO BAY",
             Arena::DriveRoom => "DECK 2 // DRIVE ROOM",
             Arena::ObservationDeck => "DECK 1 // OBSERVATION DECK",
+            Arena::EngineRoom => "DECK 6 // ENGINE ROOM",
         }
     }
 }
@@ -273,10 +276,12 @@ impl App {
             Some("drive") => Arena::DriveRoom,
             Some("cargo") => Arena::CargoBay,
             Some("observation") | Some("obs") => Arena::ObservationDeck,
-            _ => match self.rng.usize(3) {
+            Some("engine") | Some("engine_room") => Arena::EngineRoom,
+            _ => match self.rng.usize(4) {
                 0 => Arena::CargoBay,
                 1 => Arena::DriveRoom,
-                _ => Arena::ObservationDeck,
+                2 => Arena::ObservationDeck,
+                _ => Arena::EngineRoom,
             },
         }
     }
@@ -288,6 +293,7 @@ impl App {
             Arena::ObservationDeck => {
                 World::generate_observation_deck(&self.assets.tex, &mut self.rng)
             }
+            Arena::EngineRoom => World::generate_engine_room(&self.assets.tex, &mut self.rng),
         }
     }
 
@@ -334,10 +340,22 @@ impl App {
 
     fn start_campaign_autoplay(&mut self) {
         let mut campaign = Campaign::new(self.rng.next_u64());
-        if std::env::var("RD_CAMPAIGN_CREW").ok().as_deref() == Some("rimmer") {
-            campaign.crew = Crew::Rimmer;
-            campaign.max_health = 100.0;
-            campaign.health = 100.0;
+        let crew = match std::env::var("RD_CAMPAIGN_CREW").ok().as_deref() {
+            Some("rimmer") => Crew::Rimmer,
+            Some("cat") => Crew::Cat,
+            Some("kryten") => Crew::Kryten,
+            _ => Crew::Lister,
+        };
+        campaign.crew = crew;
+        campaign.max_health = 100.0 + crew.max_hull_bonus();
+        campaign.health = campaign.max_health;
+        if let Ok(step) = std::env::var("RD_CAMPAIGN_STEP") {
+            if let Ok(step) = step.parse::<u8>() {
+                campaign.step = step.min(4);
+                if campaign.step >= 1 {
+                    campaign.branch = Some(Branch::DriveRoom);
+                }
+            }
         }
         self.campaign = Some(campaign);
         self.campaign_has_save = false;
@@ -403,8 +421,9 @@ impl App {
         let node = campaign::CampaignNode::for_step(step, branch);
         let arena = match node.arena {
             CampaignArena::CargoBay => Arena::CargoBay,
-            CampaignArena::DriveRoom | CampaignArena::Bridge => Arena::DriveRoom,
+            CampaignArena::DriveRoom => Arena::DriveRoom,
             CampaignArena::ObservationDeck => Arena::ObservationDeck,
+            CampaignArena::EngineRoom => Arena::EngineRoom,
         };
         self.arena = arena;
         self.world = self.generate_world(arena);
@@ -423,10 +442,7 @@ impl App {
         game.tribbles.petted = tribbles_petted;
         game.tribbles.popped = tribbles_popped;
         game.tribbles.absorbed = tribbles_absorbed;
-        let label = match node.arena {
-            CampaignArena::Bridge => "DECK 1 // BRIDGE",
-            _ => arena.hud(),
-        };
+        let label = arena.hud();
         game.set_arena_label(label);
         game.set_campaign_progress(step + 1, total);
         game.set_faction_presence(self.settings.faction_presence);
@@ -435,6 +451,11 @@ impl App {
             _ => self.world.nav_console,
         };
         game.set_objective_anchor(anchor);
+        if node.mission == MissionKind::Escort {
+            let start = self.world.player_spawn + Vec3::Y;
+            let target = vec3(0.0, 1.0, -self.world.half_z + 2.0);
+            game.set_escort_path(start, target);
+        }
         game.start_campaign_mission(node.wave, node.mission, &self.audio);
         self.game = game;
         self.last_stats = RunStats::default();
@@ -845,19 +866,31 @@ impl App {
                     self.campaign = None;
                     self.go_title();
                 } else {
-                    if is_key_pressed(KeyCode::Left) || is_key_pressed(KeyCode::A) {
-                        self.crew_choice = 0;
+                    if is_key_pressed(KeyCode::Left)
+                        || is_key_pressed(KeyCode::A)
+                        || is_key_pressed(KeyCode::Up)
+                        || is_key_pressed(KeyCode::W)
+                    {
+                        self.crew_choice = (self.crew_choice + 3) % 4;
                         self.audio.play(Sfx::UiMove);
                     }
-                    if is_key_pressed(KeyCode::Right) || is_key_pressed(KeyCode::D) {
-                        self.crew_choice = 1;
+                    if is_key_pressed(KeyCode::Right)
+                        || is_key_pressed(KeyCode::D)
+                        || is_key_pressed(KeyCode::Down)
+                        || is_key_pressed(KeyCode::S)
+                    {
+                        self.crew_choice = (self.crew_choice + 1) % 4;
                         self.audio.play(Sfx::UiMove);
                     }
-                    if is_key_pressed(KeyCode::Key1) {
-                        self.crew_choice = 0;
-                    }
-                    if is_key_pressed(KeyCode::Key2) {
-                        self.crew_choice = 1;
+                    for (k, key) in [
+                        (0, KeyCode::Key1),
+                        (1, KeyCode::Key2),
+                        (2, KeyCode::Key3),
+                        (3, KeyCode::Key4),
+                    ] {
+                        if is_key_pressed(key) {
+                            self.crew_choice = k;
+                        }
                     }
                     if is_mouse_button_pressed(MouseButton::Left) {
                         let m = ui::virtual_mouse();
@@ -1097,9 +1130,11 @@ impl App {
                             self.autoplay_fps_samples.push(self.fps);
                         }
                         println!(
-                            "AUTO t={:.1} fps={:.0} wave={} enemies={} hp={:.0} score={} kills={} bolts={} nearest={:.1} obj={:.0}/{:.0}{} pos=({:.1},{:.1},{:.1})",
+                            "AUTO t={:.1} fps={:.0} node={}/{} wave={} enemies={} hp={:.0} score={} kills={} bolts={} nearest={:.1} obj={:.0}/{:.0}{} pos=({:.1},{:.1},{:.1})",
                             self.autoplay_timer,
                             self.fps,
+                            self.game.campaign_node,
+                            self.game.campaign_total,
                             self.game.wave,
                             self.game.enemies.len(),
                             self.game.player.health,
@@ -1576,19 +1611,23 @@ impl App {
         self.crew_rects.clear();
 
         let card_w = 440.0;
-        let card_h = 420.0;
-        let gap = 30.0;
-        let total = card_w * 2.0 + gap;
+        let card_h = 300.0;
+        let gap_x = 24.0;
+        let gap_y = 20.0;
+        let total = card_w * 2.0 + gap_x;
         let x0 = (w - total) * 0.5;
-        let cy = py + 40.0;
+        let y0 = py + 36.0;
         for (i, crew) in Crew::ALL.iter().copied().enumerate() {
-            let x = x0 + i as f32 * (card_w + gap);
-            self.crew_rects.push(Rect::new(x, cy, card_w, card_h));
+            let col = i % 2;
+            let row = i / 2;
+            let x = x0 + col as f32 * (card_w + gap_x);
+            let y = y0 + row as f32 * (card_h + gap_y);
+            self.crew_rects.push(Rect::new(x, y, card_w, card_h));
             let selected = i == self.crew_choice;
-            draw_rectangle(x, cy, card_w, card_h, Color::new(0.018, 0.024, 0.03, 0.94));
+            draw_rectangle(x, y, card_w, card_h, Color::new(0.018, 0.024, 0.03, 0.94));
             draw_rectangle(
                 x,
-                cy,
+                y,
                 card_w,
                 5.0,
                 if selected {
@@ -1599,7 +1638,7 @@ impl App {
             );
             draw_rectangle_lines(
                 x,
-                cy,
+                y,
                 card_w,
                 card_h,
                 if selected { 3.0 } else { 1.0 },
@@ -1611,92 +1650,58 @@ impl App {
             );
             font::stencil_text(
                 &format!("CREW // {:02}", i + 1),
-                x + 24.0,
-                cy + 22.0,
-                1.4,
+                x + 20.0,
+                y + 16.0,
+                1.3,
                 with_alpha(pal::AMBER, 0.8),
             );
-            font::stencil_text(crew.name(), x + 24.0, cy + 58.0, 4.6, pal::WHITE);
-            font::stencil_text(crew.role(), x + 26.0, cy + 112.0, 1.7, crew.accent());
-            draw_line(
-                x + 24.0,
-                cy + 140.0,
-                x + card_w - 24.0,
-                cy + 140.0,
-                1.0,
-                with_alpha(crew.accent(), 0.3),
-            );
+            font::stencil_text(crew.name(), x + 20.0, y + 44.0, 2.8, pal::WHITE);
+            font::stencil_text(crew.role(), x + 22.0, y + 84.0, 1.4, crew.accent());
             ui::draw_wrapped(
                 crew.desc(),
-                x + 24.0,
-                cy + 162.0,
-                card_w - 48.0,
-                21.0,
-                28.0,
+                x + 20.0,
+                y + 108.0,
+                card_w - 40.0,
+                18.0,
+                23.0,
                 with_alpha(pal::WHITE, 0.8),
             );
             let passive = match crew {
-                Crew::Lister => "+10 MAX HULL  //  +5% FIRE RATE",
+                Crew::Lister => "+10 MAX HULL // +5% FIRE RATE",
                 Crew::Rimmer => "+15% DAMAGE RESISTANCE",
+                Crew::Cat => "+12% MOVE SPEED",
+                Crew::Kryten => "+20 MAX HULL",
             };
-            font::stencil_text("PASSIVE", x + 24.0, cy + 270.0, 1.4, pal::AMBER);
+            font::stencil_text("PASSIVE", x + 20.0, y + 208.0, 1.2, pal::AMBER);
             font::stencil_text(
                 passive,
-                x + 24.0,
-                cy + 296.0,
-                1.5,
+                x + 20.0,
+                y + 230.0,
+                1.3,
                 with_alpha(pal::WHITE, 0.7),
             );
-            font::stencil_text("ABILITY", x + 24.0, cy + 336.0, 1.4, pal::AMBER);
-            let ability = if crew == Crew::Rimmer {
-                format!("Q // {}", crew.ability_name())
-            } else {
+            font::stencil_text("ABILITY", x + 20.0, y + 256.0, 1.2, pal::AMBER);
+            let ability = if crew == Crew::Lister {
                 format!("{} (PASSIVE)", crew.ability_name())
+            } else {
+                format!("Q // {}", crew.ability_name())
             };
             font::stencil_text(
                 &ability,
-                x + 24.0,
-                cy + 362.0,
-                1.5,
+                x + 20.0,
+                y + 278.0,
+                1.3,
                 with_alpha(pal::WHITE, 0.7),
             );
             if selected {
                 font::stencil_text(
                     "SELECTED",
-                    x + card_w - 120.0,
-                    cy + card_h - 28.0,
-                    1.4,
+                    x + card_w - 100.0,
+                    y + card_h - 24.0,
+                    1.2,
                     crew.accent(),
                 );
             }
-        }
-
-        let ly = cy + card_h + 24.0;
-        let locked_w = (total - 24.0) * 0.5;
-        for (i, (name, role, hint)) in [
-            (
-                "THE CAT",
-                "SPEED / STYLE",
-                "Wall-run, claws, fashion armour.",
-            ),
-            ("KRYTEN", "ENGINEER", "Turrets, repairs, nanite healing."),
-        ]
-        .iter()
-        .enumerate()
-        {
-            let x = x0 + i as f32 * (locked_w + 24.0);
-            draw_rectangle(x, ly, locked_w, 96.0, Color::new(0.012, 0.018, 0.024, 0.85));
-            draw_rectangle_lines(x, ly, locked_w, 96.0, 1.0, with_alpha(pal::WHITE, 0.12));
-            font::stencil_text(name, x + 18.0, ly + 16.0, 1.9, with_alpha(pal::WHITE, 0.35));
-            font::stencil_text(role, x + 18.0, ly + 44.0, 1.3, with_alpha(pal::WHITE, 0.25));
-            font::stencil_text(hint, x + 18.0, ly + 68.0, 1.2, with_alpha(pal::WHITE, 0.22));
-            font::stencil_text(
-                "LOCKED",
-                x + locked_w - 86.0,
-                ly + 16.0,
-                1.3,
-                with_alpha(pal::RED, 0.5),
-            );
         }
 
         let r = Rect::new(w * 0.5 - 240.0, h - 130.0, 480.0, 54.0);
@@ -1705,10 +1710,10 @@ impl App {
         font::stencil_text_centered("DEPLOY TO DECK MAP", w * 0.5, r.y + 18.0, 2.0, pal::WHITE);
 
         font::stencil_text_centered(
-            "LEFT/RIGHT OR 1/2 SELECT CREW  //  ENTER TO DEPLOY  //  ESC TO RETURN",
+            "1-4 OR ARROWS SELECT CREW  //  ENTER TO DEPLOY  //  ESC TO RETURN",
             w * 0.5,
             h - 52.0,
-            1.6,
+            1.5,
             pal::AMBER,
         );
     }
@@ -1744,8 +1749,14 @@ impl App {
 
         // route line
         let cy = 230.0;
-        let xs = [w * 0.5 - 280.0, w * 0.5, w * 0.5 + 280.0];
-        draw_line(xs[0], cy, xs[2], cy, 2.0, with_alpha(pal::AMBER, 0.25));
+        let xs = [
+            w * 0.5 - 360.0,
+            w * 0.5 - 180.0,
+            w * 0.5,
+            w * 0.5 + 180.0,
+            w * 0.5 + 360.0,
+        ];
+        draw_line(xs[0], cy, xs[4], cy, 2.0, with_alpha(pal::AMBER, 0.25));
         for (i, x) in xs.iter().enumerate() {
             let reached = i as u8 <= campaign.step;
             let current = i as u8 == campaign.step;
@@ -1767,27 +1778,15 @@ impl App {
                 draw_circle(*x, cy, 5.0, col);
             }
         }
-        font::stencil_text_centered(
-            "CARGO BAY",
-            xs[0],
-            cy + 30.0,
-            1.4,
-            with_alpha(pal::WHITE, 0.55),
-        );
-        font::stencil_text_centered(
-            "CHOICE",
-            xs[1],
-            cy + 30.0,
-            1.4,
-            with_alpha(pal::WHITE, 0.55),
-        );
-        font::stencil_text_centered(
-            "BRIDGE",
-            xs[2],
-            cy + 30.0,
-            1.4,
-            with_alpha(pal::WHITE, 0.55),
-        );
+        for (label, x) in [
+            ("CARGO", xs[0]),
+            ("CHOICE", xs[1]),
+            ("ESCORT", xs[2]),
+            ("ENGINE", xs[3]),
+            ("BOSS", xs[4]),
+        ] {
+            font::stencil_text_centered(label, x, cy + 30.0, 1.3, with_alpha(pal::WHITE, 0.55));
+        }
 
         let branch_choice = campaign.next_is_branch();
         let card_y = 330.0;
@@ -1994,6 +1993,18 @@ impl App {
                 "Hold the gallery. Protect the navigation records.",
                 "Survive. Do not be exterminated.",
             ],
+            Arena::EngineRoom => [
+                "Deep space. The mining ship Red Dwarf is on silent running.",
+                "",
+                "Lister is in stasis. The Cat is asleep. Kryten is polishing",
+                "something. Rimmer is... being Rimmer.",
+                "",
+                "A Dalek boarding pod has cut through the hull and seized",
+                "the engine room. The reactor is exposed.",
+                "",
+                "Hold the reactor approach. Protect the drive core.",
+                "Do not be exterminated.",
+            ],
         };
         let full: String = lines.join("\n");
         let reveal = (self.briefing_t * 62.0) as usize;
@@ -2034,6 +2045,7 @@ impl App {
                     Arena::CargoBay => "HOLD FOR 5 WAVES",
                     Arena::DriveRoom => "DEFEND NAV CONSOLE",
                     Arena::ObservationDeck => "HOLD FOR 5 WAVES",
+                    Arena::EngineRoom => "HOLD THE REACTOR",
                 },
             ),
             ("LOADOUT", "TYPE-II PHASER"),
@@ -2085,6 +2097,7 @@ impl App {
                 Arena::CargoBay => "ENGAGEMENT: 5 WAVES",
                 Arena::DriveRoom => "OBJECTIVE: NAV CONSOLE",
                 Arena::ObservationDeck => "ENGAGEMENT: 5 WAVES",
+                Arena::EngineRoom => "OBJECTIVE: REACTOR CORE",
             },
             rx + 26.0,
             py + ph - 116.0,
@@ -2193,7 +2206,7 @@ impl App {
             pal::WHITE,
         );
         ui::draw_wrapped(
-            "The beam is a hitscan weapon. Aim at the eyestalk for a damage bonus. Daleks are armoured: keep moving, use cargo crates for cover and watch for plasma bolts. The scanner at the bottom of the HUD tracks nearby Daleks and the objective. The Mini-Season adds crew choice, a deck map and defend/repair missions. Lister brings hull and fire rate; Rimmer brings resistance and a Q hologram decoy.",
+            "The beam is a hitscan weapon. Aim at the eyestalk for a damage bonus. Daleks are armoured: keep moving, use cargo crates for cover and watch for plasma bolts. The scanner at the bottom of the HUD tracks nearby Daleks and the objective. The Mini-Season adds crew choice, a deck map and defend/repair/escort missions. Lister brings hull and fire rate; Rimmer brings resistance and a Q decoy; the Cat brings speed and a Q claw swipe; Kryten brings hull and a Q repair drone.",
             left_x,
             top + 374.0,
             600.0,
@@ -2723,6 +2736,9 @@ impl App {
                 EnemyKind::Sentinel => (with_alpha(pal::CYAN, alpha), 2.8),
                 EnemyKind::Marksman => (Color::new(0.86, 0.55, 1.0, alpha), 2.4),
                 EnemyKind::Klingon => (with_alpha(e.kind.faction().accent(), alpha), 2.8),
+                EnemyKind::RomulanScout => (with_alpha(e.kind.faction().accent(), alpha), 2.5),
+                EnemyKind::RomulanCommander => (with_alpha(e.kind.faction().accent(), alpha), 3.0),
+                EnemyKind::GornWarrior => (with_alpha(e.kind.faction().accent(), alpha), 3.0),
                 EnemyKind::Recon => (with_alpha(pal::AMBER, alpha), 2.2),
                 _ => (with_alpha(pal::RED, alpha), 2.2),
             };
@@ -2992,8 +3008,9 @@ impl App {
         let (next_label, next_red) = if let Some(c) = &self.campaign {
             match c.step + 1 {
                 1 => ("NEXT: CHOOSE YOUR ROUTE".to_string(), false),
-                2 => ("NEXT: BRIDGE // SUPREME DALEK".to_string(), true),
-                _ => ("NEXT: MINI-SEASON FINALE".to_string(), true),
+                2 => ("NEXT: CARGO BAY // ESCORT".to_string(), false),
+                3 => ("NEXT: ENGINE ROOM // HOLD THE REACTOR".to_string(), false),
+                _ => ("NEXT: ENGINE ROOM // SUPREME DALEK".to_string(), true),
             }
         } else {
             let next = (self.game.wave + 1).min(MAX_WAVES);
@@ -3081,10 +3098,10 @@ impl App {
         }
         if let Some(c) = &self.campaign {
             let route = if c.route.is_empty() {
-                "CARGO BAY -> BRIDGE".to_string()
+                "CARGO BAY -> ENGINE ROOM".to_string()
             } else {
                 let names: Vec<&str> = c.route.iter().map(|b| b.label()).collect();
-                format!("CARGO BAY -> {} -> BRIDGE", names.join(" / "))
+                format!("CARGO BAY -> {} -> ENGINE ROOM", names.join(" / "))
             };
             font::stencil_text_centered(
                 &format!("CREW: {} // {}", c.crew.name(), route),
@@ -3152,6 +3169,7 @@ impl App {
                 Arena::CargoBay => "RETRY TO RE-ENTER THE BAY",
                 Arena::DriveRoom => "RETRY TO HOLD THE CONSOLE",
                 Arena::ObservationDeck => "RETRY TO HOLD THE DECK",
+                Arena::EngineRoom => "RETRY TO HOLD THE REACTOR",
             },
             w * 0.5,
             h - 42.0,
@@ -3166,7 +3184,10 @@ impl App {
         ui::draw_vignette(&self.assets.tex.vignette, WHITE);
         let (w, h) = ui::dimensions();
         draw_rectangle(0.0, 0.0, w, h, Color::new(0.0, 0.02, 0.005, 0.66));
-        let campaign_win = self.campaign.as_ref().map_or(false, |c| c.step >= 2);
+        let campaign_win = self
+            .campaign
+            .as_ref()
+            .map_or(false, |c| c.step + 1 >= c.total);
         let title = if campaign_win {
             "MINI-SEASON SECURED"
         } else {
@@ -3174,6 +3195,7 @@ impl App {
                 Arena::CargoBay => "BAY SECURED",
                 Arena::DriveRoom => "CONSOLE SECURED",
                 Arena::ObservationDeck => "DECK SECURED",
+                Arena::EngineRoom => "REACTOR SECURED",
             }
         };
         font::stencil_text_glitch(
@@ -3192,6 +3214,7 @@ impl App {
                     Arena::CargoBay => "THE DRIVE ROOM HAS VENTED CARGO BAY 3",
                     Arena::DriveRoom => "THE DRIVE ROOM HOLDS // DALEKS PURGED",
                     Arena::ObservationDeck => "THE OBSERVATION DECK HOLDS // DALEKS PURGED",
+                    Arena::EngineRoom => "THE ENGINE ROOM HOLDS // DALEKS PURGED",
                 }
             },
             w * 0.5,
@@ -3274,6 +3297,15 @@ fn capture_name(step: usize) -> &'static str {
     }
 }
 
+fn enter_fullscreen() {
+    set_fullscreen(true);
+    let (w, h) = macroquad::miniquad::window::screen_size();
+    let scale = macroquad::miniquad::window::dpi_scale();
+    if w > 1.0 && h > 1.0 {
+        request_new_screen_size(w / scale, h / scale);
+    }
+}
+
 #[macroquad::main(window_conf)]
 async fn main() {
     if let Ok(dir) = std::env::var("RD_DUMP_AUDIO") {
@@ -3297,7 +3329,7 @@ async fn main() {
     if let Ok(dir) = std::env::var("RD_CAPTURE_DIR") {
         app.start_capture(dir);
         if !windowed {
-            set_fullscreen(true);
+            enter_fullscreen();
         }
     } else if std::env::var("RD_AUTOPLAY").is_ok() {
         app.autoplay = true;
@@ -3311,12 +3343,12 @@ async fn main() {
             app.start_new_run(false);
         }
         if !windowed {
-            set_fullscreen(true);
+            enter_fullscreen();
         }
     } else {
         app.unlock_mouse();
         if settings.fullscreen && !windowed {
-            set_fullscreen(true);
+            enter_fullscreen();
         }
     }
 

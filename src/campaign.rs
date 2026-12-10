@@ -9,15 +9,19 @@ use crate::settings::config_dir;
 pub enum Crew {
     Lister,
     Rimmer,
+    Cat,
+    Kryten,
 }
 
 impl Crew {
-    pub const ALL: [Crew; 2] = [Crew::Lister, Crew::Rimmer];
+    pub const ALL: [Crew; 4] = [Crew::Lister, Crew::Rimmer, Crew::Cat, Crew::Kryten];
 
     pub fn index(self) -> usize {
         match self {
             Crew::Lister => 0,
             Crew::Rimmer => 1,
+            Crew::Cat => 2,
+            Crew::Kryten => 3,
         }
     }
 
@@ -29,6 +33,8 @@ impl Crew {
         match self {
             Crew::Lister => "LISTER",
             Crew::Rimmer => "RIMMER",
+            Crew::Cat => "THE CAT",
+            Crew::Kryten => "KRYTEN",
         }
     }
 
@@ -36,6 +42,8 @@ impl Crew {
         match self {
             Crew::Lister => "SLACKER / SCAVENGER",
             Crew::Rimmer => "HOLOGRAM SUPPORT",
+            Crew::Cat => "SPEED / STYLE",
+            Crew::Kryten => "ENGINEER",
         }
     }
 
@@ -45,6 +53,8 @@ impl Crew {
             Crew::Rimmer => {
                 "A hologram with a plan. +15% damage resistance and a deployable decoy."
             }
+            Crew::Cat => "Fast and vain. +12% move speed and a close-range claw swipe.",
+            Crew::Kryten => "Repairs and drones. +20 max hull and a healing repair drone.",
         }
     }
 
@@ -52,6 +62,8 @@ impl Crew {
         match self {
             Crew::Lister => pal::AMBER,
             Crew::Rimmer => pal::CYAN,
+            Crew::Cat => Color::new(0.55, 1.0, 0.65, 1.0),
+            Crew::Kryten => Color::new(0.45, 0.95, 0.8, 1.0),
         }
     }
 
@@ -59,20 +71,29 @@ impl Crew {
         match self {
             Crew::Lister => 10.0,
             Crew::Rimmer => 0.0,
+            Crew::Cat => 0.0,
+            Crew::Kryten => 20.0,
         }
     }
 
     pub fn fire_rate_bonus(self) -> f32 {
         match self {
             Crew::Lister => 0.05,
-            Crew::Rimmer => 0.0,
+            _ => 0.0,
         }
     }
 
     pub fn resist_bonus(self) -> f32 {
         match self {
-            Crew::Lister => 0.0,
             Crew::Rimmer => 0.15,
+            _ => 0.0,
+        }
+    }
+
+    pub fn speed_bonus(self) -> f32 {
+        match self {
+            Crew::Cat => 0.12,
+            _ => 0.0,
         }
     }
 
@@ -80,6 +101,8 @@ impl Crew {
         match self {
             Crew::Lister => "SLACKER'S LUCK",
             Crew::Rimmer => "HOLOGRAM DECOY",
+            Crew::Cat => "CLAW SWIPE",
+            Crew::Kryten => "REPAIR DRONE",
         }
     }
 }
@@ -89,6 +112,7 @@ pub enum MissionKind {
     Survive,
     Defend,
     Repair,
+    Escort,
     Boss,
 }
 
@@ -98,6 +122,7 @@ impl MissionKind {
             MissionKind::Survive => "SURVIVE",
             MissionKind::Defend => "DEFEND",
             MissionKind::Repair => "REPAIR",
+            MissionKind::Escort => "ESCORT",
             MissionKind::Boss => "EXTERMINATE",
         }
     }
@@ -108,7 +133,7 @@ pub enum CampaignArena {
     CargoBay,
     DriveRoom,
     ObservationDeck,
-    Bridge,
+    EngineRoom,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -176,10 +201,24 @@ impl CampaignNode {
                     wave: 2,
                 },
             },
+            2 => Self {
+                arena: CampaignArena::CargoBay,
+                mission: MissionKind::Escort,
+                title: "CARGO BAY 3",
+                subtitle: "ESCORT THE CARGO DRONE",
+                wave: 2,
+            },
+            3 => Self {
+                arena: CampaignArena::EngineRoom,
+                mission: MissionKind::Survive,
+                title: "ENGINE ROOM",
+                subtitle: "HOLD THE REACTOR APPROACH",
+                wave: 3,
+            },
             _ => Self {
-                arena: CampaignArena::Bridge,
+                arena: CampaignArena::EngineRoom,
                 mission: MissionKind::Boss,
-                title: "BRIDGE",
+                title: "ENGINE ROOM",
                 subtitle: "EXTERMINATE THE SUPREME DALEK",
                 wave: 5,
             },
@@ -214,7 +253,7 @@ impl Campaign {
             crew,
             seed,
             step: 0,
-            total: 3,
+            total: 5,
             branch: None,
             score: 0,
             kills: 0,
@@ -291,8 +330,8 @@ impl Campaign {
                 "version" => seen_version = val == "1",
                 "crew" => c.crew = Crew::from_index(val.parse().unwrap_or(0)),
                 "seed" => c.seed = val.parse().unwrap_or(0),
-                "step" => c.step = val.parse::<u8>().unwrap_or(0).min(2),
-                "total" => c.total = val.parse::<u8>().unwrap_or(3).max(1),
+                "step" => c.step = val.parse::<u8>().unwrap_or(0).min(4),
+                "total" => c.total = val.parse::<u8>().unwrap_or(5).max(1),
                 "branch" => c.branch = Branch::decode(val.parse().unwrap_or(0)),
                 "score" => c.score = val.parse().unwrap_or(0),
                 "kills" => c.kills = val.parse().unwrap_or(0),
@@ -350,7 +389,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn campaign_route_advances_through_three_nodes() {
+    fn campaign_route_advances_through_five_nodes() {
         let mut c = Campaign::new(42);
         assert_eq!(c.step, 0);
         assert_eq!(c.node().mission, MissionKind::Survive);
@@ -361,8 +400,16 @@ mod tests {
         assert_eq!(c.node().mission, MissionKind::Repair);
         c.advance();
         assert_eq!(c.step, 2);
+        assert_eq!(c.node().mission, MissionKind::Escort);
+        c.advance();
+        assert_eq!(c.step, 3);
+        assert_eq!(c.node().arena, CampaignArena::EngineRoom);
+        assert_eq!(c.node().mission, MissionKind::Survive);
+        c.advance();
+        assert_eq!(c.step, 4);
         assert_eq!(c.node().mission, MissionKind::Boss);
-        assert_eq!(c.node().arena, CampaignArena::Bridge);
+        assert_eq!(c.node().arena, CampaignArena::EngineRoom);
+        assert_eq!(c.total, 5);
     }
 
     #[test]
@@ -385,5 +432,9 @@ mod crew_tests {
         assert!((crew.resist_bonus() - 0.15).abs() < 1e-6);
         assert_eq!(crew.ability_name(), "HOLOGRAM DECOY");
         assert_eq!(Crew::from_index(1), Crew::Rimmer);
+        assert_eq!(Crew::from_index(2), Crew::Cat);
+        assert_eq!(Crew::from_index(3), Crew::Kryten);
+        assert_eq!(Crew::Kryten.max_hull_bonus(), 20.0);
+        assert!((Crew::Cat.speed_bonus() - 0.12).abs() < 1e-6);
     }
 }
