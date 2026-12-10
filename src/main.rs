@@ -456,6 +456,11 @@ impl App {
             _ => self.world.nav_console,
         };
         game.set_objective_anchor(anchor);
+        game.set_rescue_pos(if node.mission == MissionKind::Rescue {
+            Some(vec3(0.0, 0.0, 2.0))
+        } else {
+            None
+        });
         if node.mission == MissionKind::Escort {
             let start = self.world.player_spawn + Vec3::Y;
             let target = vec3(0.0, 1.0, -self.world.half_z + 2.0);
@@ -723,62 +728,87 @@ impl App {
         }
     }
 
+    /// Walk toward a world point, probing for a clear lane and sidestepping
+    /// around crates, plinths and consoles instead of grinding into them.
+    fn autoplay_move_toward(&mut self, target: Vec3) -> InputState {
+        let eye = self.game.player.eye();
+        let d = target - eye;
+        let desired = d.x.atan2(-d.z);
+        let pitch = (d.y / (d.x * d.x + d.z * d.z).sqrt().max(0.001)).atan();
+        let side = if (self.time * 0.7).sin() >= 0.0 {
+            1.0
+        } else {
+            -1.0
+        };
+        let mut chosen = desired;
+        let mut clear = false;
+        for off in [0.0f32, 0.55, -0.55, 1.1, -1.1, 1.7, -1.7, 2.4, -2.4] {
+            let yaw = desired + off * side;
+            let fwd = vec3(yaw.sin(), 0.0, -yaw.cos());
+            if !self
+                .world
+                .point_blocked(self.game.player.pos + fwd * 1.2, 0.45)
+            {
+                chosen = yaw;
+                clear = true;
+                break;
+            }
+        }
+        if !clear {
+            chosen = desired + std::f32::consts::PI;
+        }
+        self.game.player.yaw = chosen;
+        self.game.player.pitch = if (chosen - desired).abs() < 0.01 {
+            pitch.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
+        InputState {
+            forward: 1.0,
+            strafe: 0.0,
+            jump: false,
+            sprint: true,
+            fire: true,
+            ability: true,
+            look: Vec2::ZERO,
+            look_keys: Vec2::ZERO,
+        }
+    }
+
     fn autoplay_input(&mut self, dt: f32) -> InputState {
         if std::env::var("RD_AUTOPLAY_IDLE").is_ok() {
             return InputState::default();
         }
-        if let Some(o) = &self.game.objective {
+        let objective = self.game.objective;
+        if let Some(o) = objective {
             if o.active && o.require_player && !o.player_present {
                 let to_center = o.center - self.game.player.pos;
                 let dist = (to_center.x * to_center.x + to_center.z * to_center.z).sqrt();
                 let target = if dist > 0.01 {
-                    o.center - to_center / dist * (o.radius * 0.65)
+                    let standoff = (o.radius - 0.6).max(0.8);
+                    o.center - to_center / dist * standoff
                 } else {
                     o.center
                 };
-                let d = target - self.game.player.pos;
-                let desired = d.x.atan2(-d.z);
-                let diff = (desired - self.game.player.yaw + std::f32::consts::PI)
-                    .rem_euclid(std::f32::consts::TAU)
-                    - std::f32::consts::PI;
-                let fwd = vec3(self.game.player.yaw.sin(), 0.0, -self.game.player.yaw.cos());
-                let blocked = self
-                    .world
-                    .point_blocked(self.game.player.pos + fwd * 1.2, 0.45);
-                return InputState {
-                    forward: if blocked { 0.0 } else { 1.0 },
-                    strafe: if blocked { 1.0 } else { 0.0 },
-                    jump: false,
-                    sprint: !blocked,
-                    fire: true,
-                    ability: true,
-                    look: Vec2::ZERO,
-                    look_keys: vec2(diff.signum(), 0.0),
-                };
+                return self.autoplay_move_toward(target);
             }
             if o.active && o.contested {
-                let d = o.center - self.game.player.pos;
-                let dist = (d.x * d.x + d.z * d.z).sqrt();
-                if dist > 2.0 {
-                    let desired = d.x.atan2(-d.z);
-                    let diff = (desired - self.game.player.yaw + std::f32::consts::PI)
-                        .rem_euclid(std::f32::consts::TAU)
-                        - std::f32::consts::PI;
-                    let fwd = vec3(self.game.player.yaw.sin(), 0.0, -self.game.player.yaw.cos());
-                    let blocked = self
-                        .world
-                        .point_blocked(self.game.player.pos + fwd * 1.2, 0.45);
-                    return InputState {
-                        forward: if blocked { 0.0 } else { 1.0 },
-                        strafe: if blocked { 1.0 } else { 0.0 },
-                        jump: false,
-                        sprint: !blocked,
-                        fire: true,
-                        ability: true,
-                        look: Vec2::ZERO,
-                        look_keys: vec2(diff.signum(), 0.0),
-                    };
+                // Hunt whatever is contesting the point instead of staring at
+                // the objective marker while Daleks camp behind cover.
+                let mut target = o.center;
+                let mut best = f32::INFINITY;
+                for e in &self.game.enemies {
+                    if e.spawn_t < 0.8 {
+                        continue;
+                    }
+                    let d = e.pos - self.game.player.pos;
+                    let dist2 = d.x * d.x + d.z * d.z;
+                    if dist2 < best {
+                        best = dist2;
+                        target = e.pos + vec3(0.0, 1.15, 0.0);
+                    }
                 }
+                return self.autoplay_move_toward(target);
             }
         }
         let mut input = InputState {
@@ -1158,8 +1188,30 @@ impl App {
                         if self.fps > 0.0 {
                             self.autoplay_fps_samples.push(self.fps);
                         }
+                        let debug = if std::env::var("RD_AUTOPLAY_DEBUG").is_ok() {
+                            let mut best = f32::INFINITY;
+                            let mut info = String::new();
+                            for e in &self.game.enemies {
+                                let d = (e.pos - self.game.player.pos).length();
+                                if d < best {
+                                    best = d;
+                                    info = format!(
+                                        " ek={} ed={:.1} ehp={:.0} epos=({:.1},{:.1},{:.1})",
+                                        e.kind.name(),
+                                        d,
+                                        e.hp,
+                                        e.pos.x,
+                                        e.pos.y,
+                                        e.pos.z
+                                    );
+                                }
+                            }
+                            info
+                        } else {
+                            String::new()
+                        };
                         println!(
-                            "AUTO t={:.1} fps={:.0} node={}/{} wave={} enemies={} hp={:.0} score={} kills={} bolts={} nearest={:.1} obj={:.0}/{:.0}{} pos=({:.1},{:.1},{:.1})",
+                            "AUTO t={:.1} fps={:.0} node={}/{} wave={} enemies={} hp={:.0} score={} kills={} bolts={} nearest={:.1} obj={:.0}/{:.0}{} pos=({:.1},{:.1},{:.1}){}",
                             self.autoplay_timer,
                             self.fps,
                             self.game.campaign_node,
@@ -1181,6 +1233,7 @@ impl App {
                             self.game.player.pos.x,
                             self.game.player.pos.y,
                             self.game.player.pos.z,
+                            debug,
                         );
                     }
                     let limit = std::env::var("RD_AUTOPLAY_SECS")
@@ -2235,7 +2288,7 @@ impl App {
             pal::WHITE,
         );
         ui::draw_wrapped(
-            "The beam is a hitscan weapon. Aim at the eyestalk for a damage bonus. Daleks are armoured: keep moving, use cargo crates for cover and watch for plasma bolts. The scanner at the bottom of the HUD tracks nearby Daleks and the objective. The Mini-Season adds crew choice, a deck map and defend/repair/escort/hack missions. The Engine Room vents erupt; clear the steam. Lister brings hull and fire rate; Rimmer brings resistance and a Q decoy; the Cat brings speed and a Q claw swipe; Kryten brings hull and a Q repair drone.",
+            "The beam is a hitscan weapon. Aim at the eyestalk for a damage bonus. Daleks are armoured: keep moving, use cargo crates for cover and watch for plasma bolts. The scanner at the bottom of the HUD tracks nearby Daleks and the objective. The Mini-Season adds crew choice, a deck map and defend/repair/escort/hack missions. Free the trapped Canary in the cargo bay. The Engine Room vents erupt; clear the steam. Lister brings hull and fire rate; Rimmer brings resistance and a Q decoy; the Cat brings speed and a Q claw swipe; Kryten brings hull and a Q repair drone.",
             left_x,
             top + 374.0,
             600.0,

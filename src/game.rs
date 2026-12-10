@@ -411,6 +411,8 @@ pub struct Game {
     pub engine_hazards: bool,
     vent_timer: f32,
     vent_warn: Option<(Vec3, f32)>,
+    pub rescue_pos: Option<Vec3>,
+    rescue_freed: bool,
     pub crew: Crew,
     pub ability_cd: f32,
     decoy: Option<Decoy>,
@@ -495,6 +497,8 @@ impl Game {
             engine_hazards: false,
             vent_timer: 6.0,
             vent_warn: None,
+            rescue_pos: None,
+            rescue_freed: false,
             crew: Crew::Lister,
             ability_cd: 0.0,
             decoy: None,
@@ -528,6 +532,11 @@ impl Game {
         self.engine_hazards = enabled;
         self.vent_timer = 6.0;
         self.vent_warn = None;
+    }
+
+    pub fn set_rescue_pos(&mut self, pos: Option<Vec3>) {
+        self.rescue_pos = pos;
+        self.rescue_freed = false;
     }
 
     fn apply_faction_presence(&mut self) {
@@ -756,7 +765,7 @@ impl Game {
         self.objective = if wave == DEFEND_WAVE {
             self.objective_anchor.map(|center| Objective {
                 center,
-                radius: 4.0,
+                radius: 5.0,
                 duration: 32.0,
                 elapsed: 0.0,
                 active: true,
@@ -830,6 +839,37 @@ impl Game {
                     o.verb = "DEFEND";
                     o.label = "NAVIGATION CONSOLE";
                 }
+            }
+            MissionKind::Rescue => {
+                let center = self
+                    .rescue_pos
+                    .or(self.objective_anchor)
+                    .unwrap_or(self.player.pos + vec3(0.0, 1.0, -4.0));
+                self.spawn_queue = vec![
+                    EnemyKind::Drone,
+                    EnemyKind::Drone,
+                    EnemyKind::Recon,
+                    EnemyKind::Silver,
+                    EnemyKind::Klingon,
+                ];
+                self.apply_faction_presence();
+                self.objective = Some(Objective {
+                    center,
+                    radius: 3.2,
+                    duration: 14.0,
+                    elapsed: 0.0,
+                    active: true,
+                    contested: false,
+                    require_player: true,
+                    player_present: false,
+                    verb: "RESCUE",
+                    label: "TRAPPED CANARY",
+                    moving: false,
+                    target: center,
+                    speed: 0.0,
+                });
+                self.rescue_freed = false;
+                self.push_toast("CUT THE CANARY FREE");
             }
             MissionKind::Escort => {
                 let (start, target) = self.escort_path.unwrap_or((
@@ -1141,8 +1181,19 @@ impl Game {
                         } else {
                             o.elapsed = o.duration;
                         }
-                    } else if !contested {
-                        o.elapsed = (o.elapsed + dt).min(o.duration);
+                    } else {
+                        let rate = if contested {
+                            if self.mission == Some(MissionKind::Rescue) {
+                                0.5
+                            } else {
+                                0.35
+                            }
+                        } else {
+                            1.0
+                        };
+                        if rate > 0.0 {
+                            o.elapsed = (o.elapsed + dt * rate).min(o.duration);
+                        }
                     }
                 }
                 if o.elapsed >= o.duration {
@@ -1157,11 +1208,34 @@ impl Game {
                 .as_ref()
                 .map(|o| o.label)
                 .unwrap_or("NAVIGATION CONSOLE");
-            self.push_toast(if self.enemies.is_empty() {
-                format!("{} SECURED", label)
+            let rescue = self.mission == Some(MissionKind::Rescue) && !self.rescue_freed;
+            if rescue {
+                self.rescue_freed = true;
+                self.score += 300;
+                self.player.health = (self.player.health + 15.0).min(self.player.max_health);
+                if let Some(pos) = self.rescue_pos {
+                    self.pickups.push(Pickup { pos, t: 0.0 });
+                    self.spawn_burst(
+                        pos + Vec3::Y,
+                        Color::new(1.0, 0.82, 0.3, 1.0),
+                        18,
+                        2.0,
+                        0.08,
+                        1.5,
+                    );
+                }
+                self.push_toast(if self.enemies.is_empty() {
+                    "CANARY FREED // +300 SCORE".to_string()
+                } else {
+                    "CANARY FREED // CLEAR REMAINING DALEKS".to_string()
+                });
             } else {
-                format!("{} SECURED // CLEAR REMAINING DALEKS", label)
-            });
+                self.push_toast(if self.enemies.is_empty() {
+                    format!("{} SECURED", label)
+                } else {
+                    format!("{} SECURED // CLEAR REMAINING DALEKS", label)
+                });
+            }
             audio.play(Sfx::Pickup);
         }
 
@@ -2540,6 +2614,20 @@ impl Game {
             gfx::draw_model(&assets.escort_drone, model, Color::new(1.0, 0.72, 0.2, 1.0));
         }
 
+        if let Some(pos) = self.rescue_pos.filter(|_| !self.rescue_freed) {
+            if self.mission == Some(MissionKind::Rescue)
+                && self.objective.as_ref().map_or(false, |o| o.active)
+            {
+                let bob = (self.time * 2.2).sin() * 0.015;
+                let to_player = self.player.pos - pos;
+                let yaw = to_player.x.atan2(to_player.z);
+                let model = Mat4::from_translation(pos + vec3(0.0, 0.02 + bob, 0.0))
+                    * Mat4::from_rotation_y(yaw)
+                    * Mat4::from_scale(Vec3::splat(1.0));
+                gfx::draw_model(&assets.canary, model, WHITE);
+            }
+        }
+
         for b in &self.bolts {
             let mut mb = MeshBuilder::new();
             let tail = b.pos - b.vel * 0.035;
@@ -2665,6 +2753,17 @@ impl Game {
                 size: 0.45,
                 color: Color::new(1.0, 0.72, 0.2, 0.28),
             });
+        }
+        if let Some(pos) = self.rescue_pos.filter(|_| !self.rescue_freed) {
+            if self.mission == Some(MissionKind::Rescue)
+                && self.objective.as_ref().map_or(false, |o| o.active)
+            {
+                items.push(Billboard {
+                    pos: pos + Vec3::Y * 1.95,
+                    size: 0.34,
+                    color: Color::new(1.0, 0.82, 0.25, 0.30),
+                });
+            }
         }
         if let Some((pos, t)) = self.vent_warn {
             let pulse = (t * 8.0).sin().abs() * 0.25 + 0.45;

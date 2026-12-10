@@ -2217,6 +2217,83 @@ pub fn build_rimmer_decoy() -> Mesh {
     b.dynamic_mesh(None)
 }
 
+/// A Red Dwarf Canary survivor in yellow overalls and a hard hat, about
+/// 1.9 m tall with the hat, origin at the feet and facing +Z.
+pub fn build_canary() -> Mesh {
+    let mut b = MeshBuilder::new();
+    let yellow = col(206, 158, 42);
+    let yellow_dark = col(150, 108, 24);
+    let yellow_light = col(236, 196, 78);
+    let skin = col(196, 154, 116);
+    let skin_dark = col(152, 112, 82);
+    let boot = col(48, 40, 32);
+    let belt = col(72, 66, 54);
+    let badge = Color::new(0.9, 0.22, 0.12, 1.0);
+
+    for side in [-1.0f32, 1.0] {
+        b.box_full(vec3(side * 0.13, 0.07, 0.03), vec3(0.18, 0.14, 0.30), boot);
+        b.box_full(vec3(side * 0.13, 0.46, 0.0), vec3(0.16, 0.70, 0.18), yellow);
+        b.box_full(
+            vec3(side * 0.13, 0.58, 0.095),
+            vec3(0.12, 0.16, 0.02),
+            yellow_dark,
+        );
+    }
+
+    b.box_full(vec3(0.0, 1.13, 0.0), vec3(0.46, 0.58, 0.26), yellow);
+    b.box_full(vec3(0.0, 1.24, 0.14), vec3(0.30, 0.34, 0.03), yellow_light);
+    b.box_full(vec3(0.0, 1.28, 0.165), vec3(0.18, 0.12, 0.02), yellow_dark);
+    b.box_full(vec3(0.0, 0.84, 0.0), vec3(0.48, 0.10, 0.28), belt);
+    b.box_full(vec3(0.0, 0.84, 0.15), vec3(0.10, 0.08, 0.03), yellow_light);
+
+    for side in [-1.0f32, 1.0] {
+        b.box_full(
+            vec3(side * 0.14, 1.18, 0.145),
+            vec3(0.10, 0.44, 0.03),
+            yellow_dark,
+        );
+        b.box_full(vec3(side * 0.31, 1.12, 0.0), vec3(0.12, 0.48, 0.14), yellow);
+        b.sphere_smooth(vec3(side * 0.31, 0.84, 0.0), 0.07, 8, 4, skin, false);
+    }
+
+    b.cylinder_smooth_between(
+        vec3(0.0, 1.42, 0.0),
+        vec3(0.0, 1.51, 0.0),
+        0.07,
+        8,
+        skin_dark,
+        false,
+    );
+    b.sphere_smooth(vec3(0.0, 1.60, 0.0), 0.14, 10, 6, skin, false);
+    for side in [-1.0f32, 1.0] {
+        b.box_full(
+            vec3(side * 0.055, 1.625, 0.13),
+            vec3(0.028, 0.028, 0.02),
+            boot,
+        );
+    }
+
+    b.cylinder_smooth_between(
+        vec3(0.0, 1.725, 0.0),
+        vec3(0.0, 1.75, 0.0),
+        0.205,
+        14,
+        yellow_light,
+        false,
+    );
+    b.sphere_smooth(vec3(0.0, 1.75, 0.0), 0.15, 10, 5, yellow, false);
+    b.box_full(vec3(0.0, 1.79, 0.0), vec3(0.05, 0.06, 0.27), yellow_dark);
+    b.box_full(vec3(0.0, 1.78, 0.17), vec3(0.10, 0.08, 0.07), belt);
+    b.box_full(
+        vec3(0.0, 1.78, 0.21),
+        vec3(0.07, 0.05, 0.015),
+        Color::new(1.0, 0.9, 0.55, 1.0),
+    );
+    b.box_full(vec3(0.10, 1.30, 0.165), vec3(0.07, 0.07, 0.01), badge);
+
+    b.dynamic_mesh(None)
+}
+
 // ---------------------------------------------------------------------------
 // Romulan scout and commander (Star Trek TOS homage)
 // ---------------------------------------------------------------------------
@@ -3541,6 +3618,20 @@ mod tests {
             phaser.indices.len() / 3
         );
         assert!(phaser.vertices.len() <= u16::MAX as usize);
+    }
+
+    #[test]
+    fn canary_mesh_fits_the_budget() {
+        let canary = build_canary();
+        let tris = canary.indices.len() / 3;
+        println!(
+            "{:<22} {:>6} verts {:>6} tris",
+            "CANARY",
+            canary.vertices.len(),
+            tris
+        );
+        assert!(canary.vertices.len() <= u16::MAX as usize);
+        assert!(tris < 2_000, "Canary triangle budget exceeded");
     }
 
     #[test]

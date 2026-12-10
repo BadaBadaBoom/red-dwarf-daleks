@@ -119,9 +119,11 @@ impl Crew {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum MissionKind {
+    #[allow(dead_code)]
     Survive,
     Defend,
     Repair,
+    Rescue,
     Escort,
     Hack,
     Boss,
@@ -133,6 +135,7 @@ impl MissionKind {
             MissionKind::Survive => "SURVIVE",
             MissionKind::Defend => "DEFEND",
             MissionKind::Repair => "REPAIR",
+            MissionKind::Rescue => "RESCUE",
             MissionKind::Escort => "ESCORT",
             MissionKind::Hack => "HACK",
             MissionKind::Boss => "EXTERMINATE",
@@ -192,9 +195,9 @@ impl CampaignNode {
         match step {
             0 => Self {
                 arena: CampaignArena::CargoBay,
-                mission: MissionKind::Survive,
+                mission: MissionKind::Rescue,
                 title: "CARGO BAY 3",
-                subtitle: "SURVIVE THE BOARDING PARTY",
+                subtitle: "RESCUE THE TRAPPED CANARY",
                 wave: 1,
             },
             1 => match branch.unwrap_or(Branch::DriveRoom) {
@@ -404,7 +407,10 @@ mod tests {
     fn campaign_route_advances_through_five_nodes() {
         let mut c = Campaign::new(42);
         assert_eq!(c.step, 0);
-        assert_eq!(c.node().mission, MissionKind::Survive);
+        assert_eq!(c.node().mission, MissionKind::Rescue);
+        assert_eq!(c.node().title, "CARGO BAY 3");
+        assert_eq!(c.node().subtitle, "RESCUE THE TRAPPED CANARY");
+        assert_eq!(c.node().mission.title(), "RESCUE");
         c.advance();
         assert_eq!(c.step, 1);
         assert!(c.next_is_branch());
