@@ -248,7 +248,7 @@ pub struct Campaign {
     pub health: f32,
     pub max_health: f32,
     pub run_time: f32,
-    pub picks: [u8; 9],
+    pub picks: [u8; 13],
     pub tribbles_petted: u32,
     pub tribbles_popped: u32,
     pub tribbles_absorbed: u32,
@@ -270,7 +270,7 @@ impl Campaign {
             health: max_health,
             max_health,
             run_time: 0.0,
-            picks: [0; 9],
+            picks: [0; 13],
             tribbles_petted: 0,
             tribbles_popped: 0,
             tribbles_absorbed: 0,
@@ -330,7 +330,7 @@ impl Campaign {
         let text = fs::read_to_string(dir.join("campaign.cfg")).ok()?;
         let mut c = Campaign::new(0);
         let mut seen_version = false;
-        let mut picks = [0u8; 9];
+        let mut picks = [0u8; 13];
         let mut route = Vec::new();
         for line in text.lines() {
             let mut parts = line.splitn(2, '=');
@@ -349,7 +349,7 @@ impl Campaign {
                 "max_health" => c.max_health = val.parse::<f32>().unwrap_or(100.0),
                 "run_time" => c.run_time = val.parse().unwrap_or(0.0),
                 "picks" => {
-                    for (i, v) in val.split(',').take(9).enumerate() {
+                    for (i, v) in val.split(',').take(13).enumerate() {
                         picks[i] = v.parse().unwrap_or(0);
                     }
                 }

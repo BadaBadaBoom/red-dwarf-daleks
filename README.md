@@ -33,8 +33,8 @@ embedded UI font; every game asset is generated in code.)
   patrols, a “STARFLEET SURPLUS” placard in the cargo bay, and a **Faction
   Presence** setting (Off / Cameo / Full Cold War) in Settings.
 - **Between-wave upgrade draft**: choose one of three stacked field upgrades (damage,
-  fire rate, piercing, explosive rounds, speed, armour, damage resistance, crits or
-  repair-on-kill) to shape each run.
+  fire rate, piercing, explosive rounds, speed, armour, damage resistance, crits,
+  repair-on-kill, plus class-specific cards for each crew member) to shape each run.
 - **Dalek enemies**: bronze drones, silver Daleks, Special Weapons Daleks, fast
   self-destructing Recon Daleks, mortar-lobbing Heavy Weapons Daleks, shield-bearing
   Sentinel Daleks and laser-sighting Marksman Daleks, plus a Supreme Dalek boss that

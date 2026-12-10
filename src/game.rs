@@ -28,7 +28,9 @@ pub struct Loadout {
     pub crit: f32,
     pub lifesteal: f32,
     pub resist: f32,
-    pub picked: [u8; 9],
+    pub ability_cd_mul: f32,
+    pub drone_bonus: f32,
+    pub picked: [u8; 13],
 }
 
 impl Default for Loadout {
@@ -42,7 +44,9 @@ impl Default for Loadout {
             crit: 0.0,
             lifesteal: 0.0,
             resist: 0.0,
-            picked: [0; 9],
+            ability_cd_mul: 1.0,
+            drone_bonus: 0.0,
+            picked: [0; 13],
         }
     }
 }
@@ -548,9 +552,14 @@ impl Game {
     }
 
     pub fn roll_draft(&mut self) {
-        let mut pool = Upgrade::ALL;
+        let mut pool: Vec<Upgrade> = Upgrade::ALL
+            .into_iter()
+            .filter(|up| up.class().map_or(true, |c| c == self.crew))
+            .collect();
         self.rng.shuffle(&mut pool);
-        self.draft = [pool[0], pool[1], pool[2]];
+        if pool.len() >= 3 {
+            self.draft = [pool[0], pool[1], pool[2]];
+        }
         self.draft_active = true;
     }
 
@@ -587,11 +596,23 @@ impl Game {
             Upgrade::AblativeMesh => self.loadout.resist = (self.loadout.resist + 0.15).min(0.65),
             Upgrade::Targeting => self.loadout.crit = (self.loadout.crit + 0.10).min(0.60),
             Upgrade::Nanorepair => self.loadout.lifesteal += 4.0,
+            Upgrade::LagerLuck => {
+                self.loadout.crit = (self.loadout.crit + 0.10).min(0.60);
+                self.loadout.damage += 0.05;
+            }
+            Upgrade::HoloMatrix => {
+                self.loadout.ability_cd_mul = (self.loadout.ability_cd_mul * 0.75).max(0.35);
+            }
+            Upgrade::NineLives => {
+                self.loadout.ability_cd_mul = (self.loadout.ability_cd_mul * 0.65).max(0.35);
+                self.loadout.speed = (self.loadout.speed + 0.05).min(1.72);
+            }
+            Upgrade::NaniteSuite => self.loadout.drone_bonus += 1.5,
         }
         self.loadout.picked[up.index()] += 1;
     }
 
-    pub fn restore_picks(&mut self, picks: &[u8; 9]) {
+    pub fn restore_picks(&mut self, picks: &[u8; 13]) {
         for up in Upgrade::ALL {
             for _ in 0..picks[up.index()] {
                 self.apply_upgrade_silent(up);
@@ -629,13 +650,13 @@ impl Game {
                     }
                 }
                 self.decoy = Some(Decoy { pos, life: 6.0 });
-                self.ability_cd = 16.0;
+                self.ability_cd = 16.0 * self.loadout.ability_cd_mul;
                 self.push_toast("RIMMER: HOLOGRAM DECOY DEPLOYED");
                 audio.play_scaled(Sfx::Spawn, 0.7);
             }
             Crew::Cat => {
                 self.cat_claw(audio);
-                self.ability_cd = 6.0;
+                self.ability_cd = 6.0 * self.loadout.ability_cd_mul;
             }
             Crew::Kryten => {
                 if self.drone.is_some() {
@@ -645,7 +666,7 @@ impl Game {
                     life: 6.0,
                     tick: 0.0,
                 });
-                self.ability_cd = 20.0;
+                self.ability_cd = 20.0 * self.loadout.ability_cd_mul;
                 self.push_toast("KRYTEN: REPAIR DRONE DEPLOYED");
                 audio.play_scaled(Sfx::Spawn, 0.8);
             }
@@ -898,7 +919,7 @@ impl Game {
             d.tick -= dt;
             if d.tick <= 0.0 {
                 d.tick = 0.5;
-                drone_heal = 2.5;
+                drone_heal = 2.5 + self.loadout.drone_bonus;
             }
             drone_dead = d.life <= 0.0;
         }
