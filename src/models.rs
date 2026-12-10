@@ -1647,6 +1647,28 @@ pub fn build_medkit() -> Mesh {
     b.dynamic_mesh(None)
 }
 
+/// A small Starfleet salvage crate: gold shell, dark straps and a white
+/// delta panel on the front.
+pub fn build_salvage_crate() -> Mesh {
+    let mut b = MeshBuilder::new();
+    let gold = col(198, 152, 48);
+    let gold_light = col(232, 188, 78);
+    let dark = col(78, 60, 24);
+    let white = col(226, 226, 214);
+    let glow = Color::new(1.0, 0.82, 0.35, 1.0);
+
+    b.box_full(vec3(0.0, 0.20, 0.0), vec3(0.50, 0.40, 0.42), gold);
+    b.box_full(vec3(0.0, 0.405, 0.0), vec3(0.52, 0.03, 0.44), gold_light);
+    for x in [-0.17f32, 0.17] {
+        b.box_full(vec3(x, 0.20, 0.0), vec3(0.045, 0.41, 0.43), dark);
+    }
+    b.box_full(vec3(0.0, 0.20, 0.212), vec3(0.30, 0.20, 0.01), white);
+    b.box_full(vec3(0.0, 0.235, 0.218), vec3(0.055, 0.12, 0.012), gold);
+    b.box_full(vec3(-0.055, 0.275, 0.218), vec3(0.11, 0.035, 0.012), gold);
+    b.box_full(vec3(0.0, 0.04, 0.212), vec3(0.32, 0.018, 0.012), glow);
+    b.dynamic_mesh(None)
+}
+
 // ---------------------------------------------------------------------------
 // Klingon warrior (Star Trek TOS homage cameo)
 // ---------------------------------------------------------------------------
@@ -3632,6 +3654,14 @@ mod tests {
         );
         assert!(canary.vertices.len() <= u16::MAX as usize);
         assert!(tris < 2_000, "Canary triangle budget exceeded");
+    }
+
+    #[test]
+    fn salvage_crate_fits_the_budget() {
+        let crate_mesh = build_salvage_crate();
+        let tris = crate_mesh.indices.len() / 3;
+        assert!(crate_mesh.vertices.len() <= u16::MAX as usize);
+        assert!(tris < 1_000, "salvage crate triangle budget exceeded");
     }
 
     #[test]

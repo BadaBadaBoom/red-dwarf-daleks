@@ -187,6 +187,7 @@ struct RepairDrone {
 struct Pickup {
     pos: Vec3,
     t: f32,
+    salvage: bool,
 }
 
 struct Particle {
@@ -1257,7 +1258,11 @@ impl Game {
                 self.score += 300;
                 self.player.health = (self.player.health + 15.0).min(self.player.max_health);
                 if let Some(pos) = self.rescue_pos {
-                    self.pickups.push(Pickup { pos, t: 0.0 });
+                    self.pickups.push(Pickup {
+                        pos,
+                        t: 0.0,
+                        salvage: false,
+                    });
                     self.spawn_burst(
                         pos + Vec3::Y,
                         Color::new(1.0, 0.82, 0.3, 1.0),
@@ -1653,6 +1658,13 @@ impl Game {
             self.push_toast(format!("{} DESTROYED +{}", e.kind.name(), gained));
         } else {
             self.faction_kills += 1;
+            if self.rng.chance(0.55) {
+                self.pickups.push(Pickup {
+                    pos: e.pos,
+                    t: 0.0,
+                    salvage: true,
+                });
+            }
         }
         let dist = (e.pos - self.player.pos).length();
         audio.play_scaled(Sfx::Explosion, att(dist));
@@ -1675,6 +1687,7 @@ impl Game {
                 self.pickups.push(Pickup {
                     pos: e.pos + vec3(if i == 0 { -0.6 } else { 0.6 }, 0.0, 0.0),
                     t: i as f32,
+                    salvage: false,
                 });
             }
         } else {
@@ -1695,7 +1708,11 @@ impl Game {
                 -0.4,
             );
             if self.rng.chance(0.28) {
-                self.pickups.push(Pickup { pos: e.pos, t: 0.0 });
+                self.pickups.push(Pickup {
+                    pos: e.pos,
+                    t: 0.0,
+                    salvage: false,
+                });
             }
         }
         self.shake = (self.shake + 0.12).min(0.4);
@@ -2373,22 +2390,37 @@ impl Game {
         while i < self.pickups.len() {
             self.pickups[i].t += dt;
             let d = self.pickups[i].pos - self.player.pos;
+            let salvage = self.pickups[i].salvage;
             if (d.x * d.x + d.z * d.z).sqrt() < 1.2
                 && self.player.alive
-                && self.player.health < self.player.max_health
+                && (salvage || self.player.health < self.player.max_health)
             {
                 let pos = self.pickups[i].pos;
-                self.player.health = (self.player.health + 28.0).min(self.player.max_health);
-                self.spawn_burst(
-                    pos + vec3(0.0, 0.4, 0.0),
-                    Color::new(0.4, 1.0, 0.55, 1.0),
-                    18,
-                    2.5,
-                    0.09,
-                    1.0,
-                );
-                self.pickups.swap_remove(i);
-                self.push_toast("HULL PATCH +28");
+                if salvage {
+                    self.score += 150;
+                    self.spawn_burst(
+                        pos + vec3(0.0, 0.4, 0.0),
+                        Color::new(1.0, 0.8, 0.3, 1.0),
+                        20,
+                        2.6,
+                        0.08,
+                        1.0,
+                    );
+                    self.pickups.swap_remove(i);
+                    self.push_toast("STARFLEET SALVAGE +150");
+                } else {
+                    self.player.health = (self.player.health + 28.0).min(self.player.max_health);
+                    self.spawn_burst(
+                        pos + vec3(0.0, 0.4, 0.0),
+                        Color::new(0.4, 1.0, 0.55, 1.0),
+                        18,
+                        2.5,
+                        0.09,
+                        1.0,
+                    );
+                    self.pickups.swap_remove(i);
+                    self.push_toast("HULL PATCH +28");
+                }
                 audio.play(Sfx::Pickup);
             } else {
                 i += 1;
@@ -2783,7 +2815,12 @@ impl Game {
             let model = Mat4::from_translation(p.pos + vec3(0.0, 0.22 + bob, 0.0))
                 * Mat4::from_rotation_y(self.time * 1.8 + p.t * 2.0)
                 * Mat4::from_scale(Vec3::splat(1.0));
-            gfx::draw_model(&assets.medkit, model, WHITE);
+            let mesh = if p.salvage {
+                &assets.salvage
+            } else {
+                &assets.medkit
+            };
+            gfx::draw_model(mesh, model, WHITE);
         }
 
         self.tribbles.draw(self.time);
@@ -2948,7 +2985,11 @@ impl Game {
             items.push(Billboard {
                 pos: p.pos + vec3(0.0, 0.05, 0.0),
                 size: 0.55,
-                color: Color::new(0.3, 1.0, 0.45, 0.16),
+                color: if p.salvage {
+                    Color::new(1.0, 0.8, 0.3, 0.18)
+                } else {
+                    Color::new(0.3, 1.0, 0.45, 0.16)
+                },
             });
         }
         if let Some(d) = &self.decoy {
@@ -3361,6 +3402,19 @@ impl Game {
             5.2,
             crate::gfx::pal::RED,
         );
+        let mut hostile_y = 112.0;
+        for (i, name) in ["KLINGON", "ROMULAN", "GORN"].iter().enumerate() {
+            if self.trek_hostile[i] {
+                crate::font::stencil_text(
+                    &format!("{} HOSTILE", name),
+                    w - 270.0,
+                    hostile_y,
+                    1.3,
+                    crate::gfx::pal::RED,
+                );
+                hostile_y += 18.0;
+            }
+        }
         crate::font::stencil_text(
             self.arena_label,
             44.0,

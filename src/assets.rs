@@ -22,6 +22,7 @@ pub struct Assets {
     #[allow(dead_code)]
     pub escort_drone: Mesh,
     pub canary: Mesh,
+    pub salvage: Mesh,
 }
 
 impl Assets {
@@ -42,6 +43,7 @@ impl Assets {
             kryten_drone: models::build_kryten_drone(),
             escort_drone: models::build_escort_drone(),
             canary: models::build_canary(),
+            salvage: models::build_salvage_crate(),
         }
     }
 }

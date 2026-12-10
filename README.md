@@ -34,7 +34,8 @@ embedded UI font; every game asset is generated in code.)
   patrols, a “STARFLEET SURPLUS” placard in the cargo bay, and a **Faction
   Presence** setting (Off / Cameo / Full Cold War) in Settings. Patrols trade
   fire with nearby Daleks first, then turn on you once the Daleks are gone.
-  Shoot one and its whole faction turns hostile for the rest of the run.
+  Shoot one and its whole faction turns hostile for the rest of the run. Faction
+  kills sometimes leave a gold Starfleet salvage crate worth 150 points.
 - **Between-wave upgrade draft**: choose one of three stacked field upgrades (damage,
   fire rate, piercing, explosive rounds, speed, armour, damage resistance, crits,
   repair-on-kill, plus class-specific cards for each crew member) to shape each run.
