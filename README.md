@@ -4,7 +4,7 @@
 
 A small first-person 3D shooter written in Rust with [macroquad](https://macroquad.rs/).
 You are the last crew member on the mining ship *Red Dwarf*. A Dalek boarding pod has
-breached the ship, and you must hold one of three arenas for five assault waves
+breached the ship, and you must hold one of four arenas for five assault waves
 before the drive room can vent the incursion. In the Drive Room, the Daleks converge
 on the navigation console during the second wave — hold it for 32 seconds or lose the
 ship's guidance system.
@@ -20,17 +20,18 @@ embedded UI font; every game asset is generated in code.)
 
 ## Features
 
-- **Wave-based FPS combat** across three procedural arenas: the cargo bay, the
-  Drive Room and the Observation Deck.
-- **Mini-Season campaign**: choose Lister, follow a three-node deck map and complete
-  Survive, Defend and Repair missions. Checkpoints save between nodes, and the route
-  branches at node two.
-- **Crew select**: Lister and Rimmer are playable now. Lister brings +10 hull and
-  +5% fire rate; Rimmer brings +15% damage resistance and a deployable **Q**
-  hologram decoy. The Cat and Kryten are visible as future crew.
-- **Starfleet Salvage**: a TOS homage layer with a Klingon patrol, a “STARFLEET
-  SURPLUS” placard in the cargo bay, and a **Faction Presence** setting
-  (Off / Cameo / Full Cold War) in Settings.
+- **Wave-based FPS combat** across four procedural arenas: the cargo bay, the
+  Drive Room, the Observation Deck and the Engine Room.
+- **Mini-Season campaign**: choose a crew member, follow a five-node deck map and
+  complete Survive, Defend, Repair and Escort missions before the Engine Room
+  finale. Checkpoints save between nodes, and the route branches at node two.
+- **Crew select**: Lister, Rimmer, the Cat and Kryten are all playable.
+  Lister brings hull and fire rate; Rimmer brings damage resistance and a **Q**
+  hologram decoy; the Cat brings speed and a **Q** claw swipe; Kryten brings hull
+  and a **Q** repair drone.
+- **Starfleet Salvage**: a TOS-inspired layer with Klingon, Romulan and Gorn
+  patrols, a “STARFLEET SURPLUS” placard in the cargo bay, and a **Faction
+  Presence** setting (Off / Cameo / Full Cold War) in Settings.
 - **Between-wave upgrade draft**: choose one of three stacked field upgrades (damage,
   fire rate, piercing, explosive rounds, speed, armour, damage resistance, crits or
   repair-on-kill) to shape each run.
@@ -46,7 +47,7 @@ embedded UI font; every game asset is generated in code.)
   contest it, and reinforcements arrive until the console is secured.
 - **Combo scoring**: chain kills quickly to build a score multiplier; taking damage
   cuts it back down.
-- **Proximity scanner**: the bottom-centre HUD radar tracks nearby Daleks, the
+- **Proximity scanner**: the bottom-centre HUD radar tracks nearby hostiles, the
   navigation console and the current objective.
 - **TOS-style Type-II phaser** view model, hitscan beam, recoil, muzzle flash and a
   bonus for hitting the eyestalk. Missed beams ricochet visibly off walls, posts and
@@ -86,9 +87,10 @@ good starting point at 1080p.
 
 The title screen offers two ways to play:
 
-- **MINI-SEASON** — the campaign prototype: choose Lister, follow the deck map through
-  Cargo Bay → Drive Room or Observation Deck → Bridge, and complete the missions.
-  Checkpoints save between nodes; select MINI-SEASON again to continue.
+- **MINI-SEASON** — the campaign prototype: choose a crew member, follow the deck
+  map through Cargo Bay → Drive Room or Observation Deck → Escort → Engine Room →
+  Supreme Dalek finale, and complete the missions. Checkpoints save between nodes;
+  select MINI-SEASON again to continue.
 - **FREE PLAY** — the original five-wave arena rotation.
 
 On hybrid-graphics laptops, launch through `prime-run` to use the discrete GPU:
@@ -124,7 +126,7 @@ Measured frame rates and the test method are in
 | Arrow keys | Look in combat; navigate menus |
 | `Enter` / `Space` | Confirm menus; install the highlighted upgrade |
 | `1` `2` `3` between waves | Install that field upgrade |
-| `Q` | Rimmer: deploy a hologram decoy |
+| `Q` | Class ability: Rimmer decoy, Cat claw swipe, Kryten repair drone |
 | `←` / `→` in Settings | Adjust values |
 
 Mouse look uses relative movement and is the primary way to aim; the arrow keys are a
@@ -145,10 +147,11 @@ seconds.
 | --- | --- |
 | ![Observation Deck](screenshots/gameplay.jpg) | ![Starfleet Salvage](screenshots/salvage.jpg) |
 | ![Crew select](screenshots/crew_select.jpg) | ![Deck map](screenshots/deck_map.jpg) |
-| ![Hologram decoy](screenshots/hologram_decoy.jpg) | ![Cargo bay](screenshots/cargo_bay.jpg) |
-| ![Console defence](screenshots/objective.jpg) | ![Field manual](screenshots/help.jpg) |
-| ![Intermission draft](screenshots/intermission.jpg) | ![Victory](screenshots/victory.jpg) |
-| ![Settings](screenshots/settings.jpg) | ![Game over](screenshots/game_over.jpg) |
+| ![Engine Room](screenshots/engine_room.jpg) | ![Hologram decoy](screenshots/hologram_decoy.jpg) |
+| ![Cargo bay](screenshots/cargo_bay.jpg) | ![Console defence](screenshots/objective.jpg) |
+| ![Field manual](screenshots/help.jpg) | ![Intermission draft](screenshots/intermission.jpg) |
+| ![Victory](screenshots/victory.jpg) | ![Settings](screenshots/settings.jpg) |
+| ![Game over](screenshots/game_over.jpg) | |
 
 ## How it is put together
 
@@ -158,10 +161,10 @@ seconds.
 | `src/campaign.rs` | Mini-Season crew, deck-map route, mission definitions and checkpoint save |
 | `src/game.rs` | Player, enemy AI, projectiles, ricochets, waves, upgrades, objectives, crew abilities, scoring, HUD |
 | `src/upgrades.rs` | Field-upgrade definitions and card presentation data |
-| `src/world.rs` | Procedural cargo-bay and Drive Room layouts, crates, collision, raycasting, spawn markers |
-| `src/models.rs` | EnemyKind/Faction taxonomy, Dalek variants, Klingon warrior, Rimmer decoy, phaser and medkit meshes |
+| `src/world.rs` | Procedural cargo-bay, Drive Room, Observation Deck and Engine Room layouts, collision, raycasting, spawn markers |
+| `src/models.rs` | EnemyKind/Faction taxonomy, Dalek variants, Klingon/Romulan/Gorn, drones, Rimmer decoy, phaser and medkit meshes |
 | `src/gfx.rs` | Mesh builder, vertex lighting, transformed model drawing, billboards |
-| `src/textures.rs` | Pixel-generated metal, grating, crates, signage, starfield, glow and vignette maps |
+| `src/textures.rs` | Pixel-generated metal, grating, crates, signage, starfield, engine-room textures, glow and vignette maps |
 | `src/audio.rs` | Procedural 1970s rock loop, ambient engine loop, all SFX, WAV encoding |
 | `src/font.rs` | Hand-drawn 5×7 stencil/dot-matrix font and in-texture stamping |
 | `src/ui.rs` | Menu widget, panels, scanlines, starfield, 2D Dalek schematic |
@@ -194,10 +197,11 @@ RD_CAPTURE_DIR=/tmp/rd-shots cargo run --release
 # Launch in a specific window size instead of fullscreen.
 RD_WINDOWED=1 RD_WINDOW_SIZE=1280x720 cargo run --release
 
-# Force a run to start in the Drive Room, cargo bay or Observation Deck.
+# Force a run to start in a specific arena.
 RD_ARENA=drive cargo run --release
 RD_ARENA=cargo cargo run --release
 RD_ARENA=observation cargo run --release
+RD_ARENA=engine cargo run --release
 
 # Show the in-game FPS counter without changing the saved setting.
 RD_SHOW_FPS=1 cargo run --release
@@ -214,8 +218,13 @@ RD_AUTOPLAY=1 RD_AUTOPLAY_GOD=1 RD_AUTOPLAY_SECS=90 cargo run --release
 # Let the bot play the Mini-Season; force the Observation/Repair route if desired.
 RD_AUTOPLAY=1 RD_CAMPAIGN=1 RD_CAMPAIGN_BRANCH=observation cargo run --release
 
-# Force Rimmer for the Mini-Season bot.
+# Force a crew member for the Mini-Season bot.
 RD_AUTOPLAY=1 RD_CAMPAIGN=1 RD_CAMPAIGN_CREW=rimmer cargo run --release
+RD_AUTOPLAY=1 RD_CAMPAIGN=1 RD_CAMPAIGN_CREW=cat cargo run --release
+RD_AUTOPLAY=1 RD_CAMPAIGN=1 RD_CAMPAIGN_CREW=kryten cargo run --release
+
+# Jump straight to the Engine Room finale (steps 0-4).
+RD_AUTOPLAY=1 RD_CAMPAIGN=1 RD_CAMPAIGN_STEP=4 cargo run --release
 
 # Control the TOS faction cameo without changing saved settings.
 RD_FACTION_PRESENCE=off cargo run --release

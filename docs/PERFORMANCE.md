@@ -45,7 +45,9 @@ does not change its performance much.
 ## Windowed 1280×720
 
 Under a fixed 1280×720 output, the HD 620 settles around 60 FPS in combat
-after the first wave; the 940MX is vsync-capped at 60. With vsync disabled the
+after the first wave; the 940MX is vsync-capped at 60. A full five-node
+Mini-Season run on the 940MX (Kryten, Observation/Repair route, Engine Room
+finale) finished at a 61 FPS median with 61 kills. With vsync disabled the
 940MX reaches 120–150 FPS depending on the arena.
 
 ## What the renderer does to keep up
