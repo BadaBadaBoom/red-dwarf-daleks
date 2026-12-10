@@ -32,7 +32,8 @@ embedded UI font; every game asset is generated in code.)
   when the hull is critical.
 - **Starfleet Salvage**: a TOS-inspired layer with Klingon, Romulan and Gorn
   patrols, a “STARFLEET SURPLUS” placard in the cargo bay, and a **Faction
-  Presence** setting (Off / Cameo / Full Cold War) in Settings.
+  Presence** setting (Off / Cameo / Full Cold War) in Settings. Patrols trade
+  fire with nearby Daleks first, then turn on you once the Daleks are gone.
 - **Between-wave upgrade draft**: choose one of three stacked field upgrades (damage,
   fire rate, piercing, explosive rounds, speed, armour, damage resistance, crits,
   repair-on-kill, plus class-specific cards for each crew member) to shape each run.
@@ -142,6 +143,8 @@ detonate, while Heavy Weapons Daleks lob arcing mortars. Sentinel Daleks shield 
 front — flank them or hit the eyestalk. Marksman Daleks paint a red laser before
 firing; keep moving. Phaser misses leave a visible ricochet tracer and sparks. Tribbles
 are harmless: pet them for a small score bonus, and they can soak a stray Dalek bolt.
+Klingon, Romulan and Gorn patrols shoot the Daleks first; when the Daleks are gone,
+they turn their guns on you.
 Hull patches restore 28 integrity; the bay restores 22 between waves. Choose an
 upgrade after every wave and survive all five to win. In the Drive Room, keep Daleks
 out of the navigation console's 5 m capture ring during wave 2 for 32 seconds; progress

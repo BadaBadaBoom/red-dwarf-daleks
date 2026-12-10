@@ -5,7 +5,7 @@ use crate::assets::Assets;
 use crate::audio::{Audio, Sfx};
 use crate::campaign::{Crew, MissionKind};
 use crate::gfx::{self, Billboard, MeshBuilder, with_alpha};
-use crate::models::EnemyKind;
+use crate::models::{EnemyKind, Faction};
 use crate::rng::Rng;
 use crate::settings::{Difficulty, FactionPresence, RunStats};
 use crate::tribbles::{TribbleEvent, TribbleSystem};
@@ -162,6 +162,7 @@ struct Bolt {
     life: f32,
     gravity: f32,
     aoe: f32,
+    trek: bool,
 }
 
 /// A short-lived tracer that sprays off a surface when a phaser beam misses.
@@ -376,6 +377,8 @@ pub struct Game {
     spawn_timer: f32,
     pub score: u32,
     pub kills: u32,
+    pub faction_kills: u32,
+    pub faction_shots: u32,
     pub run_time: f32,
     pub shake: f32,
     shake_offset: Vec3,
@@ -459,6 +462,8 @@ impl Game {
             spawn_timer: 0.0,
             score: 0,
             kills: 0,
+            faction_kills: 0,
+            faction_shots: 0,
             run_time: 0.0,
             shake: 0.0,
             shake_offset: Vec3::ZERO,
@@ -1568,21 +1573,33 @@ impl Game {
     }
 
     fn kill_enemy(&mut self, idx: usize, audio: &Audio) {
+        self.kill_enemy_credit(idx, audio, true);
+    }
+
+    fn kill_enemy_uncredited(&mut self, idx: usize, audio: &Audio) {
+        self.kill_enemy_credit(idx, audio, false);
+    }
+
+    fn kill_enemy_credit(&mut self, idx: usize, audio: &Audio, credit: bool) {
         if idx >= self.enemies.len() {
             return;
         }
         let e = self.enemies.swap_remove(idx);
         let stats = kind_stats(e.kind);
-        self.kills += 1;
-        self.combo = (self.combo + 0.15).min(5.0);
-        self.combo_timer = 3.0;
-        let gained = (stats.score as f32 * self.combo) as u32;
-        self.score += gained;
-        if self.loadout.lifesteal > 0.0 {
-            self.player.health =
-                (self.player.health + self.loadout.lifesteal).min(self.player.max_health);
+        if credit {
+            self.kills += 1;
+            self.combo = (self.combo + 0.15).min(5.0);
+            self.combo_timer = 3.0;
+            let gained = (stats.score as f32 * self.combo) as u32;
+            self.score += gained;
+            if self.loadout.lifesteal > 0.0 {
+                self.player.health =
+                    (self.player.health + self.loadout.lifesteal).min(self.player.max_health);
+            }
+            self.push_toast(format!("{} DESTROYED +{}", e.kind.name(), gained));
+        } else {
+            self.faction_kills += 1;
         }
-        self.push_toast(format!("{} DESTROYED +{}", e.kind.name(), gained));
         let dist = (e.pos - self.player.pos).length();
         audio.play_scaled(Sfx::Explosion, att(dist));
         if e.kind == EnemyKind::Supreme {
@@ -1646,20 +1663,51 @@ impl Game {
             if spawn_t < 0.65 {
                 continue;
             }
-            let to = pos - self.player.pos;
-            let dist = (to.x * to.x + to.z * to.z).sqrt();
-            let target_yaw = if dist > 0.01 {
-                to.x.atan2(to.z) + std::f32::consts::PI
+            let faction_target = if kind.faction().is_trek() {
+                let mut best = 26.0f32;
+                let mut found = None;
+                for (j, other) in self.enemies.iter().enumerate() {
+                    if j == i
+                        || other.kind.faction() != Faction::Dalek
+                        || other.kind == EnemyKind::Supreme
+                        || other.spawn_t < 0.8
+                    {
+                        continue;
+                    }
+                    let d = (other.pos - pos).length();
+                    if d < best {
+                        best = d;
+                        found = Some(j);
+                    }
+                }
+                found
             } else {
-                yaw
+                None
             };
+            let ai_target = faction_target
+                .map(|j| self.enemies[j].pos)
+                .unwrap_or(self.player.pos);
+            let to = ai_target - pos;
+            let dist = (to.x * to.x + to.z * to.z).sqrt();
+            let target_yaw = if dist > 0.01 { to.x.atan2(to.z) } else { yaw };
             yaw = angle_lerp(yaw, target_yaw, 1.0 - (-5.5 * dt).exp());
             self.enemies[i].yaw = yaw;
 
             let los = world.line_of_sight(pos + vec3(0.0, 1.2 * scale, 0.0), player_eye);
+            let ai_los = if faction_target.is_some() {
+                world.line_of_sight(
+                    pos + vec3(0.0, 1.2 * scale, 0.0),
+                    ai_target + vec3(0.0, 0.9, 0.0),
+                )
+            } else {
+                los
+            };
             let player_delta = self.player.pos - pos;
             let player_dist =
                 (player_delta.x * player_delta.x + player_delta.z * player_delta.z).sqrt();
+            let target_delta = ai_target - pos;
+            let target_dist =
+                (target_delta.x * target_delta.x + target_delta.z * target_delta.z).sqrt();
             let is_recon = kind == EnemyKind::Recon;
             let is_sentinel = kind == EnemyKind::Sentinel;
             let is_marksman = kind == EnemyKind::Marksman;
@@ -1718,24 +1766,24 @@ impl Game {
             } else if is_klingon || is_gorn {
                 // Melee bruisers: close the distance and fire at point-blank.
                 let stop = if is_gorn { 2.3 } else { 1.8 };
-                if player_dist > stop {
-                    let desired = vec2(player_delta.x, player_delta.z).normalize_or_zero();
+                if target_dist > stop {
+                    let desired = vec2(target_delta.x, target_delta.z).normalize_or_zero();
                     move_vec = steer_around(world, pos, desired, 0.55 * scale);
                 } else {
                     move_vec = Vec2::ZERO;
                 }
             } else if is_romulan {
                 // Romulan skirmishers keep a firing line and strafe hard.
-                let desired = vec2(player_delta.x, player_delta.z).normalize_or_zero();
-                if !los && player_dist > 3.0 {
+                let desired = vec2(target_delta.x, target_delta.z).normalize_or_zero();
+                if !ai_los && target_dist > 3.0 {
                     move_vec = steer_around(world, pos, desired, 0.55 * scale);
-                } else if player_dist < 6.0 {
+                } else if target_dist < 6.0 {
                     move_vec = steer_around(world, pos, -desired, 0.55 * scale);
                 } else {
                     let side = if self.enemies[i].strafe_dir >= 0.0 {
-                        vec2(-player_delta.z, player_delta.x)
+                        vec2(-target_delta.z, target_delta.x)
                     } else {
-                        vec2(player_delta.z, -player_delta.x)
+                        vec2(target_delta.z, -target_delta.x)
                     };
                     move_vec = side.normalize_or_zero() * 0.75;
                     if phase.sin() > 0.985 {
@@ -1787,7 +1835,7 @@ impl Game {
                 };
             pos.x += move_vec.x * speed * dt;
             pos.z += move_vec.y * speed * dt;
-            if phase.sin() > 0.9 && !los {
+            if phase.sin() > 0.9 && !ai_los {
                 pos.x += move_vec.y * speed * dt * 0.4;
                 pos.z -= move_vec.x * speed * dt * 0.4;
             }
@@ -1823,9 +1871,9 @@ impl Game {
                 let mut timer = self.enemies[i].fire_timer;
                 timer -= dt;
                 let can_fire = match kind {
-                    EnemyKind::Heavy => player_dist < 20.0,
-                    EnemyKind::Marksman => los && player_dist < 30.0,
-                    _ => los && player_dist < 27.0,
+                    EnemyKind::Heavy => target_dist < 20.0,
+                    EnemyKind::Marksman => ai_los && target_dist < 30.0,
+                    _ => ai_los && target_dist < 27.0,
                 };
                 if can_fire {
                     if windup > 0.0 {
@@ -1837,7 +1885,11 @@ impl Game {
                             _ => 0.42,
                         };
                         if w >= windup_time {
-                            self.fire_bolt(i, audio);
+                            if let Some(ti) = faction_target {
+                                self.fire_faction_bolt(i, ti, audio);
+                            } else {
+                                self.fire_bolt(i, audio);
+                            }
                             self.enemies[i].windup = 0.0;
                             let enrage = if kind == EnemyKind::Supreme {
                                 match self.boss_phase {
@@ -1946,6 +1998,7 @@ impl Game {
                 life: 5.0,
                 gravity: g,
                 aoe: 2.4,
+                trek: false,
             });
             audio.play_scaled(Sfx::DalekShot, att(dist));
             return;
@@ -1964,6 +2017,7 @@ impl Game {
                 life: 6.0,
                 gravity: 0.0,
                 aoe: 0.0,
+                trek: false,
             });
             self.spawn_burst(muzzle, Color::new(1.0, 0.4, 0.2, 1.0), 9, 2.2, 0.045, 0.0);
             audio.play_scaled(Sfx::DalekShot, att(dist));
@@ -1995,8 +2049,41 @@ impl Game {
                 life: 6.0,
                 gravity: 0.0,
                 aoe: 0.0,
+                trek: false,
             });
         }
+        audio.play_scaled(Sfx::DalekShot, att(dist));
+    }
+
+    /// A Klingon, Romulan or Gorn patrol firing on a Dalek. These bolts are
+    /// marked as Trek so they damage Daleks and ignore the player.
+    fn fire_faction_bolt(&mut self, enemy_idx: usize, target_idx: usize, audio: &Audio) {
+        if enemy_idx >= self.enemies.len() || target_idx >= self.enemies.len() {
+            return;
+        }
+        let (kind, pos, yaw, scale) = {
+            let e = &self.enemies[enemy_idx];
+            (e.kind, e.pos, e.yaw, e.scale)
+        };
+        let stats = kind_stats(kind);
+        let rot = Mat4::from_rotation_y(yaw);
+        let muzzle = pos + rot.transform_vector3(vec3(0.31 * scale, 1.06 * scale, 0.47 * scale));
+        let target =
+            self.enemies[target_idx].pos + vec3(0.0, 0.9 * self.enemies[target_idx].scale, 0.0);
+        let d = target - muzzle;
+        let dist = d.length();
+        let dir = d.normalize_or_zero();
+        self.faction_shots += 1;
+        self.bolts.push(Bolt {
+            pos: muzzle,
+            vel: dir * stats.proj_speed * 1.35,
+            damage: stats.damage * 1.5,
+            color: kind.faction().accent(),
+            life: 4.0,
+            gravity: 0.0,
+            aoe: 0.0,
+            trek: true,
+        });
         audio.play_scaled(Sfx::DalekShot, att(dist));
     }
 
@@ -2009,11 +2096,12 @@ impl Game {
 
     fn update_bolts(&mut self, dt: f32, world: &World, audio: &Audio) {
         let mut damage_total = 0.0f32;
+        let mut faction_kills: Vec<usize> = Vec::new();
         let mut i = 0;
         let player_center = self.player.pos + vec3(0.0, 0.95, 0.0);
         let player_head = self.player.pos + vec3(0.0, 1.55, 0.0);
         while i < self.bolts.len() {
-            let (remove, end_pos, damage, aoe, color, prev) = {
+            let (remove, end_pos, damage, aoe, color, prev, faction_hit, bolt_damage) = {
                 let b = &mut self.bolts[i];
                 let prev = b.pos;
                 b.vel.y -= b.gravity * dt;
@@ -2049,8 +2137,29 @@ impl Game {
                     blocked = true;
                     b.pos.y = 0.06;
                 }
+                let mut faction_hit = None;
+                if !remove && b.trek {
+                    let seg = b.pos - prev;
+                    let seg_len = seg.length();
+                    if seg_len > 1e-5 {
+                        let dir = seg / seg_len;
+                        for (j, e) in self.enemies.iter().enumerate() {
+                            if e.kind.faction() != Faction::Dalek || e.spawn_t < 0.4 {
+                                continue;
+                            }
+                            let center = e.pos + vec3(0.0, 0.9 * e.scale, 0.0);
+                            if ray_sphere(prev, dir, center, 0.70 * e.scale)
+                                .map_or(false, |t| t <= seg_len)
+                            {
+                                faction_hit = Some(j);
+                                remove = true;
+                                break;
+                            }
+                        }
+                    }
+                }
                 let mut damage = 0.0;
-                if b.aoe > 0.0 {
+                if !b.trek && b.aoe > 0.0 {
                     if self.player.alive && (blocked || b.life <= 0.0) {
                         let d = (b.pos - player_center).length();
                         if d < b.aoe {
@@ -2064,7 +2173,7 @@ impl Game {
                         remove = true;
                         damage = b.damage;
                     }
-                } else if !remove && self.player.alive {
+                } else if !b.trek && !remove && self.player.alive {
                     let seg = b.pos - prev;
                     let seg_len = seg.length();
                     if seg_len > 1e-5 {
@@ -2079,10 +2188,30 @@ impl Game {
                         }
                     }
                 }
-                (remove, b.pos, damage, b.aoe, b.color, prev)
+                (
+                    remove,
+                    b.pos,
+                    damage,
+                    b.aoe,
+                    b.color,
+                    prev,
+                    faction_hit,
+                    b.damage,
+                )
             };
             let mut remove = remove;
             let mut damage = damage;
+            if let Some(j) = faction_hit {
+                if j < self.enemies.len() {
+                    self.enemies[j].hp -= bolt_damage;
+                    self.enemies[j].hit_flash = 0.12;
+                    self.spawn_burst(end_pos, color, 8, 1.6, 0.05, 0.0);
+                    if self.enemies[j].hp <= 0.0 {
+                        faction_kills.push(j);
+                    }
+                }
+                damage = 0.0;
+            }
             let mut absorbed = false;
             // Tribbles are small furry flak: a passing plasma bolt pops one
             // instead of reaching the player. Mortar rounds still explode.
@@ -2105,6 +2234,8 @@ impl Game {
             if remove {
                 if absorbed {
                     // The fluff burst above is the whole show.
+                } else if faction_hit.is_some() {
+                    // The faction impact burst is already on screen.
                 } else if aoe > 0.0 {
                     self.spawn_burst(end_pos, color, 26, 5.0, 0.14, 4.0);
                     self.spawn_burst(
@@ -2124,6 +2255,11 @@ impl Game {
             } else {
                 i += 1;
             }
+        }
+        faction_kills.sort_unstable();
+        faction_kills.dedup();
+        for idx in faction_kills.into_iter().rev() {
+            self.kill_enemy_uncredited(idx, audio);
         }
         if damage_total > 0.0 {
             self.damage_player(damage_total, audio);
@@ -3478,6 +3614,7 @@ impl Game {
             life: 30.0,
             gravity: 0.0,
             aoe: 0.0,
+            trek: false,
         });
         for k in 0..26 {
             let a = k as f32 / 26.0 * std::f32::consts::TAU;

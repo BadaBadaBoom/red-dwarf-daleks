@@ -802,7 +802,10 @@ impl App {
                         continue;
                     }
                     let d = e.pos - self.game.player.pos;
-                    let dist2 = d.x * d.x + d.z * d.z;
+                    let mut dist2 = d.x * d.x + d.z * d.z;
+                    if e.kind.faction().is_trek() {
+                        dist2 += 1600.0;
+                    }
                     if dist2 < best {
                         best = dist2;
                         target = e.pos + vec3(0.0, 1.15, 0.0);
@@ -828,7 +831,10 @@ impl App {
                 continue;
             }
             let target = e.pos + vec3(0.0, 1.15, 0.0);
-            let d = (target - eye).length();
+            let mut d = (target - eye).length();
+            if e.kind.faction().is_trek() {
+                d += 40.0;
+            }
             if best.map_or(true, |(bd, _)| d < bd) {
                 best = Some((d, target));
             }
@@ -1206,7 +1212,17 @@ impl App {
                                     );
                                 }
                             }
-                            info
+                            if info.is_empty() {
+                                format!(
+                                    " fk={} fs={}",
+                                    self.game.faction_kills, self.game.faction_shots
+                                )
+                            } else {
+                                format!(
+                                    "{} fk={} fs={}",
+                                    info, self.game.faction_kills, self.game.faction_shots
+                                )
+                            }
                         } else {
                             String::new()
                         };
@@ -2307,7 +2323,7 @@ impl App {
             with_alpha(pal::AMBER, 0.25),
         );
         ui::draw_wrapped(
-            "Plasma bolts are slow; strafe and use cargo for cover. The eyestalk is the weak point: double damage.\n\nRecon Daleks rush and self-destruct - drop them early. Heavy Daleks lob mortars; leave the blast radius.\n\nSentinel Daleks shield their front: flank them or hit the eyestalk. Marksman Daleks paint a red laser before firing - keep moving.\n\nThe Supreme Dalek bursts and summons escorts as it degrades. Between waves, install one of three stacked upgrades.\n\nHull patches +28; the bay repairs 22 between waves. Drive Room: hold the console for 32 seconds in wave 2.\n\nTribbles are harmless: pet them for +10 score and they can soak a Dalek bolt. Klingon, Romulan and Gorn patrols fight the Daleks too - use the three-way chaos.",
+            "Plasma bolts are slow; strafe and use cargo for cover. The eyestalk is the weak point: double damage.\n\nRecon Daleks rush and self-destruct - drop them early. Heavy Daleks lob mortars; leave the blast radius.\n\nSentinel Daleks shield their front: flank them or hit the eyestalk. Marksman Daleks paint a red laser before firing - keep moving.\n\nThe Supreme Dalek bursts and summons escorts as it degrades. Between waves, install one of three stacked upgrades.\n\nHull patches +28; the bay repairs 22 between waves. Drive Room: hold the console for 32 seconds in wave 2.\n\nTribbles are harmless: pet them for +10 score and they can soak a Dalek bolt. Klingon, Romulan and Gorn patrols shoot the Daleks first, then turn on you - use the three-way chaos.",
             right_x,
             top + 72.0,
             580.0,
