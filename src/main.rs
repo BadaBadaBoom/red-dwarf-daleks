@@ -403,6 +403,7 @@ impl App {
             c.tribbles_popped = self.game.tribbles.popped;
             c.tribbles_absorbed = self.game.tribbles.absorbed;
             c.hostile = self.game.hostile_factions();
+            c.favor = self.game.favor_factions();
         }
     }
 
@@ -430,6 +431,7 @@ impl App {
         let tribbles_popped = campaign.tribbles_popped;
         let tribbles_absorbed = campaign.tribbles_absorbed;
         let hostile = campaign.hostile;
+        let favor = campaign.favor;
         let node = campaign::CampaignNode::for_step(step, branch);
         let arena = match node.arena {
             CampaignArena::CargoBay => Arena::CargoBay,
@@ -458,6 +460,7 @@ impl App {
         game.tribbles.popped = tribbles_popped;
         game.tribbles.absorbed = tribbles_absorbed;
         game.set_hostile_factions(hostile);
+        game.set_favor_factions(favor);
         let label = arena.hud();
         game.set_arena_label(label);
         game.set_campaign_progress(step + 1, total);
@@ -1278,15 +1281,25 @@ impl App {
                                     self.game.salvage_collected, self.game.salvage_needed
                                 )
                             };
+                            let favor = self.game.favor_factions();
+                            let favor =
+                                format!(" fav={:.1},{:.1},{:.1}", favor[0], favor[1], favor[2]);
                             if info.is_empty() {
                                 format!(
-                                    " fk={} fs={}{}",
-                                    self.game.faction_kills, self.game.faction_shots, salvage
+                                    " fk={} fs={}{}{}",
+                                    self.game.faction_kills,
+                                    self.game.faction_shots,
+                                    salvage,
+                                    favor
                                 )
                             } else {
                                 format!(
-                                    "{} fk={} fs={}{}",
-                                    info, self.game.faction_kills, self.game.faction_shots, salvage
+                                    "{} fk={} fs={}{}{}",
+                                    info,
+                                    self.game.faction_kills,
+                                    self.game.faction_shots,
+                                    salvage,
+                                    favor
                                 )
                             }
                         } else {
@@ -2389,7 +2402,7 @@ impl App {
             with_alpha(pal::AMBER, 0.25),
         );
         ui::draw_wrapped(
-            "Plasma bolts are slow; strafe and use cargo for cover. The eyestalk is the weak point: double damage.\n\nRecon Daleks rush and self-destruct - drop them early. Heavy Daleks lob mortars; leave the blast radius.\n\nSentinel Daleks shield their front: flank them or hit the eyestalk. Marksman Daleks paint a red laser before firing - keep moving.\n\nThe Supreme Dalek bursts and summons escorts as it degrades. Between waves, install one of three stacked upgrades.\n\nHull patches +28; the bay repairs 22 between waves. Drive Room: hold the console for 32 seconds in wave 2.\n\nTribbles are harmless: pet them for +10 score and they can soak a Dalek bolt. Klingon, Romulan and Gorn patrols shoot the Daleks first; provoke them and they come for you - use the three-way chaos.",
+            "Plasma bolts are slow; strafe and use cargo for cover. The eyestalk is the weak point: double damage.\n\nRecon Daleks rush and self-destruct - drop them early. Heavy Daleks lob mortars; leave the blast radius.\n\nSentinel Daleks shield their front: flank them or hit the eyestalk. Marksman Daleks paint a red laser before firing - keep moving.\n\nThe Supreme Dalek bursts and summons escorts as it degrades. Between waves, install one of three stacked upgrades.\n\nHull patches +28; the bay repairs 22 between waves. Drive Room: hold the console for 32 seconds in wave 2.\n\nTribbles are harmless: pet them for +10 score and they can soak a Dalek bolt. Klingon, Romulan and Gorn patrols shoot the Daleks first; fight beside them to earn a truce, or provoke them and they come for you.",
             right_x,
             top + 72.0,
             580.0,

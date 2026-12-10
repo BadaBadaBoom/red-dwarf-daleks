@@ -28,6 +28,8 @@ headless at 640×360, so frame rates are not meaningful performance numbers.
 - Cargo salvage: 3 crates, 60 s fallback extraction.
 - Reactor meltdown: 20 s timer, 3 s lift hold.
 - Supreme Dalek: 640 HP, two escort phases.
+- Faction truce: 5.0 favor, supporting fire interval ×0.72; provoking a patrol
+  resets its favor and makes it hostile.
 
 ## Watch items
 

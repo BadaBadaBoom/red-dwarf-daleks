@@ -271,6 +271,7 @@ pub struct Campaign {
     pub tribbles_popped: u32,
     pub tribbles_absorbed: u32,
     pub hostile: [bool; 3],
+    pub favor: [f32; 3],
     pub route: Vec<Branch>,
 }
 
@@ -294,6 +295,7 @@ impl Campaign {
             tribbles_popped: 0,
             tribbles_absorbed: 0,
             hostile: [false; 3],
+            favor: [0.0; 3],
             route: Vec::new(),
         }
     }
@@ -325,7 +327,7 @@ impl Campaign {
         let picks: Vec<String> = self.picks.iter().map(|v| v.to_string()).collect();
         let route: Vec<String> = self.route.iter().map(|b| b.encode().to_string()).collect();
         let text = format!(
-            "version=1\ncrew={}\nseed={}\nstep={}\ntotal={}\nbranch={}\nscore={}\nkills={}\nhealth={}\nmax_health={}\nrun_time={}\npicks={}\ntribbles={},{},{}\nhostile={},{},{}\nroute={}\n",
+            "version=1\ncrew={}\nseed={}\nstep={}\ntotal={}\nbranch={}\nscore={}\nkills={}\nhealth={}\nmax_health={}\nrun_time={}\npicks={}\ntribbles={},{},{}\nhostile={},{},{}\nfavor={:.1},{:.1},{:.1}\nroute={}\n",
             self.crew.index(),
             self.seed,
             self.step,
@@ -343,6 +345,9 @@ impl Campaign {
             self.hostile[0] as u8,
             self.hostile[1] as u8,
             self.hostile[2] as u8,
+            self.favor[0],
+            self.favor[1],
+            self.favor[2],
             route.join(","),
         );
         let _ = fs::write(dir.join("campaign.cfg"), text);
@@ -386,6 +391,12 @@ impl Campaign {
                     let nums: Vec<u8> = val.split(',').map(|v| v.parse().unwrap_or(0)).collect();
                     for (i, v) in nums.iter().take(3).enumerate() {
                         c.hostile[i] = *v != 0;
+                    }
+                }
+                "favor" => {
+                    let nums: Vec<f32> = val.split(',').map(|v| v.parse().unwrap_or(0.0)).collect();
+                    for (i, v) in nums.iter().take(3).enumerate() {
+                        c.favor[i] = v.clamp(0.0, 10.0);
                     }
                 }
                 "route" => {

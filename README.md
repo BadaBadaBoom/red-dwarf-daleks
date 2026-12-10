@@ -34,8 +34,10 @@ embedded UI font; every game asset is generated in code.)
   patrols, a “STARFLEET SURPLUS” placard in the cargo bay, and a **Faction
   Presence** setting (Off / Cameo / Full Cold War) in Settings. Patrols trade
   fire with nearby Daleks first, then turn on you once the Daleks are gone.
-  Shoot one and its whole faction turns hostile for the rest of the run. Faction
-  kills sometimes leave a gold Starfleet salvage crate worth 150 points.
+  Fight beside a patrol to build a truce; a truce patrol fires faster and is
+  marked green on the HUD. Shoot one and its whole faction turns hostile for the
+  rest of the run. Faction kills sometimes leave a gold Starfleet salvage crate
+  worth 150 points.
 - **Between-wave upgrade draft**: choose one of three stacked field upgrades (damage,
   fire rate, piercing, explosive rounds, speed, armour, damage resistance, crits,
   repair-on-kill, plus class-specific cards for each crew member) to shape each run.
@@ -171,7 +173,7 @@ slows while they contest it.
 | ![Field manual](screenshots/help.jpg) | ![Intermission draft](screenshots/intermission.jpg) |
 | ![Victory](screenshots/victory.jpg) | ![Settings](screenshots/settings.jpg) |
 | ![Cargo salvage](screenshots/salvage_mission.jpg) | ![Escape meltdown](screenshots/escape.jpg) |
-| ![Game over](screenshots/game_over.jpg) | |
+| ![Faction truce](screenshots/truce.jpg) | ![Game over](screenshots/game_over.jpg) |
 
 ## How it is put together
 

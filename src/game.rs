@@ -164,6 +164,7 @@ struct Bolt {
     gravity: f32,
     aoe: f32,
     trek: bool,
+    trek_faction: Option<Faction>,
 }
 
 /// A short-lived tracer that sprays off a surface when a phaser beam misses.
@@ -382,6 +383,7 @@ pub struct Game {
     pub faction_kills: u32,
     pub faction_shots: u32,
     trek_hostile: [bool; 3],
+    faction_favor: [f32; 3],
     pub run_time: f32,
     pub shake: f32,
     shake_offset: Vec3,
@@ -478,6 +480,7 @@ impl Game {
             faction_kills: 0,
             faction_shots: 0,
             trek_hostile: [false; 3],
+            faction_favor: [0.0; 3],
             run_time: 0.0,
             shake: 0.0,
             shake_offset: Vec3::ZERO,
@@ -654,6 +657,44 @@ impl Game {
         self.trek_hostile = hostile;
     }
 
+    pub fn favor_factions(&self) -> [f32; 3] {
+        self.faction_favor
+    }
+
+    pub fn set_favor_factions(&mut self, favor: [f32; 3]) {
+        self.faction_favor = favor;
+    }
+
+    fn faction_slot(faction: Faction) -> Option<usize> {
+        match faction {
+            Faction::Klingon => Some(0),
+            Faction::Romulan => Some(1),
+            Faction::Gorn => Some(2),
+            Faction::Dalek => None,
+        }
+    }
+
+    fn add_favor(&mut self, faction: Faction, amount: f32) {
+        let Some(slot) = Self::faction_slot(faction) else {
+            return;
+        };
+        if self.trek_hostile[slot] {
+            return;
+        }
+        let before = self.faction_favor[slot];
+        self.faction_favor[slot] = (before + amount).min(10.0);
+        if before < 5.0 && self.faction_favor[slot] >= 5.0 {
+            self.push_toast(format!("{} PATROL // TRUCE", faction.name()));
+        }
+    }
+
+    fn faction_truce(&self, faction: Faction) -> bool {
+        let Some(slot) = Self::faction_slot(faction) else {
+            return false;
+        };
+        !self.trek_hostile[slot] && self.faction_favor[slot] >= 5.0
+    }
+
     fn faction_hostile(&self, faction: Faction) -> bool {
         match faction {
             Faction::Klingon => self.trek_hostile[0],
@@ -672,6 +713,7 @@ impl Game {
         };
         if !self.trek_hostile[slot] {
             self.trek_hostile[slot] = true;
+            self.faction_favor[slot] = 0.0;
             self.push_toast(format!("{} PATROL // HOSTILE", faction.name()));
         }
     }
@@ -1887,6 +1929,26 @@ impl Game {
         if credit && e.kind.faction().is_trek() {
             self.provoke_faction(e.kind.faction());
         }
+        if credit && e.kind.faction() == Faction::Dalek {
+            let mut nearby = [false; 3];
+            for other in &self.enemies {
+                if let Some(slot) = Self::faction_slot(other.kind.faction()) {
+                    if (other.pos - e.pos).length() < 12.0 {
+                        nearby[slot] = true;
+                    }
+                }
+            }
+            for (slot, seen) in nearby.iter().enumerate() {
+                if *seen {
+                    let faction = match slot {
+                        0 => Faction::Klingon,
+                        1 => Faction::Romulan,
+                        _ => Faction::Gorn,
+                    };
+                    self.add_favor(faction, 1.0);
+                }
+            }
+        }
         if credit {
             self.kills += 1;
             self.combo = (self.combo + 0.15).min(5.0);
@@ -2214,9 +2276,12 @@ impl Game {
                             } else {
                                 1.0
                             };
+                            let truce =
+                                kind.faction().is_trek() && self.faction_truce(kind.faction());
                             self.enemies[i].fire_timer = stats.fire_interval
                                 * self.difficulty.fire_mul()
                                 * enrage
+                                * if truce { 0.72 } else { 1.0 }
                                 * self.rng.range(0.85, 1.3);
                         } else {
                             self.enemies[i].windup = w;
@@ -2313,6 +2378,7 @@ impl Game {
                 gravity: g,
                 aoe: 2.4,
                 trek: false,
+                trek_faction: None,
             });
             audio.play_scaled(Sfx::DalekShot, att(dist));
             return;
@@ -2332,6 +2398,7 @@ impl Game {
                 gravity: 0.0,
                 aoe: 0.0,
                 trek: false,
+                trek_faction: None,
             });
             self.spawn_burst(muzzle, Color::new(1.0, 0.4, 0.2, 1.0), 9, 2.2, 0.045, 0.0);
             audio.play_scaled(Sfx::DalekShot, att(dist));
@@ -2364,6 +2431,7 @@ impl Game {
                 gravity: 0.0,
                 aoe: 0.0,
                 trek: false,
+                trek_faction: None,
             });
         }
         audio.play_scaled(Sfx::DalekShot, att(dist));
@@ -2397,6 +2465,7 @@ impl Game {
             gravity: 0.0,
             aoe: 0.0,
             trek: true,
+            trek_faction: Some(kind.faction()),
         });
         audio.play_scaled(Sfx::DalekShot, att(dist));
     }
@@ -2415,7 +2484,17 @@ impl Game {
         let player_center = self.player.pos + vec3(0.0, 0.95, 0.0);
         let player_head = self.player.pos + vec3(0.0, 1.55, 0.0);
         while i < self.bolts.len() {
-            let (remove, end_pos, damage, aoe, color, prev, faction_hit, bolt_damage) = {
+            let (
+                remove,
+                end_pos,
+                damage,
+                aoe,
+                color,
+                prev,
+                faction_hit,
+                bolt_damage,
+                faction_source,
+            ) = {
                 let b = &mut self.bolts[i];
                 let prev = b.pos;
                 b.vel.y -= b.gravity * dt;
@@ -2511,6 +2590,7 @@ impl Game {
                     prev,
                     faction_hit,
                     b.damage,
+                    b.trek_faction,
                 )
             };
             let mut remove = remove;
@@ -2521,6 +2601,9 @@ impl Game {
                     self.enemies[j].hit_flash = 0.12;
                     self.spawn_burst(end_pos, color, 8, 1.6, 0.05, 0.0);
                     if self.enemies[j].hp <= 0.0 {
+                        if let Some(f) = faction_source {
+                            self.add_favor(f, 2.0);
+                        }
                         faction_kills.push(j);
                     }
                 }
@@ -2813,18 +2896,24 @@ impl Game {
                 EnemyKind::Marksman => Some("MARKSMAN DALEK // WATCH THE LASER"),
                 EnemyKind::Klingon => Some(if self.faction_hostile(Faction::Klingon) {
                     "KLINGON PATROL // HOSTILE"
+                } else if self.faction_truce(Faction::Klingon) {
+                    "KLINGON PATROL // TRUCE"
                 } else {
                     "KLINGON PATROL // HOLD YOUR FIRE"
                 }),
                 EnemyKind::RomulanScout | EnemyKind::RomulanCommander => {
                     Some(if self.faction_hostile(Faction::Romulan) {
                         "ROMULAN PATROL // HOSTILE"
+                    } else if self.faction_truce(Faction::Romulan) {
+                        "ROMULAN PATROL // TRUCE"
                     } else {
                         "ROMULAN PATROL // CLOAK SIGNATURE"
                     })
                 }
                 EnemyKind::GornWarrior => Some(if self.faction_hostile(Faction::Gorn) {
                     "GORN WARRIOR // HOSTILE"
+                } else if self.faction_truce(Faction::Gorn) {
+                    "GORN WARRIOR // TRUCE"
                 } else {
                     "GORN WARRIOR // HEAVY CONTACT"
                 }),
@@ -3680,14 +3769,15 @@ impl Game {
         );
         let mut hostile_y = 112.0;
         for (i, name) in ["KLINGON", "ROMULAN", "GORN"].iter().enumerate() {
-            if self.trek_hostile[i] {
-                crate::font::stencil_text(
-                    &format!("{} HOSTILE", name),
-                    w - 270.0,
-                    hostile_y,
-                    1.3,
-                    crate::gfx::pal::RED,
-                );
+            let label = if self.trek_hostile[i] {
+                Some((format!("{} HOSTILE", name), crate::gfx::pal::RED))
+            } else if self.faction_favor[i] >= 5.0 {
+                Some((format!("{} TRUCE", name), Color::new(0.45, 1.0, 0.55, 1.0)))
+            } else {
+                None
+            };
+            if let Some((label, color)) = label {
+                crate::font::stencil_text(&label, w - 270.0, hostile_y, 1.3, color);
                 hostile_y += 18.0;
             }
         }
@@ -4086,6 +4176,7 @@ impl Game {
             gravity: 0.0,
             aoe: 0.0,
             trek: false,
+            trek_faction: None,
         });
         for k in 0..26 {
             let a = k as f32 / 26.0 * std::f32::consts::TAU;
@@ -4278,6 +4369,17 @@ mod tests {
             nav_console: None,
             enemy_spawn_markers: Vec::new(),
         }
+    }
+
+    #[test]
+    fn truce_requires_favor_and_hostility_overrides_it() {
+        let mut g = Game::new(Vec3::ZERO, Difficulty::Standard, 1);
+        g.add_favor(Faction::Klingon, 6.0);
+        assert!(g.faction_truce(Faction::Klingon));
+        assert!(!g.faction_truce(Faction::Romulan));
+        g.provoke_faction(Faction::Klingon);
+        assert!(!g.faction_truce(Faction::Klingon));
+        assert!(g.favor_factions()[0] < 0.01);
     }
 
     #[test]
