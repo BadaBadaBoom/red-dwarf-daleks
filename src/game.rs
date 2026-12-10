@@ -431,6 +431,9 @@ pub struct Game {
     pub salvage_needed: u32,
     salvage_active: bool,
     salvage_timer: f32,
+    pub stealth: bool,
+    pub stealth_detection: f32,
+    stealth_safe: bool,
     pub crew: Crew,
     pub ability_cd: f32,
     decoy: Option<Decoy>,
@@ -532,6 +535,9 @@ impl Game {
             salvage_needed: 0,
             salvage_active: false,
             salvage_timer: 0.0,
+            stealth: false,
+            stealth_detection: 0.0,
+            stealth_safe: false,
             crew: Crew::Lister,
             ability_cd: 0.0,
             decoy: None,
@@ -630,6 +636,45 @@ impl Game {
         self.wave_active = true;
         self.push_toast("CARGO SECURED // SALVAGE SPILL");
         self.push_toast("COLLECT THE SALVAGE CRATES");
+    }
+
+    pub fn start_stealth(&mut self, audio: &Audio) {
+        self.clear_effects();
+        self.stealth = true;
+        self.stealth_detection = 0.0;
+        self.stealth_safe = std::env::var("RD_STEALTH_SAFE").is_ok();
+        if std::env::var("RD_STEALTH_ALARM").is_ok() {
+            self.stealth_detection = 1000.0;
+        }
+        self.mission = Some(MissionKind::Stealth);
+        self.wave = 1;
+        self.wave_active = true;
+        self.spawn_queue.clear();
+        self.spawn_timer = 0.0;
+        self.spawn_enemy_at(EnemyKind::Sentinel, vec3(4.5, 0.0, 0.0), audio);
+        if let Some(e) = self.enemies.last_mut() {
+            e.spawn_t = 3.0;
+            e.yaw = std::f32::consts::FRAC_PI_2;
+            e.fire_timer = 999.0;
+        }
+        let center = vec3(0.0, 1.0, 3.0);
+        self.objective = Some(Objective {
+            center,
+            radius: 3.2,
+            duration: 8.0,
+            elapsed: 0.0,
+            active: true,
+            contested: false,
+            require_player: true,
+            player_present: false,
+            verb: "SLICE",
+            label: "DATA CORE",
+            moving: false,
+            target: center,
+            speed: 0.0,
+        });
+        self.push_toast("STEALTH // SLICE THE DATA CORE");
+        self.push_toast("HOLD FIRE // STAY OUT OF THE SEARCHLIGHT");
     }
 
     pub fn salvage_target(&self) -> Option<Vec3> {
@@ -1158,7 +1203,7 @@ impl Game {
                 self.escape_hold = 0.0;
                 self.push_toast("ESCAPE TO THE LIFT");
             }
-            MissionKind::Survive | MissionKind::Boss => {}
+            MissionKind::Survive | MissionKind::Boss | MissionKind::Stealth => {}
         }
     }
 
@@ -1300,6 +1345,7 @@ impl Game {
 
         if !self.showcase {
             self.update_enemies(dt, world, audio);
+            self.update_stealth(dt, world, audio);
             self.update_bolts(dt, world, audio);
             self.update_ricochets(dt, world);
             self.update_pickups(dt, audio);
@@ -1491,6 +1537,11 @@ impl Game {
             }
         }
         if objective_complete {
+            if self.mission == Some(MissionKind::Stealth) {
+                self.score += 1000;
+                self.push_toast("DATA CORE SLICED // STEALTH COMPLETE");
+                return Outcome::Victory;
+            }
             if self.mission == Some(MissionKind::Escort) {
                 self.start_salvage_phase(Some(world));
                 audio.play(Sfx::Pickup);
@@ -2038,6 +2089,9 @@ impl Game {
             if spawn_t < 0.65 {
                 continue;
             }
+            if self.stealth && kind == EnemyKind::Sentinel {
+                continue;
+            }
             let faction_target =
                 if kind.faction().is_trek() && !self.faction_hostile(kind.faction()) {
                     let mut best = 26.0f32;
@@ -2475,6 +2529,68 @@ impl Game {
         let dist = (e.pos - self.player.pos).length();
         let flight = (dist / stats.proj_speed).clamp(0.0, 1.2);
         self.player.eye() + vec3(self.player.vx, 0.0, self.player.vz) * flight * 0.4
+    }
+
+    fn update_stealth(&mut self, dt: f32, world: &World, audio: &Audio) {
+        if !self.stealth {
+            return;
+        }
+        let Some(idx) = self
+            .enemies
+            .iter()
+            .position(|e| e.kind == EnemyKind::Sentinel)
+        else {
+            return;
+        };
+        let (pos, mut yaw, scale, hp, max_hp) = {
+            let e = &self.enemies[idx];
+            (e.pos, e.yaw, e.scale, e.hp, e.max_hp)
+        };
+        yaw += dt * 0.7;
+        self.enemies[idx].yaw = yaw;
+        if hp < max_hp * 0.75 {
+            self.trigger_stealth_alarm(audio);
+            return;
+        }
+        let eye = pos + vec3(0.0, 1.15 * scale, 0.0);
+        let player_eye = self.player.eye();
+        let to = player_eye - eye;
+        let dist = to.length();
+        let flat = vec3(to.x, 0.0, to.z).normalize_or_zero();
+        let fwd = vec3(yaw.sin(), 0.0, yaw.cos());
+        let in_cone = dist < 18.0 && flat.dot(fwd) > 40.0f32.to_radians().cos();
+        let seen = self.player.alive && in_cone && world.line_of_sight(eye, player_eye);
+        if self.stealth_safe {
+            self.stealth_detection = 0.0;
+        } else if seen {
+            let rate = (1.7 - (dist / 18.0) * 0.9).max(0.6);
+            self.stealth_detection = (self.stealth_detection + dt * rate).min(100.0);
+        } else {
+            self.stealth_detection = (self.stealth_detection - dt * 0.45).max(0.0);
+        }
+        if self.stealth_detection >= 100.0 {
+            self.trigger_stealth_alarm(audio);
+        }
+    }
+
+    fn trigger_stealth_alarm(&mut self, audio: &Audio) {
+        if !self.stealth {
+            return;
+        }
+        self.stealth = false;
+        self.stealth_detection = 100.0;
+        self.objective = None;
+        self.mission = Some(MissionKind::Survive);
+        self.spawn_queue = vec![
+            EnemyKind::Drone,
+            EnemyKind::Drone,
+            EnemyKind::Recon,
+            EnemyKind::Silver,
+        ];
+        self.spawn_timer = 0.3;
+        self.wave_active = true;
+        self.push_toast("ALARM // DALEKS INBOUND");
+        audio.play(Sfx::Klaxon);
     }
 
     fn update_bolts(&mut self, dt: f32, world: &World, audio: &Audio) {
@@ -3280,6 +3396,28 @@ impl Game {
                 continue;
             }
             let rot = Mat4::from_rotation_y(e.yaw);
+            if self.stealth && e.kind == EnemyKind::Sentinel {
+                let origin = e.pos + rot.transform_point3(vec3(0.0, 1.35, 0.28) * e.scale);
+                let dir = vec3(e.yaw.sin(), 0.0, e.yaw.cos());
+                let hit = world.raycast(origin, dir, 18.0);
+                let end = origin + dir * hit;
+                let floor = vec3(end.x, 0.04, end.z);
+                let mut mb = MeshBuilder::new();
+                mb.cylinder_between(
+                    origin,
+                    floor,
+                    0.10,
+                    6,
+                    Color::new(1.0, 0.86, 0.3, 0.17),
+                    true,
+                );
+                draw_mesh(&mb.dynamic_mesh(None));
+                items.push(Billboard {
+                    pos: floor,
+                    size: 2.3,
+                    color: Color::new(1.0, 0.85, 0.3, 0.14),
+                });
+            }
             let eye = e.pos
                 + rot.transform_point3(vec3(0.0, 1.42, 0.32) * e.scale)
                 + vec3(0.0, (self.time * 2.3 + e.phase).sin() * 0.012, 0.0);
@@ -3882,6 +4020,8 @@ impl Game {
                         crate::font::stencil_text_centered(
                             if escape {
                                 "REACH THE REACTOR LIFT"
+                            } else if o.verb == "SLICE" {
+                                "REACH THE DATA CORE"
                             } else if o.moving {
                                 "RETURN TO THE CARGO DRONE"
                             } else {
@@ -3911,6 +4051,8 @@ impl Game {
                             "REPAIRING"
                         } else if o.verb == "HACK" {
                             "HACKING"
+                        } else if o.verb == "SLICE" {
+                            "SLICING"
                         } else if escape {
                             if o.player_present {
                                 "LIFT ARRIVING // HOLD"
@@ -3929,6 +4071,34 @@ impl Game {
             }
         }
 
+        if self.stealth {
+            let dw = 420.0;
+            let dx = (w - dw) * 0.5;
+            let dy = 154.0;
+            let p = (self.stealth_detection / 100.0).clamp(0.0, 1.0);
+            let col = Color::new(1.0, 1.0 - p * 0.8, 0.18, 1.0);
+            draw_rectangle(dx, dy, dw, 50.0, Color::new(0.0, 0.008, 0.012, 0.55));
+            draw_rectangle_lines(dx, dy, dw, 50.0, 1.0, with_alpha(col, 0.5));
+            crate::font::stencil_text("DETECTION", dx + 14.0, dy + 6.0, 1.7, col);
+            let pct = format!("{:03}%", self.stealth_detection as u32);
+            let tw = crate::font::stencil_width(&pct, 1.7);
+            crate::font::stencil_text(&pct, dx + dw - tw - 14.0, dy + 6.0, 1.7, col);
+            draw_rectangle(
+                dx + 14.0,
+                dy + 28.0,
+                dw - 28.0,
+                7.0,
+                Color::new(0.02, 0.03, 0.04, 0.9),
+            );
+            draw_rectangle(dx + 14.0, dy + 28.0, (dw - 28.0) * p, 7.0, col);
+            crate::font::stencil_text_centered(
+                "HOLD FIRE // STAY OUT OF THE SEARCHLIGHT",
+                w * 0.5,
+                dy + 38.0,
+                1.3,
+                with_alpha(crate::gfx::pal::WHITE, 0.45),
+            );
+        }
         if self.salvage_active {
             let ow = 470.0;
             let ox = (w - ow) * 0.5;

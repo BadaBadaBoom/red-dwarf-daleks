@@ -30,6 +30,8 @@ headless at 640×360, so frame rates are not meaningful performance numbers.
 - Supreme Dalek: 640 HP, two escort phases.
 - Faction truce: 5.0 favor, supporting fire interval ×0.72; provoking a patrol
   resets its favor and makes it hostile.
+- Stealth: 18 m searchlight, 40° half-angle, 8 s data-core slice; 100% detection
+  or 25% Sentinel damage triggers the alarm and turns the run into free play.
 
 ## Watch items
 

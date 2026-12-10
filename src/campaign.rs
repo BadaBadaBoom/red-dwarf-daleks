@@ -135,6 +135,7 @@ pub enum MissionKind {
     Rescue,
     Escort,
     Salvage,
+    Stealth,
     Hack,
     Escape,
     Boss,
@@ -149,6 +150,7 @@ impl MissionKind {
             MissionKind::Rescue => "RESCUE",
             MissionKind::Escort => "ESCORT",
             MissionKind::Salvage => "SALVAGE",
+            MissionKind::Stealth => "STEALTH",
             MissionKind::Hack => "HACK",
             MissionKind::Escape => "ESCAPE",
             MissionKind::Boss => "EXTERMINATE",
@@ -477,6 +479,7 @@ mod tests {
     fn escape_and_salvage_have_their_own_titles() {
         assert_eq!(MissionKind::Escape.title(), "ESCAPE");
         assert_eq!(MissionKind::Salvage.title(), "SALVAGE");
+        assert_eq!(MissionKind::Stealth.title(), "STEALTH");
     }
 
     #[test]

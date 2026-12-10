@@ -105,11 +105,14 @@ good starting point at 1080p.
 The title screen offers two ways to play:
 
 - **MINI-SEASON** — the campaign prototype: choose a crew member, follow the deck
-  map through Cargo Bay (rescue the Canary) → Drive Room or Observation Deck → Escort →
+  map through Cargo Bay (rescue the Canary) → Drive Room or Observation Deck →
   Escort + Salvage → Hack + Escape → Engine Room → Supreme Dalek finale, and
-  complete the missions. Checkpoints
-  save between nodes; select MINI-SEASON again to continue.
+  complete the missions. Checkpoints save between nodes; select MINI-SEASON again
+  to continue.
 - **FREE PLAY** — the original five-wave arena rotation.
+- **STEALTH RUN** — press `T` at the title screen: infiltrate the Observation Deck,
+  stay out of the Sentinel's searchlight, and slice the data core. If the detection
+  meter fills, the alarm turns the run into a normal fight.
 
 On hybrid-graphics laptops, launch through `prime-run` to use the discrete GPU:
 
@@ -146,6 +149,7 @@ matrix are in [docs/BALANCE.md](docs/BALANCE.md).
 | `Enter` / `Space` | Confirm menus; install the highlighted upgrade |
 | `1` `2` `3` between waves | Install that field upgrade |
 | `Q` | Class ability: Rimmer decoy, Cat claw swipe, Kryten repair drone |
+| `T` at title | Start a Stealth run |
 | `←` / `→` in Settings | Adjust values |
 
 Mouse look uses relative movement and is the primary way to aim; the arrow keys are a
@@ -173,7 +177,8 @@ slows while they contest it.
 | ![Field manual](screenshots/help.jpg) | ![Intermission draft](screenshots/intermission.jpg) |
 | ![Victory](screenshots/victory.jpg) | ![Settings](screenshots/settings.jpg) |
 | ![Cargo salvage](screenshots/salvage_mission.jpg) | ![Escape meltdown](screenshots/escape.jpg) |
-| ![Faction truce](screenshots/truce.jpg) | ![Game over](screenshots/game_over.jpg) |
+| ![Faction truce](screenshots/truce.jpg) | ![Stealth run](screenshots/stealth.jpg) |
+| ![Game over](screenshots/game_over.jpg) | |
 
 ## How it is put together
 
@@ -254,6 +259,9 @@ RD_AUTOPLAY=1 RD_AUTOPLAY_IDLE=1 RD_CAMPAIGN=1 RD_ESCAPE_TEST=1 cargo run --rele
 
 # Start directly in the Cargo Bay salvage phase.
 RD_AUTOPLAY=1 RD_CAMPAIGN=1 RD_SALVAGE_TEST=1 cargo run --release
+
+# Start directly in the stealth run (or press T at the title screen).
+RD_STEALTH=1 cargo run --release
 
 # Control the TOS faction cameo without changing saved settings.
 RD_FACTION_PRESENCE=off cargo run --release

@@ -326,6 +326,26 @@ impl App {
         }
     }
 
+    fn start_stealth_run(&mut self) {
+        self.campaign = None;
+        self.arena = Arena::ObservationDeck;
+        self.world = self.generate_world(self.arena);
+        self.game = Game::new(
+            self.world.player_spawn,
+            self.settings.difficulty,
+            self.rng.next_u64(),
+        );
+        self.game.set_arena_label(self.arena.hud());
+        self.game.set_faction_presence(FactionPresence::Off);
+        self.game.start_stealth(&self.audio);
+        self.last_stats = RunStats::default();
+        self.new_high_score = false;
+        self.intermission_timer = 0.0;
+        self.briefing_t = 0.0;
+        self.screen = Screen::Playing;
+        self.lock_mouse();
+    }
+
     fn start_or_resume_campaign(&mut self) {
         if let Some(campaign) = Campaign::load() {
             self.campaign = Some(campaign);
@@ -834,6 +854,18 @@ impl App {
                     look_keys: Vec2::ZERO,
                 };
             }
+            if o.active && o.verb == "SLICE" && o.player_present {
+                return InputState {
+                    forward: 0.0,
+                    strafe: 0.0,
+                    jump: false,
+                    sprint: false,
+                    fire: false,
+                    ability: false,
+                    look: Vec2::ZERO,
+                    look_keys: Vec2::ZERO,
+                };
+            }
             if o.active && o.contested {
                 // Hunt whatever is contesting the point instead of staring at
                 // the objective marker while Daleks camp behind cover.
@@ -943,6 +975,11 @@ impl App {
 
         match self.screen {
             Screen::Welcome => {
+                if is_key_pressed(KeyCode::T) {
+                    self.audio.play(Sfx::UiSelect);
+                    self.start_stealth_run();
+                    return;
+                }
                 let prev = self.welcome_menu.selected;
                 if let Some(i) = self.welcome_menu.update() {
                     self.audio.play(Sfx::UiSelect);
@@ -1756,6 +1793,13 @@ impl App {
             "UP/DOWN SELECT // ENTER CONFIRM",
             w * 0.07,
             by + 52.0,
+            1.5,
+            with_alpha(pal::AMBER, 0.65),
+        );
+        font::stencil_text(
+            "T // STEALTH RUN",
+            w * 0.07,
+            by + 78.0,
             1.5,
             with_alpha(pal::AMBER, 0.65),
         );
@@ -3503,7 +3547,15 @@ async fn main() {
     app.apply_volumes();
 
     let windowed = std::env::var("RD_WINDOWED").is_ok();
-    if let Ok(dir) = std::env::var("RD_CAPTURE_DIR") {
+    if std::env::var("RD_STEALTH").is_ok() {
+        app.start_stealth_run();
+        if std::env::var("RD_AUTOPLAY").is_ok() {
+            app.autoplay = true;
+        }
+        if !windowed {
+            enter_fullscreen();
+        }
+    } else if let Ok(dir) = std::env::var("RD_CAPTURE_DIR") {
         app.start_capture(dir);
         if !windowed {
             enter_fullscreen();
