@@ -124,6 +124,7 @@ struct App {
     welcome_menu: Menu,
     pause_menu: Menu,
     over_menu: Menu,
+    over_title: &'static str,
     victory_menu: Menu,
     scores_menu: Menu,
     briefing_t: f32,
@@ -208,6 +209,7 @@ impl App {
                 "ABORT TO TITLE",
             ]),
             over_menu: Menu::new(&["RETRY MISSION", "SERVICE RECORD", "TITLE SCREEN"]),
+            over_title: "EXTERMINATED",
             victory_menu: Menu::new(&["NEW MISSION", "SERVICE RECORD", "TITLE SCREEN"]),
             scores_menu: Menu::new(&["BACK"]),
             briefing_t: 0.0,
@@ -357,6 +359,10 @@ impl App {
                 }
             }
         }
+        if std::env::var("RD_ESCAPE_TEST").is_ok() {
+            campaign.step = 3;
+            campaign.branch = Some(Branch::DriveRoom);
+        }
         self.campaign = Some(campaign);
         self.campaign_has_save = false;
         self.open_deck_map();
@@ -464,12 +470,19 @@ impl App {
         } else {
             None
         });
+        game.set_escape_exit(vec3(0.0, 0.0, -11.8));
         if node.mission == MissionKind::Escort {
             let start = self.world.player_spawn + Vec3::Y;
             let target = vec3(0.0, 1.0, -self.world.half_z + 2.0);
             game.set_escort_path(start, target);
         }
-        game.start_campaign_mission(node.wave, node.mission, &self.audio);
+        let mission =
+            if std::env::var("RD_ESCAPE_TEST").is_ok() && node.mission == MissionKind::Hack {
+                MissionKind::Escape
+            } else {
+                node.mission
+            };
+        game.start_campaign_mission(node.wave, mission, &self.audio);
         self.game = game;
         self.last_stats = RunStats::default();
         self.new_high_score = false;
@@ -575,6 +588,7 @@ impl App {
     }
 
     fn enter_game_over(&mut self) {
+        self.over_title = "EXTERMINATED";
         self.last_stats = self.game.stats();
         self.new_high_score = if self.autoplay || self.capture.is_some() {
             false
@@ -794,6 +808,18 @@ impl App {
                     o.center
                 };
                 return self.autoplay_move_toward(target);
+            }
+            if o.active && o.verb == "ESCAPE" && o.player_present {
+                return InputState {
+                    forward: 0.0,
+                    strafe: 0.0,
+                    jump: false,
+                    sprint: false,
+                    fire: true,
+                    ability: true,
+                    look: Vec2::ZERO,
+                    look_keys: Vec2::ZERO,
+                };
             }
             if o.active && o.contested {
                 // Hunt whatever is contesting the point instead of staring at
@@ -1164,6 +1190,21 @@ impl App {
                                 self.game.score,
                                 self.game.kills,
                                 self.game.player.health
+                            );
+                            std::process::exit(0);
+                        }
+                    }
+                    Outcome::EscapeFailed => {
+                        if self.campaign.is_some() {
+                            Campaign::delete();
+                            self.campaign_has_save = false;
+                        }
+                        self.enter_game_over();
+                        self.over_title = "REACTOR BLAST";
+                        if self.autoplay {
+                            println!(
+                                "AUTO RESULT: escape failed wave={} score={} kills={}",
+                                self.game.wave, self.game.score, self.game.kills
                             );
                             std::process::exit(0);
                         }
@@ -2307,7 +2348,7 @@ impl App {
             pal::WHITE,
         );
         ui::draw_wrapped(
-            "The beam is a hitscan weapon. Aim at the eyestalk for a damage bonus. Daleks are armoured: keep moving, use cargo crates for cover and watch for plasma bolts. The scanner at the bottom of the HUD tracks nearby Daleks and the objective. The Mini-Season adds crew choice, a deck map and defend/repair/escort/hack missions. Free the trapped Canary in the cargo bay. The Engine Room vents erupt; clear the steam. Lister brings hull and fire rate; Rimmer brings resistance and a Q decoy; the Cat brings speed and a Q claw swipe; Kryten brings hull and a Q repair drone.",
+            "The beam is a hitscan weapon. Aim at the eyestalk for double damage. Keep moving, use crates for cover and watch for plasma bolts. The scanner tracks nearby Daleks and the objective. The Mini-Season adds crew choice, a deck map and defend/repair/escort/hack missions. Free the trapped Canary. In the Engine Room, hack the reactor then reach the lift before the meltdown. Lister: hull and fire rate; Rimmer: resistance and a Q decoy; Cat: speed and a Q claw; Kryten: hull and a Q repair drone.",
             left_x,
             top + 374.0,
             600.0,
@@ -3229,7 +3270,7 @@ impl App {
         ui::draw_vignette(&self.assets.tex.vignette, WHITE);
         let (w, h) = ui::dimensions();
         draw_rectangle(0.0, 0.0, w, h, Color::new(0.08, 0.0, 0.0, 0.72));
-        let title = "EXTERMINATED";
+        let title = self.over_title;
         font::stencil_text_glitch(
             title,
             (w - font::stencil_width(title, 9.5)) * 0.5,

@@ -97,6 +97,7 @@ pub enum Outcome {
     None,
     WaveCleared,
     PlayerDied,
+    EscapeFailed,
     Victory,
 }
 
@@ -418,6 +419,11 @@ pub struct Game {
     vent_warn: Option<(Vec3, f32)>,
     pub rescue_pos: Option<Vec3>,
     rescue_freed: bool,
+    pub escape_exit: Vec3,
+    escape_started: bool,
+    escape_complete: bool,
+    escape_failed: bool,
+    escape_hold: f32,
     pub crew: Crew,
     pub ability_cd: f32,
     decoy: Option<Decoy>,
@@ -508,6 +514,11 @@ impl Game {
             vent_warn: None,
             rescue_pos: None,
             rescue_freed: false,
+            escape_exit: Vec3::ZERO,
+            escape_started: false,
+            escape_complete: false,
+            escape_failed: false,
+            escape_hold: 0.0,
             crew: Crew::Lister,
             ability_cd: 0.0,
             decoy: None,
@@ -547,6 +558,10 @@ impl Game {
     pub fn set_rescue_pos(&mut self, pos: Option<Vec3>) {
         self.rescue_pos = pos;
         self.rescue_freed = false;
+    }
+
+    pub fn set_escape_exit(&mut self, pos: Vec3) {
+        self.escape_exit = pos;
     }
 
     pub fn hostile_factions(&self) -> [bool; 3] {
@@ -953,6 +968,10 @@ impl Game {
                 self.push_toast("ESCORT THE CARGO DRONE");
             }
             MissionKind::Hack => {
+                self.escape_started = false;
+                self.escape_complete = false;
+                self.escape_failed = false;
+                self.escape_hold = 0.0;
                 let center = self
                     .objective_anchor
                     .unwrap_or(self.player.pos + vec3(0.0, 1.0, -4.0));
@@ -982,6 +1001,35 @@ impl Game {
                     speed: 0.0,
                 });
                 self.push_toast("HACK THE REACTOR CONTROLS");
+            }
+            MissionKind::Escape => {
+                let center = self.escape_exit;
+                self.spawn_queue = vec![
+                    EnemyKind::Recon,
+                    EnemyKind::Drone,
+                    EnemyKind::Drone,
+                    EnemyKind::Silver,
+                    EnemyKind::Heavy,
+                ];
+                self.apply_faction_presence();
+                self.objective = Some(Objective {
+                    center,
+                    radius: 3.4,
+                    duration: 20.0,
+                    elapsed: 0.0,
+                    active: true,
+                    contested: false,
+                    require_player: true,
+                    player_present: false,
+                    verb: "ESCAPE",
+                    label: "REACTOR LIFT",
+                    moving: false,
+                    target: center,
+                    speed: 0.0,
+                });
+                self.escape_started = true;
+                self.escape_hold = 0.0;
+                self.push_toast("ESCAPE TO THE LIFT");
             }
             MissionKind::Survive | MissionKind::Boss => {}
         }
@@ -1198,93 +1246,159 @@ impl Game {
             }
         }
 
-        // defend-the-console objective
+        // objective update: holdouts, escorts and timed escapes
         let mut objective_complete = false;
         if let Some(o) = &mut self.objective {
             if o.active {
-                let contested = self.enemies.iter().any(|e| {
-                    if e.spawn_t < 0.8 {
-                        return false;
-                    }
-                    let d = e.pos - o.center;
-                    (d.x * d.x + d.z * d.z).sqrt() < o.radius
-                });
-                let p = self.player.pos - o.center;
-                let player_near = (p.x * p.x + p.z * p.z).sqrt() < o.radius;
-                o.contested = contested;
-                o.player_present = player_near;
-                if !o.require_player || player_near {
-                    if o.moving {
-                        let rate = if contested { 0.35 } else { 1.0 };
-                        let to = o.target - o.center;
-                        let dist = (to.x * to.x + to.z * to.z).sqrt();
-                        if dist > 0.15 {
-                            let step = (o.speed * rate * dt).min(dist);
-                            o.center += to / dist * step;
-                            o.elapsed = (o.elapsed + dt * rate).min(o.duration);
-                        } else {
-                            o.elapsed = o.duration;
+                if o.verb == "ESCAPE" {
+                    let p = self.player.pos - o.center;
+                    let player_near = (p.x * p.x + p.z * p.z).sqrt() < o.radius;
+                    o.player_present = player_near;
+                    o.contested = false;
+                    o.elapsed = (o.elapsed + dt).min(o.duration);
+                    if player_near {
+                        self.escape_hold += dt;
+                        if self.escape_hold >= 3.0 {
+                            o.active = false;
+                            self.escape_complete = true;
                         }
                     } else {
-                        let rate = if contested {
-                            if self.mission == Some(MissionKind::Rescue) {
-                                0.5
+                        self.escape_hold = 0.0;
+                    }
+                    if o.active && o.elapsed >= o.duration {
+                        o.active = false;
+                        self.escape_failed = true;
+                    }
+                } else {
+                    let contested = self.enemies.iter().any(|e| {
+                        if e.spawn_t < 0.8 {
+                            return false;
+                        }
+                        let d = e.pos - o.center;
+                        (d.x * d.x + d.z * d.z).sqrt() < o.radius
+                    });
+                    let p = self.player.pos - o.center;
+                    let player_near = (p.x * p.x + p.z * p.z).sqrt() < o.radius;
+                    o.contested = contested;
+                    o.player_present = player_near;
+                    if !o.require_player || player_near {
+                        if o.moving {
+                            let rate = if contested { 0.35 } else { 1.0 };
+                            let to = o.target - o.center;
+                            let dist = (to.x * to.x + to.z * to.z).sqrt();
+                            if dist > 0.15 {
+                                let step = (o.speed * rate * dt).min(dist);
+                                o.center += to / dist * step;
+                                o.elapsed = (o.elapsed + dt * rate).min(o.duration);
                             } else {
-                                0.35
+                                o.elapsed = o.duration;
                             }
                         } else {
-                            1.0
-                        };
-                        if rate > 0.0 {
-                            o.elapsed = (o.elapsed + dt * rate).min(o.duration);
+                            let rate = if contested {
+                                if self.mission == Some(MissionKind::Rescue) {
+                                    0.5
+                                } else {
+                                    0.35
+                                }
+                            } else {
+                                1.0
+                            };
+                            if rate > 0.0 {
+                                o.elapsed = (o.elapsed + dt * rate).min(o.duration);
+                            }
                         }
                     }
-                }
-                if o.elapsed >= o.duration {
-                    o.active = false;
-                    objective_complete = true;
+                    if o.elapsed >= o.duration {
+                        o.active = false;
+                        objective_complete = true;
+                    }
                 }
             }
         }
+        if self.escape_complete {
+            self.escape_complete = false;
+            return Outcome::WaveCleared;
+        }
+        if self.escape_failed {
+            self.escape_failed = false;
+            self.push_toast("REACTOR BLAST // YOU DIDN'T MAKE IT");
+            return Outcome::EscapeFailed;
+        }
         if objective_complete {
-            let label = self
-                .objective
-                .as_ref()
-                .map(|o| o.label)
-                .unwrap_or("NAVIGATION CONSOLE");
-            let rescue = self.mission == Some(MissionKind::Rescue) && !self.rescue_freed;
-            if rescue {
-                self.rescue_freed = true;
-                self.score += 300;
-                self.player.health = (self.player.health + 15.0).min(self.player.max_health);
-                if let Some(pos) = self.rescue_pos {
-                    self.pickups.push(Pickup {
-                        pos,
-                        t: 0.0,
-                        salvage: false,
-                    });
-                    self.spawn_burst(
-                        pos + Vec3::Y,
-                        Color::new(1.0, 0.82, 0.3, 1.0),
-                        18,
-                        2.0,
-                        0.08,
-                        1.5,
-                    );
-                }
-                self.push_toast(if self.enemies.is_empty() {
-                    "CANARY FREED // +300 SCORE".to_string()
-                } else {
-                    "CANARY FREED // CLEAR REMAINING DALEKS".to_string()
+            if self.mission == Some(MissionKind::Hack) && !self.escape_started {
+                self.escape_started = true;
+                self.mission = Some(MissionKind::Escape);
+                let center = self.escape_exit;
+                self.objective = Some(Objective {
+                    center,
+                    radius: 3.4,
+                    duration: 20.0,
+                    elapsed: 0.0,
+                    active: true,
+                    contested: false,
+                    require_player: true,
+                    player_present: false,
+                    verb: "ESCAPE",
+                    label: "REACTOR LIFT",
+                    moving: false,
+                    target: center,
+                    speed: 0.0,
                 });
+                self.escape_hold = 0.0;
+                self.spawn_queue = vec![
+                    EnemyKind::Recon,
+                    EnemyKind::Drone,
+                    EnemyKind::Drone,
+                    EnemyKind::Silver,
+                    EnemyKind::Heavy,
+                ];
+                self.apply_faction_presence();
+                self.spawn_timer = 0.3;
+                self.wave_active = true;
+                self.shake = (self.shake + 0.25).min(0.5);
+                self.push_toast("REACTOR CONTROLS HACKED // MELTDOWN");
+                self.push_toast("ESCAPE TO THE LIFT");
+                audio.play(Sfx::Klaxon);
             } else {
-                self.push_toast(if self.enemies.is_empty() {
-                    format!("{} SECURED", label)
+                let label = self
+                    .objective
+                    .as_ref()
+                    .map(|o| o.label)
+                    .unwrap_or("NAVIGATION CONSOLE");
+                let rescue = self.mission == Some(MissionKind::Rescue) && !self.rescue_freed;
+                if rescue {
+                    self.rescue_freed = true;
+                    self.score += 300;
+                    self.player.health = (self.player.health + 15.0).min(self.player.max_health);
+                    if let Some(pos) = self.rescue_pos {
+                        self.pickups.push(Pickup {
+                            pos,
+                            t: 0.0,
+                            salvage: false,
+                        });
+                        self.spawn_burst(
+                            pos + Vec3::Y,
+                            Color::new(1.0, 0.82, 0.3, 1.0),
+                            18,
+                            2.0,
+                            0.08,
+                            1.5,
+                        );
+                    }
+                    self.push_toast(if self.enemies.is_empty() {
+                        "CANARY FREED // +300 SCORE".to_string()
+                    } else {
+                        "CANARY FREED // CLEAR REMAINING DALEKS".to_string()
+                    });
                 } else {
-                    format!("{} SECURED // CLEAR REMAINING DALEKS", label)
-                });
+                    self.push_toast(if self.enemies.is_empty() {
+                        format!("{} SECURED", label)
+                    } else {
+                        format!("{} SECURED // CLEAR REMAINING DALEKS", label)
+                    });
+                }
+                audio.play(Sfx::Pickup);
             }
-            audio.play(Sfx::Pickup);
         }
 
         self.update_particles(dt);
@@ -3017,6 +3131,19 @@ impl Game {
                 });
             }
         }
+        if let Some(o) = self
+            .objective
+            .as_ref()
+            .filter(|o| o.active && o.verb == "ESCAPE")
+        {
+            for y in [0.4f32, 1.3, 2.2] {
+                items.push(Billboard {
+                    pos: o.center + Vec3::Y * y,
+                    size: 0.55,
+                    color: Color::new(1.0, 0.28, 0.12, 0.30),
+                });
+            }
+        }
         if let Some((pos, t)) = self.vent_warn {
             let pulse = (t * 8.0).sin().abs() * 0.25 + 0.45;
             items.push(Billboard {
@@ -3056,7 +3183,7 @@ impl Game {
         }
         if let Some(o) = &self.objective {
             if o.active {
-                let col = if o.contested {
+                let col = if o.contested || o.verb == "ESCAPE" {
                     crate::gfx::pal::RED
                 } else {
                     crate::gfx::pal::CYAN
@@ -3438,6 +3565,8 @@ impl Game {
         // objective (console defense)
         if let Some(o) = &self.objective {
             if o.active {
+                let escape = o.verb == "ESCAPE";
+                let urgent = o.contested || (o.require_player && !o.player_present) || escape;
                 let ow = 470.0;
                 let ox = (w - ow) * 0.5;
                 let oy = 88.0;
@@ -3449,7 +3578,7 @@ impl Game {
                     58.0,
                     1.0,
                     with_alpha(
-                        if o.contested {
+                        if urgent {
                             crate::gfx::pal::RED
                         } else {
                             crate::gfx::pal::CYAN
@@ -3462,7 +3591,7 @@ impl Game {
                     ox + 14.0,
                     oy + 8.0,
                     1.9,
-                    if o.contested || (o.require_player && !o.player_present) {
+                    if urgent {
                         crate::gfx::pal::RED
                     } else {
                         crate::gfx::pal::CYAN
@@ -3479,7 +3608,7 @@ impl Game {
                     ox + ow - tw - 14.0,
                     oy + 8.0,
                     1.9,
-                    if o.contested {
+                    if urgent {
                         crate::gfx::pal::RED
                     } else {
                         crate::gfx::pal::WHITE
@@ -3493,12 +3622,17 @@ impl Game {
                     8.0,
                     Color::new(0.02, 0.03, 0.04, 0.9),
                 );
+                let progress = if escape {
+                    1.0 - o.progress()
+                } else {
+                    o.progress()
+                };
                 draw_rectangle(
                     ox + 14.0,
                     oy + 32.0,
-                    bar_w * o.progress(),
+                    bar_w * progress,
                     8.0,
-                    if o.contested || (o.require_player && !o.player_present) {
+                    if urgent {
                         crate::gfx::pal::RED
                     } else {
                         crate::gfx::pal::CYAN
@@ -3507,7 +3641,9 @@ impl Game {
                 if o.require_player && !o.player_present {
                     if crate::ui::blinking(self.time) {
                         crate::font::stencil_text_centered(
-                            if o.moving {
+                            if escape {
+                                "REACH THE REACTOR LIFT"
+                            } else if o.moving {
                                 "RETURN TO THE CARGO DRONE"
                             } else {
                                 "RETURN TO THE CONSOLE"
@@ -3536,6 +3672,12 @@ impl Game {
                             "REPAIRING"
                         } else if o.verb == "HACK" {
                             "HACKING"
+                        } else if escape {
+                            if o.player_present {
+                                "LIFT ARRIVING // HOLD"
+                            } else {
+                                "REACH THE LIFT"
+                            }
                         } else {
                             "HOLD POSITION"
                         },

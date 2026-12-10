@@ -135,6 +135,7 @@ pub enum MissionKind {
     Rescue,
     Escort,
     Hack,
+    Escape,
     Boss,
 }
 
@@ -147,6 +148,7 @@ impl MissionKind {
             MissionKind::Rescue => "RESCUE",
             MissionKind::Escort => "ESCORT",
             MissionKind::Hack => "HACK",
+            MissionKind::Escape => "ESCAPE",
             MissionKind::Boss => "EXTERMINATE",
         }
     }
@@ -236,7 +238,7 @@ impl CampaignNode {
                 arena: CampaignArena::EngineRoom,
                 mission: MissionKind::Hack,
                 title: "ENGINE ROOM",
-                subtitle: "HACK THE REACTOR CONTROLS",
+                subtitle: "HACK THE REACTOR // ESCAPE THE MELTDOWN",
                 wave: 3,
             },
             _ => Self {
@@ -456,6 +458,11 @@ mod tests {
             assert!(!crew.low_health_bark().is_empty());
             assert!(crew.low_health_bark().len() < 64);
         }
+    }
+
+    #[test]
+    fn escape_mission_has_its_own_title() {
+        assert_eq!(MissionKind::Escape.title(), "ESCAPE");
     }
 
     #[test]
