@@ -1,7 +1,13 @@
 [package]
 name = "red-dwarf-daleks"
-version = "0.1.0"
+version = "0.9.0"
 edition = "2024"
+description = "A procedural Red Dwarf-inspired first-person Dalek survival game"
+repository = "https://github.com/BadaBadaBoom/red-dwarf-daleks"
+readme = "README.md"
+keywords = ["game", "macroquad", "red-dwarf", "dalek", "fps"]
+categories = ["games"]
+publish = false
 
 [dependencies]
 macroquad = { version = "0.4", features = ["audio"] }

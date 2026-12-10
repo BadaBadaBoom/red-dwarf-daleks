@@ -1,0 +1,38 @@
+# Release checklist
+
+Current version: **0.9.0** (pre-1.0).
+
+## Required before a public 1.0
+
+- [ ] Choose and add a license. The repository currently has no `LICENSE` file.
+- [ ] Green CI on the release commit (`cargo fmt`, `cargo check`, `cargo test`).
+- [ ] Full five-node campaign victory on the target machine, including Rescue,
+      Defend/Repair, Escort + Salvage, Hack + Escape and the Supreme Dalek.
+- [ ] Stealth run verified: successful data-core slice and alarm/fail-forward path.
+- [ ] Faction presence Off / Cameo / Full all boot and complete a run.
+- [ ] Settings, scores and campaign save tested with a clean and an existing config.
+- [ ] Performance spot-check at 1080p on the HD 620 and 940MX; render scale tested.
+- [ ] README, field manual and screenshots match the release build.
+- [ ] Desktop entry and icon install correctly via `packaging/install.sh`.
+- [ ] Tag the release and attach a Linux binary or source archive.
+
+## Packaging
+
+```bash
+./packaging/install.sh
+```
+
+Installs the release binary to `~/.local/bin`, the launcher to
+`~/.local/share/applications`, and the icon to the hicolor theme. Override
+`BIN_DIR`, `APP_DIR` or `ICON_DIR` for a different prefix.
+
+On hybrid-graphics laptops, change the desktop entry's `Exec` line to:
+
+```ini
+Exec=prime-run red-dwarf-daleks
+```
+
+## Explicitly post-1.0
+
+- Co-op.
+- Any online score service or workshop/mod support.

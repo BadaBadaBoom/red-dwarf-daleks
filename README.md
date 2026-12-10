@@ -114,6 +114,15 @@ The title screen offers two ways to play:
   stay out of the Sentinel's searchlight, and slice the data core. If the detection
   meter fills, the alarm turns the run into a normal fight.
 
+To install it as a desktop app for the current user:
+
+```bash
+./packaging/install.sh
+```
+
+That builds the release binary and installs the binary, desktop entry and icon under
+`~/.local`. Override `BIN_DIR`, `APP_DIR` or `ICON_DIR` if you use a different prefix.
+
 On hybrid-graphics laptops, launch through `prime-run` to use the discrete GPU:
 
 ```bash

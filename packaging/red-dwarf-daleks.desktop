@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Red Dwarf: Dalek Incursion
+Comment=A procedural Red Dwarf-inspired Dalek survival FPS
+Exec=red-dwarf-daleks
+Icon=red-dwarf-daleks
+Terminal=false
+Categories=Game;ActionGame;
+Keywords=game;fps;dalek;red dwarf;
+StartupNotify=true
