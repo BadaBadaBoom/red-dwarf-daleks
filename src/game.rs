@@ -408,6 +408,9 @@ pub struct Game {
     pub campaign_node: u8,
     pub campaign_total: u8,
     pub faction_presence: FactionPresence,
+    pub engine_hazards: bool,
+    vent_timer: f32,
+    vent_warn: Option<(Vec3, f32)>,
     pub crew: Crew,
     pub ability_cd: f32,
     decoy: Option<Decoy>,
@@ -489,6 +492,9 @@ impl Game {
             campaign_node: 0,
             campaign_total: 0,
             faction_presence: FactionPresence::Cameo,
+            engine_hazards: false,
+            vent_timer: 6.0,
+            vent_warn: None,
             crew: Crew::Lister,
             ability_cd: 0.0,
             decoy: None,
@@ -516,6 +522,12 @@ impl Game {
 
     pub fn set_faction_presence(&mut self, presence: FactionPresence) {
         self.faction_presence = presence;
+    }
+
+    pub fn set_engine_hazards(&mut self, enabled: bool) {
+        self.engine_hazards = enabled;
+        self.vent_timer = 6.0;
+        self.vent_warn = None;
     }
 
     fn apply_faction_presence(&mut self) {
@@ -967,6 +979,34 @@ impl Game {
         }
         if drone_dead {
             self.drone = None;
+        }
+        if self.engine_hazards && self.wave_active && !self.showcase {
+            self.vent_timer -= dt;
+            if let Some((pos, t)) = self.vent_warn {
+                let next = t - dt;
+                if next <= 0.0 {
+                    self.vent_warn = None;
+                    self.vent_timer = self.rng.range(7.0, 11.0);
+                    self.spawn_burst(
+                        pos + Vec3::Y * 0.2,
+                        Color::new(0.82, 0.9, 0.95, 1.0),
+                        24,
+                        3.2,
+                        0.12,
+                        1.5,
+                    );
+                    if (self.player.pos - pos).length() < 1.8 {
+                        self.damage_player(10.0, audio);
+                    }
+                    self.push_toast("HOLLY: COOLANT BURST");
+                } else {
+                    self.vent_warn = Some((pos, next));
+                }
+            } else if self.vent_timer <= 0.0 && !world.vents.is_empty() {
+                let pos = world.vents[self.rng.usize(world.vents.len())];
+                self.vent_warn = Some((pos, 1.2));
+                self.push_toast("HOLLY: COOLANT VENT // CLEAR THE STEAM");
+            }
         }
         if self.combo_timer <= 0.0 {
             self.combo = (self.combo - dt * 0.55).max(1.0);
@@ -2624,6 +2664,14 @@ impl Game {
                 pos: o.center + Vec3::Y * 0.55,
                 size: 0.45,
                 color: Color::new(1.0, 0.72, 0.2, 0.28),
+            });
+        }
+        if let Some((pos, t)) = self.vent_warn {
+            let pulse = (t * 8.0).sin().abs() * 0.25 + 0.45;
+            items.push(Billboard {
+                pos: pos + Vec3::Y * 0.25,
+                size: 0.55,
+                color: Color::new(1.0, 0.35, 0.15, pulse),
             });
         }
         for b in &self.bolts {

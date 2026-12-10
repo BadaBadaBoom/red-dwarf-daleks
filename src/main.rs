@@ -449,6 +449,7 @@ impl App {
         game.set_arena_label(label);
         game.set_campaign_progress(step + 1, total);
         game.set_faction_presence(self.settings.faction_presence);
+        game.set_engine_hazards(node.arena == CampaignArena::EngineRoom);
         let anchor = match node.arena {
             CampaignArena::ObservationDeck => Some(vec3(0.0, 1.0, 3.0)),
             CampaignArena::EngineRoom => Some(vec3(0.0, 1.0, 5.0)),
@@ -2234,7 +2235,7 @@ impl App {
             pal::WHITE,
         );
         ui::draw_wrapped(
-            "The beam is a hitscan weapon. Aim at the eyestalk for a damage bonus. Daleks are armoured: keep moving, use cargo crates for cover and watch for plasma bolts. The scanner at the bottom of the HUD tracks nearby Daleks and the objective. The Mini-Season adds crew choice, a deck map and defend/repair/escort/hack missions. Lister brings hull and fire rate; Rimmer brings resistance and a Q decoy; the Cat brings speed and a Q claw swipe; Kryten brings hull and a Q repair drone.",
+            "The beam is a hitscan weapon. Aim at the eyestalk for a damage bonus. Daleks are armoured: keep moving, use cargo crates for cover and watch for plasma bolts. The scanner at the bottom of the HUD tracks nearby Daleks and the objective. The Mini-Season adds crew choice, a deck map and defend/repair/escort/hack missions. The Engine Room vents erupt; clear the steam. Lister brings hull and fire rate; Rimmer brings resistance and a Q decoy; the Cat brings speed and a Q claw swipe; Kryten brings hull and a Q repair drone.",
             left_x,
             top + 374.0,
             600.0,

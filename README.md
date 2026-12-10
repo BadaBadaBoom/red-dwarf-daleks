@@ -45,6 +45,8 @@ embedded UI font; every game asset is generated in code.)
 - **Console defence objective**: in the Drive Room, wave 2 becomes a 32-second holdout
   around the navigation console. Daleks push the point, progress pauses while they
   contest it, and reinforcements arrive until the console is secured.
+- **Engine Room hazards**: Holly warns before coolant vents erupt during the finale.
+  Steam bursts scald anything standing on the vent.
 - **Combo scoring**: chain kills quickly to build a score multiplier; taking damage
   cuts it back down.
 - **Proximity scanner**: the bottom-centre HUD radar tracks nearby hostiles, the
