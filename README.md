@@ -25,10 +25,12 @@ embedded UI font; every game asset is generated in code.)
 - **Mini-Season campaign**: choose Lister, follow a three-node deck map and complete
   Survive, Defend and Repair missions. Checkpoints save between nodes, and the route
   branches at node two.
-- **Crew select**: Lister is playable now with a +10 hull / +5% fire-rate bonus;
-  Rimmer, the Cat and Kryten are visible as future crew.
+- **Crew select**: Lister and Rimmer are playable now. Lister brings +10 hull and
+  +5% fire rate; Rimmer brings +15% damage resistance and a deployable **Q**
+  hologram decoy. The Cat and Kryten are visible as future crew.
 - **Starfleet Salvage**: a TOS homage layer with a Klingon patrol, a “STARFLEET
-  SURPLUS” placard in the cargo bay, and more references planned across the decks.
+  SURPLUS” placard in the cargo bay, and a **Faction Presence** setting
+  (Off / Cameo / Full Cold War) in Settings.
 - **Between-wave upgrade draft**: choose one of three stacked field upgrades (damage,
   fire rate, piercing, explosive rounds, speed, armour, damage resistance, crits or
   repair-on-kill) to shape each run.
@@ -78,8 +80,9 @@ cargo run --release
 The first full build takes a few minutes; later launches are fast. The game starts
 fullscreen. To play windowed, press `Esc`, open **Settings**, and turn **Fullscreen**
 off. The same screen has an **FPS Display** toggle if you want a live counter while
-playing, and a **Render Scale** option (100/75/50%) if you need more frame rate on an
-integrated GPU. 75% is a good starting point at 1080p.
+playing, a **Render Scale** option (100/75/50%) if you need more frame rate on an
+integrated GPU, and a **Faction Presence** setting for the TOS cameo layer. 75% is a
+good starting point at 1080p.
 
 The title screen offers two ways to play:
 
@@ -121,6 +124,7 @@ Measured frame rates and the test method are in
 | Arrow keys | Look in combat; navigate menus |
 | `Enter` / `Space` | Confirm menus; install the highlighted upgrade |
 | `1` `2` `3` between waves | Install that field upgrade |
+| `Q` | Rimmer: deploy a hologram decoy |
 | `←` / `→` in Settings | Adjust values |
 
 Mouse look uses relative movement and is the primary way to aim; the arrow keys are a
@@ -141,10 +145,10 @@ seconds.
 | --- | --- |
 | ![Observation Deck](screenshots/gameplay.jpg) | ![Starfleet Salvage](screenshots/salvage.jpg) |
 | ![Crew select](screenshots/crew_select.jpg) | ![Deck map](screenshots/deck_map.jpg) |
-| ![Cargo bay](screenshots/cargo_bay.jpg) | ![Console defence](screenshots/objective.jpg) |
-| ![Field manual](screenshots/help.jpg) | ![Intermission draft](screenshots/intermission.jpg) |
-| ![Victory](screenshots/victory.jpg) | ![Settings](screenshots/settings.jpg) |
-| ![Game over](screenshots/game_over.jpg) | |
+| ![Hologram decoy](screenshots/hologram_decoy.jpg) | ![Cargo bay](screenshots/cargo_bay.jpg) |
+| ![Console defence](screenshots/objective.jpg) | ![Field manual](screenshots/help.jpg) |
+| ![Intermission draft](screenshots/intermission.jpg) | ![Victory](screenshots/victory.jpg) |
+| ![Settings](screenshots/settings.jpg) | ![Game over](screenshots/game_over.jpg) |
 
 ## How it is put together
 
@@ -152,10 +156,10 @@ seconds.
 | --- | --- |
 | `src/main.rs` | Screen state machine, 2D UI, menu navigation, capture/autoplay helpers |
 | `src/campaign.rs` | Mini-Season crew, deck-map route, mission definitions and checkpoint save |
-| `src/game.rs` | Player, Dalek AI, projectiles, ricochets, waves, upgrades, objective logic, scoring, HUD |
+| `src/game.rs` | Player, enemy AI, projectiles, ricochets, waves, upgrades, objectives, crew abilities, scoring, HUD |
 | `src/upgrades.rs` | Field-upgrade definitions and card presentation data |
 | `src/world.rs` | Procedural cargo-bay and Drive Room layouts, crates, collision, raycasting, spawn markers |
-| `src/models.rs` | High-detail Dalek variants, Klingon warrior, Type-II phaser and medkit meshes |
+| `src/models.rs` | EnemyKind/Faction taxonomy, Dalek variants, Klingon warrior, Rimmer decoy, phaser and medkit meshes |
 | `src/gfx.rs` | Mesh builder, vertex lighting, transformed model drawing, billboards |
 | `src/textures.rs` | Pixel-generated metal, grating, crates, signage, starfield, glow and vignette maps |
 | `src/audio.rs` | Procedural 1970s rock loop, ambient engine loop, all SFX, WAV encoding |
@@ -209,6 +213,13 @@ RD_AUTOPLAY=1 RD_AUTOPLAY_GOD=1 RD_AUTOPLAY_SECS=90 cargo run --release
 
 # Let the bot play the Mini-Season; force the Observation/Repair route if desired.
 RD_AUTOPLAY=1 RD_CAMPAIGN=1 RD_CAMPAIGN_BRANCH=observation cargo run --release
+
+# Force Rimmer for the Mini-Season bot.
+RD_AUTOPLAY=1 RD_CAMPAIGN=1 RD_CAMPAIGN_CREW=rimmer cargo run --release
+
+# Control the TOS faction cameo without changing saved settings.
+RD_FACTION_PRESENCE=off cargo run --release
+RD_FACTION_PRESENCE=full cargo run --release
 
 # Resume the last Mini-Season checkpoint in autoplay.
 RD_AUTOPLAY=1 RD_CAMPAIGN=1 RD_CAMPAIGN_RESUME=1 cargo run --release
