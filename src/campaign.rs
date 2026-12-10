@@ -123,6 +123,7 @@ pub enum MissionKind {
     Defend,
     Repair,
     Escort,
+    Hack,
     Boss,
 }
 
@@ -133,6 +134,7 @@ impl MissionKind {
             MissionKind::Defend => "DEFEND",
             MissionKind::Repair => "REPAIR",
             MissionKind::Escort => "ESCORT",
+            MissionKind::Hack => "HACK",
             MissionKind::Boss => "EXTERMINATE",
         }
     }
@@ -220,9 +222,9 @@ impl CampaignNode {
             },
             3 => Self {
                 arena: CampaignArena::EngineRoom,
-                mission: MissionKind::Survive,
+                mission: MissionKind::Hack,
                 title: "ENGINE ROOM",
-                subtitle: "HOLD THE REACTOR APPROACH",
+                subtitle: "HACK THE REACTOR CONTROLS",
                 wave: 3,
             },
             _ => Self {
@@ -414,7 +416,7 @@ mod tests {
         c.advance();
         assert_eq!(c.step, 3);
         assert_eq!(c.node().arena, CampaignArena::EngineRoom);
-        assert_eq!(c.node().mission, MissionKind::Survive);
+        assert_eq!(c.node().mission, MissionKind::Hack);
         c.advance();
         assert_eq!(c.step, 4);
         assert_eq!(c.node().mission, MissionKind::Boss);

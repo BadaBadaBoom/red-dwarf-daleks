@@ -451,6 +451,7 @@ impl App {
         game.set_faction_presence(self.settings.faction_presence);
         let anchor = match node.arena {
             CampaignArena::ObservationDeck => Some(vec3(0.0, 1.0, 3.0)),
+            CampaignArena::EngineRoom => Some(vec3(0.0, 1.0, 5.0)),
             _ => self.world.nav_console,
         };
         game.set_objective_anchor(anchor);
@@ -753,6 +754,30 @@ impl App {
                     look: Vec2::ZERO,
                     look_keys: vec2(diff.signum(), 0.0),
                 };
+            }
+            if o.active && o.contested {
+                let d = o.center - self.game.player.pos;
+                let dist = (d.x * d.x + d.z * d.z).sqrt();
+                if dist > 2.0 {
+                    let desired = d.x.atan2(-d.z);
+                    let diff = (desired - self.game.player.yaw + std::f32::consts::PI)
+                        .rem_euclid(std::f32::consts::TAU)
+                        - std::f32::consts::PI;
+                    let fwd = vec3(self.game.player.yaw.sin(), 0.0, -self.game.player.yaw.cos());
+                    let blocked = self
+                        .world
+                        .point_blocked(self.game.player.pos + fwd * 1.2, 0.45);
+                    return InputState {
+                        forward: if blocked { 0.0 } else { 1.0 },
+                        strafe: if blocked { 1.0 } else { 0.0 },
+                        jump: false,
+                        sprint: !blocked,
+                        fire: true,
+                        ability: true,
+                        look: Vec2::ZERO,
+                        look_keys: vec2(diff.signum(), 0.0),
+                    };
+                }
             }
         }
         let mut input = InputState {
@@ -2209,7 +2234,7 @@ impl App {
             pal::WHITE,
         );
         ui::draw_wrapped(
-            "The beam is a hitscan weapon. Aim at the eyestalk for a damage bonus. Daleks are armoured: keep moving, use cargo crates for cover and watch for plasma bolts. The scanner at the bottom of the HUD tracks nearby Daleks and the objective. The Mini-Season adds crew choice, a deck map and defend/repair/escort missions. Lister brings hull and fire rate; Rimmer brings resistance and a Q decoy; the Cat brings speed and a Q claw swipe; Kryten brings hull and a Q repair drone.",
+            "The beam is a hitscan weapon. Aim at the eyestalk for a damage bonus. Daleks are armoured: keep moving, use cargo crates for cover and watch for plasma bolts. The scanner at the bottom of the HUD tracks nearby Daleks and the objective. The Mini-Season adds crew choice, a deck map and defend/repair/escort/hack missions. Lister brings hull and fire rate; Rimmer brings resistance and a Q decoy; the Cat brings speed and a Q claw swipe; Kryten brings hull and a Q repair drone.",
             left_x,
             top + 374.0,
             600.0,
@@ -3012,7 +3037,7 @@ impl App {
             match c.step + 1 {
                 1 => ("NEXT: CHOOSE YOUR ROUTE".to_string(), false),
                 2 => ("NEXT: CARGO BAY // ESCORT".to_string(), false),
-                3 => ("NEXT: ENGINE ROOM // HOLD THE REACTOR".to_string(), false),
+                3 => ("NEXT: ENGINE ROOM // HACK THE REACTOR".to_string(), false),
                 _ => ("NEXT: ENGINE ROOM // SUPREME DALEK".to_string(), true),
             }
         } else {

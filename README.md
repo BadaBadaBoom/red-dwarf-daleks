@@ -23,8 +23,8 @@ embedded UI font; every game asset is generated in code.)
 - **Wave-based FPS combat** across four procedural arenas: the cargo bay, the
   Drive Room, the Observation Deck and the Engine Room.
 - **Mini-Season campaign**: choose a crew member, follow a five-node deck map and
-  complete Survive, Defend, Repair and Escort missions before the Engine Room
-  finale. Checkpoints save between nodes, and the route branches at node two.
+  complete Survive, Defend, Repair, Escort and Hack missions before the Engine
+  Room finale. Checkpoints save between nodes, and the route branches at node two.
 - **Crew select**: Lister, Rimmer, the Cat and Kryten are all playable.
   Lister brings hull and fire rate; Rimmer brings damage resistance and a **Q**
   hologram decoy; the Cat brings speed and a **Q** claw swipe; Kryten brings hull
@@ -88,8 +88,8 @@ good starting point at 1080p.
 The title screen offers two ways to play:
 
 - **MINI-SEASON** — the campaign prototype: choose a crew member, follow the deck
-  map through Cargo Bay → Drive Room or Observation Deck → Escort → Engine Room →
-  Supreme Dalek finale, and complete the missions. Checkpoints save between nodes;
+  map through Cargo Bay → Drive Room or Observation Deck → Escort → Hack → Engine
+  Room → Supreme Dalek finale, and complete the missions. Checkpoints save between nodes;
   select MINI-SEASON again to continue.
 - **FREE PLAY** — the original five-wave arena rotation.
 

@@ -856,6 +856,37 @@ impl Game {
                 });
                 self.push_toast("ESCORT THE CARGO DRONE");
             }
+            MissionKind::Hack => {
+                let center = self
+                    .objective_anchor
+                    .unwrap_or(self.player.pos + vec3(0.0, 1.0, -4.0));
+                self.spawn_queue = vec![
+                    EnemyKind::Drone,
+                    EnemyKind::Drone,
+                    EnemyKind::Drone,
+                    EnemyKind::Drone,
+                    EnemyKind::Recon,
+                    EnemyKind::Silver,
+                    EnemyKind::RomulanScout,
+                ];
+                self.apply_faction_presence();
+                self.objective = Some(Objective {
+                    center,
+                    radius: 4.0,
+                    duration: 18.0,
+                    elapsed: 0.0,
+                    active: true,
+                    contested: false,
+                    require_player: true,
+                    player_present: false,
+                    verb: "HACK",
+                    label: "REACTOR CONTROLS",
+                    moving: false,
+                    target: center,
+                    speed: 0.0,
+                });
+                self.push_toast("HACK THE REACTOR CONTROLS");
+            }
             MissionKind::Survive | MissionKind::Boss => {}
         }
     }
@@ -1058,18 +1089,19 @@ impl Game {
                 let player_near = (p.x * p.x + p.z * p.z).sqrt() < o.radius;
                 o.contested = contested;
                 o.player_present = player_near;
-                if (!o.require_player || player_near) && !contested {
+                if !o.require_player || player_near {
                     if o.moving {
+                        let rate = if contested { 0.35 } else { 1.0 };
                         let to = o.target - o.center;
                         let dist = (to.x * to.x + to.z * to.z).sqrt();
                         if dist > 0.15 {
-                            let step = (o.speed * dt).min(dist);
+                            let step = (o.speed * rate * dt).min(dist);
                             o.center += to / dist * step;
-                            o.elapsed = (o.elapsed + dt).min(o.duration);
+                            o.elapsed = (o.elapsed + dt * rate).min(o.duration);
                         } else {
                             o.elapsed = o.duration;
                         }
-                    } else {
+                    } else if !contested {
                         o.elapsed = (o.elapsed + dt).min(o.duration);
                     }
                 }
@@ -3090,6 +3122,8 @@ impl Game {
                             "ESCORTING"
                         } else if o.verb == "REPAIR" {
                             "REPAIRING"
+                        } else if o.verb == "HACK" {
+                            "HACKING"
                         } else {
                             "HOLD POSITION"
                         },
