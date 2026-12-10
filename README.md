@@ -23,7 +23,7 @@ embedded UI font; every game asset is generated in code.)
 - **Wave-based FPS combat** across four procedural arenas: the cargo bay, the
   Drive Room, the Observation Deck and the Engine Room.
 - **Mini-Season campaign**: choose a crew member, follow a five-node deck map and
-  complete Survive, Defend, Repair, Escort and Hack missions before the Engine
+  complete Rescue, Defend, Repair, Escort and Hack missions before the Engine
   Room finale. Checkpoints save between nodes, and the route branches at node two.
 - **Crew select**: Lister, Rimmer, the Cat and Kryten are all playable.
   Lister brings hull and fire rate; Rimmer brings damage resistance and a **Q**
@@ -42,6 +42,9 @@ embedded UI font; every game asset is generated in code.)
 - **Tribbles**: a harmless furry infestation that rolls out of the vents, breeds up
   to a cap, soaks the occasional Dalek bolt, and can be petted for a small score
   bonus. A wave-3 tide event announces the infestation.
+- **Canary rescue**: the campaign opens with a trapped Canary pinned in Cargo Bay 3.
+  Hold the rescue zone for 14 seconds while Daleks contest it; freeing them scores
+  300 points, patches 15 hull and drops a medkit.
 - **Console defence objective**: in the Drive Room, wave 2 becomes a 32-second holdout
   around the navigation console. Daleks push the point, progress pauses while they
   contest it, and reinforcements arrive until the console is secured.
@@ -90,9 +93,9 @@ good starting point at 1080p.
 The title screen offers two ways to play:
 
 - **MINI-SEASON** — the campaign prototype: choose a crew member, follow the deck
-  map through Cargo Bay → Drive Room or Observation Deck → Escort → Hack → Engine
-  Room → Supreme Dalek finale, and complete the missions. Checkpoints save between nodes;
-  select MINI-SEASON again to continue.
+  map through Cargo Bay (rescue the Canary) → Drive Room or Observation Deck → Escort →
+  Hack → Engine Room → Supreme Dalek finale, and complete the missions. Checkpoints
+  save between nodes; select MINI-SEASON again to continue.
 - **FREE PLAY** — the original five-wave arena rotation.
 
 On hybrid-graphics laptops, launch through `prime-run` to use the discrete GPU:
@@ -140,8 +143,8 @@ firing; keep moving. Phaser misses leave a visible ricochet tracer and sparks. T
 are harmless: pet them for a small score bonus, and they can soak a stray Dalek bolt.
 Hull patches restore 28 integrity; the bay restores 22 between waves. Choose an
 upgrade after every wave and survive all five to win. In the Drive Room, keep Daleks
-out of the navigation console's 4 m capture ring during wave 2 for 32 uninterrupted
-seconds.
+out of the navigation console's 5 m capture ring during wave 2 for 32 seconds; progress
+slows while they contest it.
 
 ## Screenshots
 
@@ -150,7 +153,7 @@ seconds.
 | ![Observation Deck](screenshots/gameplay.jpg) | ![Starfleet Salvage](screenshots/salvage.jpg) |
 | ![Crew select](screenshots/crew_select.jpg) | ![Deck map](screenshots/deck_map.jpg) |
 | ![Engine Room](screenshots/engine_room.jpg) | ![Hologram decoy](screenshots/hologram_decoy.jpg) |
-| ![Cargo bay](screenshots/cargo_bay.jpg) | ![Console defence](screenshots/objective.jpg) |
+| ![Canary rescue](screenshots/rescue.jpg) | ![Console defence](screenshots/objective.jpg) |
 | ![Field manual](screenshots/help.jpg) | ![Intermission draft](screenshots/intermission.jpg) |
 | ![Victory](screenshots/victory.jpg) | ![Settings](screenshots/settings.jpg) |
 | ![Game over](screenshots/game_over.jpg) | |
