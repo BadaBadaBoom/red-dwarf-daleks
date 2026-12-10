@@ -266,6 +266,7 @@ pub struct Campaign {
     pub tribbles_petted: u32,
     pub tribbles_popped: u32,
     pub tribbles_absorbed: u32,
+    pub hostile: [bool; 3],
     pub route: Vec<Branch>,
 }
 
@@ -288,6 +289,7 @@ impl Campaign {
             tribbles_petted: 0,
             tribbles_popped: 0,
             tribbles_absorbed: 0,
+            hostile: [false; 3],
             route: Vec::new(),
         }
     }
@@ -319,7 +321,7 @@ impl Campaign {
         let picks: Vec<String> = self.picks.iter().map(|v| v.to_string()).collect();
         let route: Vec<String> = self.route.iter().map(|b| b.encode().to_string()).collect();
         let text = format!(
-            "version=1\ncrew={}\nseed={}\nstep={}\ntotal={}\nbranch={}\nscore={}\nkills={}\nhealth={}\nmax_health={}\nrun_time={}\npicks={}\ntribbles={},{},{}\nroute={}\n",
+            "version=1\ncrew={}\nseed={}\nstep={}\ntotal={}\nbranch={}\nscore={}\nkills={}\nhealth={}\nmax_health={}\nrun_time={}\npicks={}\ntribbles={},{},{}\nhostile={},{},{}\nroute={}\n",
             self.crew.index(),
             self.seed,
             self.step,
@@ -334,6 +336,9 @@ impl Campaign {
             self.tribbles_petted,
             self.tribbles_popped,
             self.tribbles_absorbed,
+            self.hostile[0] as u8,
+            self.hostile[1] as u8,
+            self.hostile[2] as u8,
             route.join(","),
         );
         let _ = fs::write(dir.join("campaign.cfg"), text);
@@ -372,6 +377,12 @@ impl Campaign {
                     c.tribbles_petted = *nums.first().unwrap_or(&0);
                     c.tribbles_popped = *nums.get(1).unwrap_or(&0);
                     c.tribbles_absorbed = *nums.get(2).unwrap_or(&0);
+                }
+                "hostile" => {
+                    let nums: Vec<u8> = val.split(',').map(|v| v.parse().unwrap_or(0)).collect();
+                    for (i, v) in nums.iter().take(3).enumerate() {
+                        c.hostile[i] = *v != 0;
+                    }
                 }
                 "route" => {
                     for v in val.split(',').filter_map(|v| v.parse::<u8>().ok()) {

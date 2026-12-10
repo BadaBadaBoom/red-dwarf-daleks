@@ -392,6 +392,7 @@ impl App {
             c.tribbles_petted = self.game.tribbles.petted;
             c.tribbles_popped = self.game.tribbles.popped;
             c.tribbles_absorbed = self.game.tribbles.absorbed;
+            c.hostile = self.game.hostile_factions();
         }
     }
 
@@ -418,6 +419,7 @@ impl App {
         let tribbles_petted = campaign.tribbles_petted;
         let tribbles_popped = campaign.tribbles_popped;
         let tribbles_absorbed = campaign.tribbles_absorbed;
+        let hostile = campaign.hostile;
         let node = campaign::CampaignNode::for_step(step, branch);
         let arena = match node.arena {
             CampaignArena::CargoBay => Arena::CargoBay,
@@ -445,6 +447,7 @@ impl App {
         game.tribbles.petted = tribbles_petted;
         game.tribbles.popped = tribbles_popped;
         game.tribbles.absorbed = tribbles_absorbed;
+        game.set_hostile_factions(hostile);
         let label = arena.hud();
         game.set_arena_label(label);
         game.set_campaign_progress(step + 1, total);
@@ -2323,7 +2326,7 @@ impl App {
             with_alpha(pal::AMBER, 0.25),
         );
         ui::draw_wrapped(
-            "Plasma bolts are slow; strafe and use cargo for cover. The eyestalk is the weak point: double damage.\n\nRecon Daleks rush and self-destruct - drop them early. Heavy Daleks lob mortars; leave the blast radius.\n\nSentinel Daleks shield their front: flank them or hit the eyestalk. Marksman Daleks paint a red laser before firing - keep moving.\n\nThe Supreme Dalek bursts and summons escorts as it degrades. Between waves, install one of three stacked upgrades.\n\nHull patches +28; the bay repairs 22 between waves. Drive Room: hold the console for 32 seconds in wave 2.\n\nTribbles are harmless: pet them for +10 score and they can soak a Dalek bolt. Klingon, Romulan and Gorn patrols shoot the Daleks first, then turn on you - use the three-way chaos.",
+            "Plasma bolts are slow; strafe and use cargo for cover. The eyestalk is the weak point: double damage.\n\nRecon Daleks rush and self-destruct - drop them early. Heavy Daleks lob mortars; leave the blast radius.\n\nSentinel Daleks shield their front: flank them or hit the eyestalk. Marksman Daleks paint a red laser before firing - keep moving.\n\nThe Supreme Dalek bursts and summons escorts as it degrades. Between waves, install one of three stacked upgrades.\n\nHull patches +28; the bay repairs 22 between waves. Drive Room: hold the console for 32 seconds in wave 2.\n\nTribbles are harmless: pet them for +10 score and they can soak a Dalek bolt. Klingon, Romulan and Gorn patrols shoot the Daleks first; provoke them and they come for you - use the three-way chaos.",
             right_x,
             top + 72.0,
             580.0,

@@ -379,6 +379,7 @@ pub struct Game {
     pub kills: u32,
     pub faction_kills: u32,
     pub faction_shots: u32,
+    trek_hostile: [bool; 3],
     pub run_time: f32,
     pub shake: f32,
     shake_offset: Vec3,
@@ -464,6 +465,7 @@ impl Game {
             kills: 0,
             faction_kills: 0,
             faction_shots: 0,
+            trek_hostile: [false; 3],
             run_time: 0.0,
             shake: 0.0,
             shake_offset: Vec3::ZERO,
@@ -544,6 +546,36 @@ impl Game {
     pub fn set_rescue_pos(&mut self, pos: Option<Vec3>) {
         self.rescue_pos = pos;
         self.rescue_freed = false;
+    }
+
+    pub fn hostile_factions(&self) -> [bool; 3] {
+        self.trek_hostile
+    }
+
+    pub fn set_hostile_factions(&mut self, hostile: [bool; 3]) {
+        self.trek_hostile = hostile;
+    }
+
+    fn faction_hostile(&self, faction: Faction) -> bool {
+        match faction {
+            Faction::Klingon => self.trek_hostile[0],
+            Faction::Romulan => self.trek_hostile[1],
+            Faction::Gorn => self.trek_hostile[2],
+            Faction::Dalek => false,
+        }
+    }
+
+    fn provoke_faction(&mut self, faction: Faction) {
+        let slot = match faction {
+            Faction::Klingon => 0,
+            Faction::Romulan => 1,
+            Faction::Gorn => 2,
+            Faction::Dalek => return,
+        };
+        if !self.trek_hostile[slot] {
+            self.trek_hostile[slot] = true;
+            self.push_toast(format!("{} PATROL // HOSTILE", faction.name()));
+        }
     }
 
     fn apply_faction_presence(&mut self) {
@@ -715,8 +747,12 @@ impl Game {
             if dir.dot(flat) < 0.05 {
                 continue;
             }
+            let claw_faction = self.enemies[i].kind.faction();
             self.enemies[i].hp -= 55.0;
             self.enemies[i].hit_flash = 0.18;
+            if claw_faction.is_trek() {
+                self.provoke_faction(claw_faction);
+            }
             self.spawn_burst(
                 self.enemies[i].pos + Vec3::Y * 0.9,
                 Color::new(0.7, 1.0, 0.7, 1.0),
@@ -1451,6 +1487,14 @@ impl Game {
                     killed.push(idx);
                 }
             }
+            if let Some(f) = self
+                .enemies
+                .get(idx)
+                .map(|e| e.kind.faction())
+                .filter(|f| f.is_trek())
+            {
+                self.provoke_faction(f);
+            }
             self.spawn_burst(
                 point,
                 if shielded {
@@ -1474,6 +1518,7 @@ impl Game {
 
             if self.loadout.explosive > 0.0 {
                 let explosive = self.loadout.explosive;
+                let mut provoked: Vec<Faction> = Vec::new();
                 for (j, e) in self.enemies.iter_mut().enumerate() {
                     if direct.contains(&j) || killed.contains(&j) {
                         continue;
@@ -1484,10 +1529,16 @@ impl Game {
                         let falloff = (1.0 - d / radius).max(0.35);
                         e.hp -= explosive * falloff;
                         e.hit_flash = 0.12;
+                        if e.kind.faction().is_trek() {
+                            provoked.push(e.kind.faction());
+                        }
                         if e.hp <= 0.0 {
                             killed.push(j);
                         }
                     }
+                }
+                for f in provoked {
+                    self.provoke_faction(f);
                 }
                 self.spawn_burst(point, Color::new(1.0, 0.62, 0.2, 1.0), 14, 4.5, 0.10, 5.0);
                 self.shake = (self.shake + 0.04).min(0.3);
@@ -1586,6 +1637,9 @@ impl Game {
         }
         let e = self.enemies.swap_remove(idx);
         let stats = kind_stats(e.kind);
+        if credit && e.kind.faction().is_trek() {
+            self.provoke_faction(e.kind.faction());
+        }
         if credit {
             self.kills += 1;
             self.combo = (self.combo + 0.15).min(5.0);
@@ -1663,27 +1717,28 @@ impl Game {
             if spawn_t < 0.65 {
                 continue;
             }
-            let faction_target = if kind.faction().is_trek() {
-                let mut best = 26.0f32;
-                let mut found = None;
-                for (j, other) in self.enemies.iter().enumerate() {
-                    if j == i
-                        || other.kind.faction() != Faction::Dalek
-                        || other.kind == EnemyKind::Supreme
-                        || other.spawn_t < 0.8
-                    {
-                        continue;
+            let faction_target =
+                if kind.faction().is_trek() && !self.faction_hostile(kind.faction()) {
+                    let mut best = 26.0f32;
+                    let mut found = None;
+                    for (j, other) in self.enemies.iter().enumerate() {
+                        if j == i
+                            || other.kind.faction() != Faction::Dalek
+                            || other.kind == EnemyKind::Supreme
+                            || other.spawn_t < 0.8
+                        {
+                            continue;
+                        }
+                        let d = (other.pos - pos).length();
+                        if d < best {
+                            best = d;
+                            found = Some(j);
+                        }
                     }
-                    let d = (other.pos - pos).length();
-                    if d < best {
-                        best = d;
-                        found = Some(j);
-                    }
-                }
-                found
-            } else {
-                None
-            };
+                    found
+                } else {
+                    None
+                };
             let ai_target = faction_target
                 .map(|j| self.enemies[j].pos)
                 .unwrap_or(self.player.pos);
@@ -3807,6 +3862,17 @@ mod tests {
             nav_console: None,
             enemy_spawn_markers: Vec::new(),
         }
+    }
+
+    #[test]
+    fn provoking_a_patrol_makes_that_faction_hostile() {
+        let mut g = Game::new(Vec3::ZERO, Difficulty::Standard, 1);
+        assert!(!g.faction_hostile(Faction::Klingon));
+        assert!(!g.faction_hostile(Faction::Romulan));
+        g.provoke_faction(Faction::Klingon);
+        assert!(g.faction_hostile(Faction::Klingon));
+        assert!(!g.faction_hostile(Faction::Romulan));
+        assert!(!g.faction_hostile(Faction::Gorn));
     }
 
     #[test]
