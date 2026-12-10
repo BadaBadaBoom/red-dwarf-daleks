@@ -2537,11 +2537,23 @@ impl Game {
             let intro = match kind {
                 EnemyKind::Sentinel => Some("SENTINEL DALEK // FLANK ITS SHIELD"),
                 EnemyKind::Marksman => Some("MARKSMAN DALEK // WATCH THE LASER"),
-                EnemyKind::Klingon => Some("KLINGON PATROL // HONOUR BOUND"),
+                EnemyKind::Klingon => Some(if self.faction_hostile(Faction::Klingon) {
+                    "KLINGON PATROL // HOSTILE"
+                } else {
+                    "KLINGON PATROL // HOLD YOUR FIRE"
+                }),
                 EnemyKind::RomulanScout | EnemyKind::RomulanCommander => {
-                    Some("ROMULAN PATROL // CLOAK SIGNATURE")
+                    Some(if self.faction_hostile(Faction::Romulan) {
+                        "ROMULAN PATROL // HOSTILE"
+                    } else {
+                        "ROMULAN PATROL // CLOAK SIGNATURE"
+                    })
                 }
-                EnemyKind::GornWarrior => Some("GORN WARRIOR // HEAVY CONTACT"),
+                EnemyKind::GornWarrior => Some(if self.faction_hostile(Faction::Gorn) {
+                    "GORN WARRIOR // HOSTILE"
+                } else {
+                    "GORN WARRIOR // HEAVY CONTACT"
+                }),
                 _ => None,
             };
             if let Some(text) = intro {
@@ -3331,7 +3343,7 @@ impl Game {
         let hostile_label = if self.enemies.iter().any(|e| e.kind.faction().is_trek())
             || self.spawn_queue.iter().any(|k| k.faction().is_trek())
         {
-            "HOSTILES"
+            "CONTACTS"
         } else {
             "DALEKS"
         };
