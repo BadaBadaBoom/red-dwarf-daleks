@@ -13,10 +13,13 @@ pub enum EnemyKind {
     Sentinel,
     Marksman,
     Klingon,
+    RomulanScout,
+    RomulanCommander,
+    GornWarrior,
 }
 
 impl EnemyKind {
-    pub const ALL: [EnemyKind; 9] = [
+    pub const ALL: [EnemyKind; 12] = [
         EnemyKind::Drone,
         EnemyKind::Silver,
         EnemyKind::Special,
@@ -26,6 +29,9 @@ impl EnemyKind {
         EnemyKind::Sentinel,
         EnemyKind::Marksman,
         EnemyKind::Klingon,
+        EnemyKind::RomulanScout,
+        EnemyKind::RomulanCommander,
+        EnemyKind::GornWarrior,
     ];
 
     pub fn index(self) -> usize {
@@ -39,6 +45,9 @@ impl EnemyKind {
             EnemyKind::Sentinel => 6,
             EnemyKind::Marksman => 7,
             EnemyKind::Klingon => 8,
+            EnemyKind::RomulanScout => 9,
+            EnemyKind::RomulanCommander => 10,
+            EnemyKind::GornWarrior => 11,
         }
     }
 
@@ -53,12 +62,17 @@ impl EnemyKind {
             EnemyKind::Sentinel => "SENTINEL DALEK",
             EnemyKind::Marksman => "MARKSMAN DALEK",
             EnemyKind::Klingon => "KLINGON WARRIOR",
+            EnemyKind::RomulanScout => "ROMULAN SCOUT",
+            EnemyKind::RomulanCommander => "ROMULAN COMMANDER",
+            EnemyKind::GornWarrior => "GORN WARRIOR",
         }
     }
 
     pub fn faction(self) -> Faction {
         match self {
             EnemyKind::Klingon => Faction::Klingon,
+            EnemyKind::RomulanScout | EnemyKind::RomulanCommander => Faction::Romulan,
+            EnemyKind::GornWarrior => Faction::Gorn,
             _ => Faction::Dalek,
         }
     }
@@ -68,6 +82,8 @@ impl EnemyKind {
 pub enum Faction {
     Dalek,
     Klingon,
+    Romulan,
+    Gorn,
 }
 
 impl Faction {
@@ -76,17 +92,21 @@ impl Faction {
         match self {
             Faction::Dalek => "DALEK",
             Faction::Klingon => "KLINGON",
+            Faction::Romulan => "ROMULAN",
+            Faction::Gorn => "GORN",
         }
     }
 
     pub fn is_trek(self) -> bool {
-        matches!(self, Faction::Klingon)
+        matches!(self, Faction::Klingon | Faction::Romulan | Faction::Gorn)
     }
 
     pub fn accent(self) -> Color {
         match self {
             Faction::Dalek => Color::new(0.85, 0.35, 0.15, 1.0),
             Faction::Klingon => Color::new(1.0, 0.72, 0.2, 1.0),
+            Faction::Romulan => Color::new(0.55, 0.82, 0.42, 1.0),
+            Faction::Gorn => Color::new(0.42, 0.85, 0.5, 1.0),
         }
     }
 }
@@ -94,6 +114,9 @@ impl Faction {
 pub fn build_enemy(kind: EnemyKind) -> Mesh {
     match kind {
         EnemyKind::Klingon => build_klingon(),
+        EnemyKind::RomulanScout => build_romulan_scout(),
+        EnemyKind::RomulanCommander => build_romulan_commander(),
+        EnemyKind::GornWarrior => build_gorn_warrior(),
         _ => build_dalek(kind),
     }
 }
@@ -101,6 +124,9 @@ pub fn build_enemy(kind: EnemyKind) -> Mesh {
 pub fn build_enemy_lod(kind: EnemyKind) -> Mesh {
     match kind {
         EnemyKind::Klingon => build_klingon(),
+        EnemyKind::RomulanScout => build_romulan_scout(),
+        EnemyKind::RomulanCommander => build_romulan_commander(),
+        EnemyKind::GornWarrior => build_gorn_warrior(),
         _ => build_dalek_lod(kind),
     }
 }
@@ -121,8 +147,13 @@ struct Palette {
 
 fn palette(kind: EnemyKind) -> Palette {
     match kind {
-        // Klingons use `build_klingon`; this keeps `build_dalek` total.
-        EnemyKind::Drone | EnemyKind::Klingon => Palette {
+        // Non-Dalek factions have their own builders; falling back to the Drone
+        // palette keeps `build_dalek` total for every `EnemyKind`.
+        EnemyKind::Drone
+        | EnemyKind::Klingon
+        | EnemyKind::RomulanScout
+        | EnemyKind::RomulanCommander
+        | EnemyKind::GornWarrior => Palette {
             body: col(151, 96, 47),
             body_light: col(184, 128, 68),
             dark: col(48, 40, 34),
@@ -2186,6 +2217,1275 @@ pub fn build_rimmer_decoy() -> Mesh {
     b.dynamic_mesh(None)
 }
 
+// ---------------------------------------------------------------------------
+// Romulan scout and commander (Star Trek TOS homage)
+// ---------------------------------------------------------------------------
+
+struct RomulanPalette {
+    uniform: Color,
+    uniform_light: Color,
+    uniform_dark: Color,
+    bronze: Color,
+    bronze_dark: Color,
+    leather: Color,
+    skin: Color,
+    skin_dark: Color,
+    helmet: Color,
+    helmet_light: Color,
+    cape: Color,
+    cape_trim: Color,
+    eye: Color,
+    energy: Color,
+}
+
+fn romulan_palette() -> RomulanPalette {
+    RomulanPalette {
+        uniform: col(58, 65, 45),
+        uniform_light: col(92, 99, 68),
+        uniform_dark: col(32, 36, 25),
+        bronze: col(154, 112, 54),
+        bronze_dark: col(98, 68, 31),
+        leather: col(44, 38, 28),
+        skin: col(174, 150, 121),
+        skin_dark: col(136, 112, 89),
+        helmet: col(66, 61, 43),
+        helmet_light: col(104, 91, 60),
+        cape: col(48, 54, 38),
+        cape_trim: col(146, 104, 48),
+        eye: Color::new(0.92, 0.82, 0.55, 1.0),
+        energy: Color::new(0.45, 1.0, 0.45, 1.0),
+    }
+}
+
+/// A compact TOS-era Romulan scout, about 1.84 m tall with its helmet crest.
+/// Origin at the feet, facing +Z, matching the Dalek and Klingon conventions.
+pub fn build_romulan_scout() -> Mesh {
+    build_romulan(false)
+}
+
+/// The ornate commander variant: taller crest, shoulder mantle and cape.
+pub fn build_romulan_commander() -> Mesh {
+    build_romulan(true)
+}
+
+fn build_romulan(commander: bool) -> Mesh {
+    let p = romulan_palette();
+    let mut b = MeshBuilder::new();
+
+    build_romulan_legs(&mut b, &p, commander);
+    build_romulan_torso(&mut b, &p, commander);
+    build_romulan_arms(&mut b, &p, commander);
+    build_romulan_head(&mut b, &p, commander);
+    if commander {
+        add_romulan_cape(&mut b, &p);
+    }
+
+    b.dynamic_mesh(None)
+}
+
+fn build_romulan_legs(b: &mut MeshBuilder, p: &RomulanPalette, commander: bool) {
+    for side in [-1.0f32, 1.0] {
+        let x = side * 0.13;
+
+        // Soft boots with a bronze toe cap and an ankle strap.
+        b.box_full(vec3(x, 0.035, 0.040), vec3(0.170, 0.070, 0.300), p.leather);
+        b.box_full(
+            vec3(x, 0.085, 0.075),
+            vec3(0.150, 0.055, 0.220),
+            p.uniform_dark,
+        );
+        b.box_full(vec3(x, 0.075, 0.215), vec3(0.145, 0.075, 0.100), p.leather);
+        b.box_full(
+            vec3(x, 0.045, 0.255),
+            vec3(0.130, 0.030, 0.050),
+            p.bronze_dark,
+        );
+        b.frustum_smooth(
+            vec3(x, 0.100, -0.005),
+            0.072,
+            0.065,
+            0.340,
+            10,
+            p.uniform,
+            false,
+            false,
+        );
+        b.cylinder_smooth_between(
+            vec3(x, 0.430, -0.005),
+            vec3(x, 0.465, -0.005),
+            0.078,
+            10,
+            p.bronze_dark,
+            false,
+        );
+        b.box_full(vec3(x, 0.290, 0.072), vec3(0.085, 0.022, 0.020), p.bronze);
+
+        // Knee guard and thigh plate with bronze piping.
+        b.box_full(
+            vec3(x, 0.530, 0.015),
+            vec3(0.135, 0.115, 0.135),
+            p.uniform_dark,
+        );
+        b.box_rot(
+            vec3(x, 0.545, 0.075),
+            vec3(0.115, 0.085, 0.045),
+            Quat::from_rotation_x(-0.20),
+            p.bronze_dark,
+        );
+        b.cone_smooth_between(
+            vec3(x, 0.580, 0.0),
+            vec3(x, 0.940, 0.0),
+            0.082,
+            0.098,
+            10,
+            p.uniform,
+            false,
+        );
+        b.box_rot(
+            vec3(x, 0.780, 0.090),
+            vec3(0.120, 0.220, 0.030),
+            Quat::from_rotation_x(-0.06),
+            p.uniform_light,
+        );
+        for y in [0.700f32, 0.840] {
+            b.box_full(vec3(x, y, 0.108), vec3(0.025, 0.025, 0.012), p.bronze);
+        }
+
+        // Commanders wear an armoured thigh plate and a hanging side tassel.
+        if commander {
+            b.box_rot(
+                vec3(x + side * 0.095, 0.820, 0.0),
+                vec3(0.055, 0.170, 0.105),
+                Quat::from_rotation_z(-side * 0.12),
+                p.bronze_dark,
+            );
+            b.box_full(
+                vec3(x + side * 0.115, 0.690, 0.0),
+                vec3(0.030, 0.090, 0.075),
+                p.cape_trim,
+            );
+        }
+    }
+}
+
+fn build_romulan_torso(b: &mut MeshBuilder, p: &RomulanPalette, commander: bool) {
+    // Hips, tunic flaps and the wide leather belt.
+    b.box_full(vec3(0.0, 0.960, 0.0), vec3(0.310, 0.160, 0.225), p.uniform);
+    for side in [-1.0f32, 1.0] {
+        b.box_rot(
+            vec3(side * 0.105, 0.870, 0.075),
+            vec3(0.130, 0.190, 0.040),
+            Quat::from_rotation_x(-0.08),
+            p.bronze_dark,
+        );
+    }
+    b.box_full(vec3(0.0, 1.045, 0.0), vec3(0.355, 0.085, 0.250), p.leather);
+    b.box_full(vec3(0.0, 1.045, 0.132), vec3(0.095, 0.080, 0.030), p.bronze);
+    b.box_full(vec3(0.0, 1.045, 0.150), vec3(0.040, 0.045, 0.014), p.energy);
+    for side in [-1.0f32, 1.0] {
+        b.box_full(
+            vec3(side * 0.125, 1.045, 0.134),
+            vec3(0.028, 0.045, 0.016),
+            p.bronze_dark,
+        );
+    }
+
+    // Abdomen and broad chest.
+    b.box_full(vec3(0.0, 1.140, 0.0), vec3(0.320, 0.170, 0.235), p.uniform);
+    b.box_full(vec3(0.0, 1.310, 0.0), vec3(0.410, 0.300, 0.265), p.uniform);
+    b.box_full(
+        vec3(0.0, 1.430, 0.0),
+        vec3(0.380, 0.075, 0.245),
+        p.uniform_light,
+    );
+
+    // Front tunic panel with horizontal bronze ribbing.
+    b.box_full(
+        vec3(0.0, 1.300, 0.142),
+        vec3(0.300, 0.245, 0.035),
+        p.uniform_dark,
+    );
+    b.box_full(vec3(0.0, 1.370, 0.162), vec3(0.240, 0.040, 0.018), p.bronze);
+    b.box_full(
+        vec3(0.0, 1.240, 0.162),
+        vec3(0.050, 0.200, 0.015),
+        p.uniform_light,
+    );
+    for i in 0..3 {
+        b.box_full(
+            vec3(0.0, 1.215 + i as f32 * 0.055, 0.166),
+            vec3(0.220, 0.018, 0.014),
+            p.bronze_dark,
+        );
+    }
+
+    // Collar and insignia.
+    b.box_full(
+        vec3(0.0, 1.485, 0.0),
+        vec3(0.260, 0.080, 0.215),
+        p.uniform_dark,
+    );
+    b.box_full(
+        vec3(0.0, 1.485, 0.112),
+        vec3(0.170, 0.050, 0.028),
+        p.bronze_dark,
+    );
+    b.box_full(
+        vec3(-0.075, 1.500, 0.128),
+        vec3(0.045, 0.030, 0.014),
+        p.bronze,
+    );
+
+    // Layered shoulder plates.
+    for side in [-1.0f32, 1.0] {
+        let x = side * 0.265;
+        b.box_rot(
+            vec3(x, 1.435, 0.0),
+            vec3(0.190, 0.075, 0.250),
+            Quat::from_rotation_z(-side * 0.20),
+            p.uniform,
+        );
+        b.box_rot(
+            vec3(x + side * 0.035, 1.390, 0.0),
+            vec3(0.145, 0.065, 0.230),
+            Quat::from_rotation_z(-side * 0.36),
+            p.uniform_light,
+        );
+        b.box_rot(
+            vec3(x, 1.478, 0.0),
+            vec3(0.165, 0.022, 0.240),
+            Quat::from_rotation_z(-side * 0.22),
+            p.bronze_dark,
+        );
+        for z in [-0.070f32, 0.070] {
+            b.box_full(
+                vec3(x + side * 0.020, 1.470, z + 0.100),
+                vec3(0.025, 0.022, 0.014),
+                p.bronze,
+            );
+        }
+        if commander {
+            b.box_rot(
+                vec3(x + side * 0.020, 1.505, 0.0),
+                vec3(0.185, 0.030, 0.255),
+                Quat::from_rotation_z(-side * 0.24),
+                p.cape_trim,
+            );
+        }
+    }
+}
+
+fn build_romulan_arms(b: &mut MeshBuilder, p: &RomulanPalette, commander: bool) {
+    // Left arm hangs relaxed.
+    let l_sh = vec3(-0.250, 1.400, 0.010);
+    let l_el = vec3(-0.315, 1.190, 0.020);
+    let l_wr = vec3(-0.305, 1.020, 0.060);
+    b.sphere_smooth(l_sh, 0.072, 10, 5, p.uniform, false);
+    b.cone_smooth_between(l_sh, l_el, 0.066, 0.052, 10, p.uniform, false);
+    let l_up = (l_el - l_sh).normalize_or_zero();
+    let l_band = l_sh.lerp(l_el, 0.52);
+    b.cylinder_smooth_between(
+        l_band,
+        l_band + l_up * 0.050,
+        0.070,
+        10,
+        p.bronze_dark,
+        false,
+    );
+    b.sphere_smooth(l_el, 0.055, 8, 5, p.uniform_dark, false);
+    b.cone_smooth_between(l_el, l_wr, 0.052, 0.044, 10, p.uniform, false);
+    let l_fore = (l_wr - l_el).normalize_or_zero();
+    b.cylinder_smooth_between(l_wr - l_fore * 0.050, l_wr, 0.058, 10, p.bronze_dark, false);
+    b.box_full(
+        vec3(-0.305, 0.985, 0.070),
+        vec3(0.080, 0.110, 0.090),
+        p.skin_dark,
+    );
+    b.box_full(
+        vec3(-0.305, 0.960, 0.105),
+        vec3(0.072, 0.070, 0.060),
+        p.skin,
+    );
+
+    // Right arm bends forward to level a disruptor pistol.
+    let r_sh = vec3(0.250, 1.400, 0.010);
+    let r_el = vec3(0.315, 1.200, 0.030);
+    let r_wr = vec3(0.290, 1.145, 0.230);
+    b.sphere_smooth(r_sh, 0.072, 10, 5, p.uniform, false);
+    b.cone_smooth_between(r_sh, r_el, 0.066, 0.052, 10, p.uniform, false);
+    let r_up = (r_el - r_sh).normalize_or_zero();
+    let r_band = r_sh.lerp(r_el, 0.52);
+    b.cylinder_smooth_between(
+        r_band,
+        r_band + r_up * 0.050,
+        0.070,
+        10,
+        p.bronze_dark,
+        false,
+    );
+    b.sphere_smooth(r_el, 0.055, 8, 5, p.uniform_dark, false);
+    b.cone_smooth_between(r_el, r_wr, 0.052, 0.044, 10, p.uniform, false);
+    let r_fore = (r_wr - r_el).normalize_or_zero();
+    b.cylinder_smooth_between(r_wr - r_fore * 0.050, r_wr, 0.058, 10, p.bronze_dark, false);
+    b.box_full(
+        vec3(0.290, 1.110, 0.280),
+        vec3(0.080, 0.100, 0.100),
+        p.skin_dark,
+    );
+    b.box_full(vec3(0.290, 1.105, 0.340), vec3(0.072, 0.060, 0.060), p.skin);
+
+    add_romulan_disruptor(b, p, vec3(0.290, 1.160, 0.425), commander);
+
+    if commander {
+        // Commander's braid and cuff rings.
+        for side in [-1.0f32, 1.0] {
+            b.box_full(
+                vec3(side * 0.315, 1.330, 0.030),
+                vec3(0.055, 0.020, 0.055),
+                p.cape_trim,
+            );
+        }
+    }
+}
+
+fn add_romulan_disruptor(b: &mut MeshBuilder, p: &RomulanPalette, center: Vec3, heavy: bool) {
+    let s = if heavy { 1.18 } else { 1.0 };
+
+    // Squared TOS body with a short flared barrel and a green emitter.
+    b.box_full(
+        center,
+        vec3(0.055 * s, 0.070 * s, 0.220 * s),
+        p.uniform_dark,
+    );
+    b.box_full(
+        center + vec3(0.0, 0.012, -0.020),
+        vec3(0.070 * s, 0.045 * s, 0.130 * s),
+        p.uniform,
+    );
+    b.box_full(
+        center + vec3(0.0, 0.048, -0.045),
+        vec3(0.020, 0.025, 0.080),
+        p.bronze_dark,
+    );
+    for side in [-1.0f32, 1.0] {
+        b.box_full(
+            center + vec3(side * 0.040 * s, 0.010, -0.030),
+            vec3(0.012, 0.040, 0.085),
+            p.bronze_dark,
+        );
+    }
+    b.cylinder_smooth_between(
+        center + vec3(0.0, 0.0, 0.100),
+        center + vec3(0.0, 0.0, 0.250 * s),
+        0.022,
+        8,
+        p.bronze_dark,
+        false,
+    );
+    b.cylinder_smooth_between(
+        center + vec3(0.0, 0.0, 0.190),
+        center + vec3(0.0, 0.0, 0.215),
+        0.030,
+        8,
+        p.bronze,
+        false,
+    );
+    b.sphere_smooth(
+        center + vec3(0.0, 0.0, 0.255 * s),
+        0.016,
+        6,
+        4,
+        p.energy,
+        true,
+    );
+    b.box_full(
+        center + vec3(0.0, -0.085 * s, -0.040),
+        vec3(0.038, 0.100 * s, 0.050),
+        p.leather,
+    );
+    b.box_full(
+        center + vec3(0.0, -0.050, 0.005),
+        vec3(0.045, 0.014, 0.070),
+        p.uniform_dark,
+    );
+    if heavy {
+        b.box_full(
+            center + vec3(0.0, 0.035, 0.020),
+            vec3(0.032, 0.030, 0.120),
+            p.bronze,
+        );
+        b.sphere_smooth(
+            center + vec3(0.0, 0.052, 0.020),
+            0.012,
+            6,
+            3,
+            p.energy,
+            true,
+        );
+    }
+}
+
+fn build_romulan_head(b: &mut MeshBuilder, p: &RomulanPalette, commander: bool) {
+    // Neck and skull.
+    b.cylinder_smooth_between(
+        vec3(0.0, 1.470, 0.0),
+        vec3(0.0, 1.550, 0.0),
+        0.070,
+        10,
+        p.skin_dark,
+        false,
+    );
+    let c = vec3(0.0, 1.655, 0.008);
+    b.sphere_smooth(c, 0.107, 12, 6, p.skin, false);
+
+    // Jaw, cheekbones, brow, nose and mouth.
+    b.box_full(
+        vec3(0.0, 1.590, 0.060),
+        vec3(0.130, 0.075, 0.105),
+        p.skin_dark,
+    );
+    b.box_full(vec3(0.0, 1.565, 0.090), vec3(0.075, 0.035, 0.055), p.skin);
+    for side in [-1.0f32, 1.0] {
+        b.box_rot(
+            vec3(side * 0.070, 1.630, 0.075),
+            vec3(0.055, 0.030, 0.040),
+            Quat::from_rotation_z(-side * 0.18),
+            p.skin_dark,
+        );
+    }
+    b.box_rot(
+        vec3(0.0, 1.690, 0.095),
+        vec3(0.185, 0.040, 0.045),
+        Quat::from_rotation_x(-0.12),
+        p.skin_dark,
+    );
+    b.box_rot(
+        vec3(0.0, 1.645, 0.108),
+        vec3(0.035, 0.065, 0.040),
+        Quat::from_rotation_x(0.18),
+        p.skin,
+    );
+    b.box_full(
+        vec3(0.0, 1.585, 0.112),
+        vec3(0.070, 0.012, 0.018),
+        p.uniform_dark,
+    );
+
+    // Eyes and the signature pointed ears.
+    for side in [-1.0f32, 1.0] {
+        b.sphere_smooth(vec3(side * 0.042, 1.665, 0.100), 0.015, 6, 4, p.eye, true);
+        b.box_full(
+            vec3(side * 0.042, 1.663, 0.114),
+            vec3(0.014, 0.010, 0.008),
+            p.uniform_dark,
+        );
+        b.cone_smooth_between(
+            vec3(side * 0.100, 1.645, -0.005),
+            vec3(side * 0.155, 1.700, -0.015),
+            0.030,
+            0.005,
+            5,
+            p.skin,
+            false,
+        );
+    }
+
+    // Helmet cap, brow band and cheek guards.
+    b.sphere_sector_smooth(
+        vec3(0.0, 1.690, -0.012),
+        0.118,
+        12,
+        4,
+        0.0,
+        1.62,
+        p.helmet,
+        false,
+    );
+    b.lathe_smooth(
+        Vec3::ZERO,
+        &[
+            (0.112, 1.625),
+            (0.126, 1.650),
+            (0.126, 1.705),
+            (0.114, 1.730),
+        ],
+        12,
+        p.helmet_light,
+        false,
+        false,
+        false,
+    );
+    for side in [-1.0f32, 1.0] {
+        b.box_rot(
+            vec3(side * 0.105, 1.630, 0.020),
+            vec3(0.030, 0.090, 0.110),
+            Quat::from_rotation_z(side * 0.10),
+            p.helmet,
+        );
+    }
+
+    // Swept central crest, with a sloping front and rear fin.
+    b.box_rot(
+        vec3(0.0, 1.790, -0.010),
+        vec3(0.028, 0.085, 0.230),
+        Quat::from_rotation_x(0.08),
+        p.helmet_light,
+    );
+    b.box_rot(
+        vec3(0.0, 1.770, 0.100),
+        vec3(0.026, 0.060, 0.070),
+        Quat::from_rotation_x(-0.55),
+        p.helmet,
+    );
+    b.box_rot(
+        vec3(0.0, 1.755, -0.135),
+        vec3(0.026, 0.090, 0.100),
+        Quat::from_rotation_x(0.62),
+        p.helmet,
+    );
+    for z in [-0.080f32, 0.0, 0.080] {
+        b.box_full(vec3(0.0, 1.838, z), vec3(0.016, 0.014, 0.020), p.bronze);
+    }
+
+    if commander {
+        b.box_rot(
+            vec3(0.0, 1.865, -0.010),
+            vec3(0.026, 0.070, 0.250),
+            Quat::from_rotation_x(0.06),
+            p.bronze_dark,
+        );
+        for side in [-1.0f32, 1.0] {
+            b.box_rot(
+                vec3(side * 0.105, 1.790, -0.030),
+                vec3(0.022, 0.060, 0.160),
+                Quat::from_rotation_z(-side * 0.45),
+                p.helmet_light,
+            );
+            b.sphere_smooth(
+                vec3(side * 0.118, 1.700, 0.070),
+                0.014,
+                6,
+                3,
+                p.bronze,
+                false,
+            );
+        }
+    }
+}
+
+fn add_romulan_cape(b: &mut MeshBuilder, p: &RomulanPalette) {
+    // A flared shoulder mantle over the chest.
+    b.lathe_smooth(
+        Vec3::ZERO,
+        &[
+            (0.300, 1.240),
+            (0.360, 1.320),
+            (0.345, 1.400),
+            (0.280, 1.470),
+        ],
+        14,
+        p.cape,
+        false,
+        false,
+        false,
+    );
+    b.lathe_smooth(
+        Vec3::ZERO,
+        &[(0.305, 1.235), (0.315, 1.250), (0.305, 1.265)],
+        14,
+        p.cape_trim,
+        false,
+        false,
+        false,
+    );
+
+    // Layered cape panels hanging behind the legs.
+    for (i, y) in [1.180f32, 0.940, 0.700].iter().enumerate() {
+        let width = 0.360 + i as f32 * 0.040;
+        let z = -0.160 - i as f32 * 0.015;
+        b.box_rot(
+            vec3(0.0, *y, z),
+            vec3(width, 0.260, 0.030),
+            Quat::from_rotation_x(0.10),
+            p.cape,
+        );
+        b.box_full(
+            vec3(0.0, *y - 0.120, z - 0.015),
+            vec3(width * 0.98, 0.025, 0.036),
+            p.cape_trim,
+        );
+    }
+
+    // Ornate shoulder mantle plates and front clasps.
+    for side in [-1.0f32, 1.0] {
+        b.box_rot(
+            vec3(side * 0.310, 1.440, 0.0),
+            vec3(0.230, 0.085, 0.300),
+            Quat::from_rotation_z(-side * 0.28),
+            p.cape,
+        );
+        b.box_rot(
+            vec3(side * 0.330, 1.400, 0.0),
+            vec3(0.170, 0.070, 0.270),
+            Quat::from_rotation_z(-side * 0.42),
+            p.cape_trim,
+        );
+        b.sphere_smooth(
+            vec3(side * 0.080, 1.440, 0.200),
+            0.022,
+            8,
+            4,
+            p.bronze,
+            false,
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Gorn warrior (Star Trek TOS homage)
+// ---------------------------------------------------------------------------
+
+struct GornPalette {
+    hide: Color,
+    hide_light: Color,
+    hide_dark: Color,
+    belly: Color,
+    scale: Color,
+    harness: Color,
+    bronze: Color,
+    claw: Color,
+    eye: Color,
+    mouth: Color,
+}
+
+fn gorn_palette() -> GornPalette {
+    GornPalette {
+        hide: col(74, 98, 60),
+        hide_light: col(104, 128, 78),
+        hide_dark: col(44, 60, 38),
+        belly: col(120, 124, 88),
+        scale: col(88, 112, 66),
+        harness: col(52, 40, 28),
+        bronze: col(140, 112, 60),
+        claw: col(214, 206, 176),
+        eye: Color::new(1.0, 0.72, 0.22, 1.0),
+        mouth: Color::new(0.18, 0.06, 0.05, 1.0),
+    }
+}
+
+/// A bulky reptilian Gorn warrior standing about 2.11 m tall, with a broad
+/// tank-like silhouette. Origin at the feet, facing +Z.
+pub fn build_gorn_warrior() -> Mesh {
+    let p = gorn_palette();
+    let mut b = MeshBuilder::new();
+
+    build_gorn_legs(&mut b, &p);
+    build_gorn_torso(&mut b, &p);
+    build_gorn_arms(&mut b, &p);
+    build_gorn_head(&mut b, &p);
+    add_gorn_harness(&mut b, &p);
+    add_gorn_tail(&mut b, &p);
+
+    b.dynamic_mesh(None)
+}
+
+fn build_gorn_legs(b: &mut MeshBuilder, p: &GornPalette) {
+    for side in [-1.0f32, 1.0] {
+        let x = side * 0.185;
+
+        // Broad three-clawed foot.
+        b.box_full(
+            vec3(x, 0.055, 0.075),
+            vec3(0.250, 0.110, 0.360),
+            p.hide_dark,
+        );
+        b.box_full(vec3(x, 0.100, 0.120), vec3(0.220, 0.070, 0.280), p.hide);
+        for i in -1..=1 {
+            let cx = x + i as f32 * 0.070;
+            b.cone_smooth_between(
+                vec3(cx, 0.055, 0.240),
+                vec3(cx, 0.030, 0.360),
+                0.032,
+                0.006,
+                6,
+                p.claw,
+                false,
+            );
+        }
+
+        // Thick calf and knee.
+        b.cone_smooth_between(
+            vec3(x, 0.120, -0.010),
+            vec3(x, 0.550, 0.0),
+            0.105,
+            0.090,
+            10,
+            p.hide,
+            false,
+        );
+        b.sphere_smooth(vec3(x, 0.580, 0.010), 0.105, 10, 5, p.hide, false);
+        b.box_rot(
+            vec3(x, 0.560, 0.095),
+            vec3(0.160, 0.130, 0.040),
+            Quat::from_rotation_x(-0.18),
+            p.scale,
+        );
+
+        // Massive thigh with layered scutes.
+        b.cone_smooth_between(
+            vec3(x, 0.600, 0.0),
+            vec3(x, 1.020, 0.0),
+            0.120,
+            0.145,
+            10,
+            p.hide,
+            false,
+        );
+        for (dy, dz) in [(0.720f32, 0.115f32), (0.840, 0.125), (0.950, 0.120)] {
+            b.box_full(vec3(x, dy, dz), vec3(0.120, 0.055, 0.035), p.scale);
+        }
+        b.box_full(
+            vec3(x + side * 0.090, 0.800, 0.0),
+            vec3(0.035, 0.230, 0.090),
+            p.hide_dark,
+        );
+    }
+}
+
+fn build_gorn_torso(b: &mut MeshBuilder, p: &GornPalette) {
+    // Hips and belly plate.
+    b.box_full(vec3(0.0, 1.030, 0.0), vec3(0.500, 0.200, 0.340), p.hide);
+    b.box_full(vec3(0.0, 1.050, 0.155), vec3(0.340, 0.160, 0.060), p.belly);
+
+    // Barrel torso, widest at the chest.
+    b.lathe_smooth(
+        Vec3::ZERO,
+        &[
+            (0.280, 1.020),
+            (0.360, 1.120),
+            (0.430, 1.300),
+            (0.460, 1.480),
+            (0.380, 1.630),
+            (0.260, 1.720),
+        ],
+        14,
+        p.hide,
+        false,
+        true,
+        true,
+    );
+
+    // Ventral scutes and a ridge of dorsal plates.
+    for i in 0..4 {
+        let i = i as f32;
+        b.box_full(
+            vec3(0.0, 1.120 + i * 0.120, 0.345 - i * 0.006),
+            vec3(0.340 - i * 0.030, 0.090, 0.045),
+            p.belly,
+        );
+    }
+    for i in 0..4 {
+        let i = i as f32;
+        b.box_rot(
+            vec3(0.0, 1.180 + i * 0.120, -0.340),
+            vec3(0.220, 0.070, 0.060),
+            Quat::from_rotation_x(-0.30),
+            p.scale,
+        );
+    }
+
+    // Broad shoulders with layered scale caps.
+    for side in [-1.0f32, 1.0] {
+        let x = side * 0.440;
+        b.sphere_smooth(vec3(x, 1.550, 0.0), 0.170, 10, 6, p.hide, false);
+        b.box_rot(
+            vec3(x + side * 0.020, 1.610, 0.0),
+            vec3(0.200, 0.060, 0.260),
+            Quat::from_rotation_z(-side * 0.22),
+            p.scale,
+        );
+        b.box_rot(
+            vec3(x + side * 0.060, 1.540, 0.0),
+            vec3(0.150, 0.050, 0.230),
+            Quat::from_rotation_z(-side * 0.38),
+            p.hide_dark,
+        );
+        for z in [-0.080f32, 0.080] {
+            b.box_full(
+                vec3(x + side * 0.020, 1.600, z),
+                vec3(0.060, 0.040, 0.050),
+                p.scale,
+            );
+        }
+    }
+
+    // Thick neck.
+    b.cylinder_smooth_between(
+        vec3(0.0, 1.660, 0.020),
+        vec3(0.0, 1.800, 0.030),
+        0.120,
+        10,
+        p.hide_dark,
+        false,
+    );
+}
+
+fn build_gorn_arms(b: &mut MeshBuilder, p: &GornPalette) {
+    for side in [-1.0f32, 1.0] {
+        let sh = vec3(side * 0.470, 1.530, 0.0);
+        let el = vec3(side * 0.570, 1.250, 0.040);
+        let wr = vec3(side * 0.540, 1.000, 0.120);
+
+        b.sphere_smooth(sh, 0.140, 10, 5, p.hide, false);
+        b.cone_smooth_between(sh, el, 0.125, 0.095, 10, p.hide, false);
+
+        // Upper-arm scutes.
+        let up = (el - sh).normalize_or_zero();
+        for t in [0.34f32, 0.64] {
+            let c = sh.lerp(el, t);
+            b.box_rot(
+                c + up.cross(Vec3::Y).normalize_or_zero() * side * 0.100,
+                vec3(0.060, 0.080, 0.045),
+                Quat::from_rotation_arc(Vec3::Y, up),
+                p.scale,
+            );
+        }
+
+        b.sphere_smooth(el, 0.090, 8, 5, p.hide_dark, false);
+        b.cone_smooth_between(el, wr, 0.090, 0.075, 10, p.hide, false);
+
+        // Forearm bands.
+        let fore = (wr - el).normalize_or_zero();
+        for t in [0.30f32, 0.62] {
+            let c = el.lerp(wr, t);
+            b.cylinder_smooth_between(c, c + fore * 0.035, 0.092, 8, p.scale, false);
+        }
+
+        // Heavy hand and three broad claws.
+        b.box_full(
+            wr + vec3(0.0, -0.050, 0.070),
+            vec3(0.140, 0.130, 0.160),
+            p.hide_dark,
+        );
+        for i in -1..=1 {
+            let cx = wr.x + i as f32 * 0.045;
+            b.cone_smooth_between(
+                vec3(cx, wr.y - 0.100, wr.z + 0.130),
+                vec3(cx + i as f32 * 0.008, wr.y - 0.160, wr.z + 0.220),
+                0.028,
+                0.005,
+                5,
+                p.claw,
+                false,
+            );
+        }
+        b.cone_smooth_between(
+            wr + vec3(-side * 0.070, -0.050, 0.070),
+            wr + vec3(-side * 0.100, -0.120, 0.150),
+            0.026,
+            0.005,
+            5,
+            p.claw,
+            false,
+        );
+    }
+}
+
+fn build_gorn_head(b: &mut MeshBuilder, p: &GornPalette) {
+    let c = vec3(0.0, 1.900, 0.060);
+    b.sphere_smooth(c, 0.170, 12, 6, p.hide, false);
+
+    // Tapered snout and jaws.
+    b.cone_smooth_between(
+        vec3(0.0, 1.870, 0.160),
+        vec3(0.0, 1.820, 0.350),
+        0.130,
+        0.080,
+        10,
+        p.hide,
+        false,
+    );
+    b.box_full(
+        vec3(0.0, 1.840, 0.230),
+        vec3(0.200, 0.100, 0.120),
+        p.hide_dark,
+    );
+    b.box_full(vec3(0.0, 1.795, 0.250), vec3(0.170, 0.050, 0.100), p.mouth);
+    for i in -2..=2 {
+        let x = i as f32 * 0.035;
+        b.cone_smooth_between(
+            vec3(x, 1.775, 0.325),
+            vec3(x, 1.800, 0.330),
+            0.012,
+            0.002,
+            4,
+            p.claw,
+            false,
+        );
+    }
+
+    // Amber eyes under heavy brow ridges and nostril bumps.
+    for side in [-1.0f32, 1.0] {
+        b.sphere_smooth(vec3(side * 0.085, 1.940, 0.190), 0.030, 8, 4, p.eye, true);
+        b.box_rot(
+            vec3(side * 0.090, 1.975, 0.190),
+            vec3(0.080, 0.035, 0.060),
+            Quat::from_rotation_z(-side * 0.20),
+            p.hide_dark,
+        );
+        b.sphere_smooth(
+            vec3(side * 0.040, 1.855, 0.330),
+            0.012,
+            6,
+            3,
+            p.hide_dark,
+            false,
+        );
+        b.cone_smooth_between(
+            vec3(side * 0.150, 1.840, 0.020),
+            vec3(side * 0.230, 1.790, -0.020),
+            0.045,
+            0.008,
+            5,
+            p.hide_dark,
+            false,
+        );
+    }
+
+    // Low dorsal head crest.
+    for i in 0..3 {
+        let i = i as f32;
+        b.box_rot(
+            vec3(0.0, 2.055 - i * 0.050, 0.020 - i * 0.045),
+            vec3(0.120 - i * 0.020, 0.055, 0.080),
+            Quat::from_rotation_x(-0.35),
+            p.scale,
+        );
+    }
+    b.cone_smooth_between(
+        vec3(0.0, 2.050, -0.060),
+        vec3(0.0, 2.110, -0.110),
+        0.035,
+        0.006,
+        6,
+        p.claw,
+        false,
+    );
+    b.box_full(
+        vec3(0.0, 1.895, 0.215),
+        vec3(0.140, 0.045, 0.035),
+        p.hide_light,
+    );
+}
+
+fn add_gorn_harness(b: &mut MeshBuilder, p: &GornPalette) {
+    // Belt and central buckle.
+    b.box_full(vec3(0.0, 1.045, 0.0), vec3(0.520, 0.120, 0.370), p.harness);
+    b.box_full(vec3(0.0, 1.045, 0.195), vec3(0.130, 0.100, 0.030), p.bronze);
+
+    // Diagonal chest straps crossing at a bronze ring.
+    for side in [-1.0f32, 1.0] {
+        b.box_rot(
+            vec3(side * 0.105, 1.350, 0.410),
+            vec3(0.100, 0.550, 0.030),
+            Quat::from_rotation_z(-side * 0.55),
+            p.harness,
+        );
+        b.box_rot(
+            vec3(side * 0.140, 1.360, -0.395),
+            vec3(0.090, 0.520, 0.030),
+            Quat::from_rotation_z(side * 0.48),
+            p.harness,
+        );
+    }
+    b.sphere_smooth(vec3(0.0, 1.365, 0.425), 0.045, 10, 5, p.bronze, false);
+    for side in [-1.0f32, 1.0] {
+        b.box_full(
+            vec3(side * 0.230, 1.270, 0.390),
+            vec3(0.055, 0.055, 0.030),
+            p.bronze,
+        );
+        b.box_full(
+            vec3(side * 0.270, 1.120, -0.370),
+            vec3(0.045, 0.045, 0.030),
+            p.bronze,
+        );
+    }
+}
+
+fn add_gorn_tail(b: &mut MeshBuilder, p: &GornPalette) {
+    let base = vec3(0.0, 1.020, -0.220);
+    let p1 = vec3(0.0, 0.820, -0.480);
+    let p2 = vec3(0.0, 0.520, -0.620);
+    let p3 = vec3(0.0, 0.250, -0.600);
+
+    b.cone_smooth_between(base, p1, 0.130, 0.100, 8, p.hide, false);
+    b.cone_smooth_between(p1, p2, 0.100, 0.070, 8, p.hide, false);
+    b.cone_smooth_between(p2, p3, 0.070, 0.035, 8, p.hide_dark, false);
+    b.cone_smooth_between(
+        p3,
+        p3 + vec3(0.0, -0.030, -0.120),
+        0.035,
+        0.008,
+        6,
+        p.hide_dark,
+        false,
+    );
+    for t in [0.35f32, 0.65] {
+        let c = p1.lerp(p2, t);
+        b.box_rot(
+            c + vec3(0.0, 0.050, 0.0),
+            vec3(0.090, 0.040, 0.060),
+            Quat::from_rotation_x(-0.35),
+            p.scale,
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Support drones
+// ---------------------------------------------------------------------------
+
+/// Kryten's little floating repair drone: rounded white shell, green hover
+/// ring, two articulated tool arms and green/white status lights.
+pub fn build_kryten_drone() -> Mesh {
+    let mut b = MeshBuilder::new();
+    let shell = col(214, 218, 206);
+    let shell_dark = col(120, 132, 120);
+    let metal = col(70, 78, 74);
+    let green = Color::new(0.35, 1.0, 0.5, 1.0);
+    let white = Color::new(0.92, 1.0, 0.94, 1.0);
+
+    // Hover ring with an emissive underside band.
+    b.lathe_smooth(
+        Vec3::ZERO,
+        &[
+            (0.260, 0.160),
+            (0.340, 0.190),
+            (0.340, 0.230),
+            (0.260, 0.260),
+        ],
+        14,
+        metal,
+        false,
+        false,
+        false,
+    );
+    b.lathe_smooth(
+        Vec3::ZERO,
+        &[(0.265, 0.165), (0.270, 0.175), (0.265, 0.185)],
+        14,
+        green,
+        true,
+        false,
+        false,
+    );
+    b.lathe_smooth(
+        Vec3::ZERO,
+        &[(0.200, 0.150), (0.250, 0.160)],
+        14,
+        green,
+        true,
+        false,
+        false,
+    );
+
+    // Rounded body shell.
+    b.lathe_smooth(
+        Vec3::ZERO,
+        &[
+            (0.100, 0.300),
+            (0.200, 0.360),
+            (0.250, 0.460),
+            (0.250, 0.620),
+            (0.200, 0.740),
+            (0.110, 0.800),
+        ],
+        14,
+        shell,
+        false,
+        true,
+        true,
+    );
+    b.lathe_smooth(
+        Vec3::ZERO,
+        &[(0.252, 0.520), (0.262, 0.540), (0.252, 0.560)],
+        14,
+        shell_dark,
+        false,
+        false,
+        false,
+    );
+
+    // Face plate and sensor eye.
+    b.sphere_smooth(vec3(0.0, 0.580, 0.200), 0.100, 8, 4, metal, false);
+    b.sphere_smooth(vec3(0.0, 0.600, 0.270), 0.035, 6, 4, green, true);
+    b.sphere_smooth(vec3(-0.050, 0.630, 0.258), 0.012, 6, 3, white, true);
+
+    // Antenna mast.
+    b.cylinder_smooth_between(
+        vec3(0.0, 0.790, 0.0),
+        vec3(0.0, 0.870, 0.0),
+        0.012,
+        6,
+        metal,
+        false,
+    );
+    b.sphere_smooth(vec3(0.0, 0.880, 0.0), 0.022, 6, 4, green, true);
+
+    // Two little tool arms.
+    for side in [-1.0f32, 1.0] {
+        let a = vec3(side * 0.220, 0.550, 0.050);
+        let e = vec3(side * 0.310, 0.480, 0.150);
+        b.sphere_smooth(a, 0.040, 6, 3, metal, false);
+        b.cone_smooth_between(a, e, 0.025, 0.018, 5, metal, false);
+        b.cone_smooth_between(
+            e,
+            e + vec3(side * 0.040, -0.050, 0.040),
+            0.018,
+            0.006,
+            4,
+            metal,
+            false,
+        );
+        b.sphere_smooth(
+            e + vec3(side * 0.005, -0.010, 0.030),
+            0.014,
+            6,
+            3,
+            green,
+            true,
+        );
+    }
+
+    // White status pips around the shell.
+    for i in 0..2 {
+        let a = i as f32 / 2.0 * std::f32::consts::TAU + 0.5;
+        b.sphere_smooth(
+            vec3(a.cos() * 0.248, 0.680, a.sin() * 0.248),
+            0.012,
+            6,
+            3,
+            white,
+            true,
+        );
+    }
+
+    b.dynamic_mesh(None)
+}
+
+/// Friendly boxy cargo escort drone with a hover skirt and amber/cyan lights.
+pub fn build_escort_drone() -> Mesh {
+    let mut b = MeshBuilder::new();
+    let shell = col(196, 198, 190);
+    let shell_dark = col(88, 96, 102);
+    let metal = col(64, 72, 78);
+    let amber = Color::new(1.0, 0.66, 0.16, 1.0);
+    let cyan = Color::new(0.30, 0.90, 1.0, 1.0);
+
+    // Hover skirt and cyan glow band.
+    b.lathe_smooth(
+        Vec3::ZERO,
+        &[
+            (0.300, 0.120),
+            (0.380, 0.150),
+            (0.380, 0.190),
+            (0.300, 0.220),
+        ],
+        14,
+        metal,
+        false,
+        false,
+        false,
+    );
+    b.lathe_smooth(
+        Vec3::ZERO,
+        &[(0.305, 0.125), (0.315, 0.138), (0.305, 0.150)],
+        14,
+        cyan,
+        true,
+        false,
+        false,
+    );
+
+    // Boxy central cargo body, top hatch and front sensor panel.
+    b.box_full(vec3(0.0, 0.400, 0.0), vec3(0.420, 0.300, 0.380), shell);
+    b.box_full(vec3(0.0, 0.570, 0.0), vec3(0.300, 0.100, 0.280), shell_dark);
+    b.box_full(vec3(0.0, 0.400, 0.195), vec3(0.300, 0.180, 0.030), metal);
+    b.sphere_smooth(vec3(0.0, 0.460, 0.215), 0.030, 8, 4, cyan, true);
+
+    // Clamp pods with amber marker strips.
+    for side in [-1.0f32, 1.0] {
+        b.box_full(
+            vec3(side * 0.270, 0.400, 0.0),
+            vec3(0.120, 0.220, 0.300),
+            shell_dark,
+        );
+        b.box_full(
+            vec3(side * 0.270, 0.530, 0.0),
+            vec3(0.100, 0.030, 0.260),
+            amber,
+        );
+        b.box_full(
+            vec3(side * 0.270, 0.310, 0.0),
+            vec3(0.100, 0.030, 0.260),
+            metal,
+        );
+        b.cylinder_smooth_between(
+            vec3(side * 0.150, 0.100, 0.0),
+            vec3(side * 0.150, 0.160, 0.0),
+            0.050,
+            8,
+            metal,
+            false,
+        );
+        b.sphere_smooth(vec3(side * 0.150, 0.100, 0.0), 0.026, 6, 3, cyan, true);
+    }
+
+    // Top canister, dome cap and antenna.
+    b.cylinder_smooth_between(
+        vec3(0.0, 0.600, 0.0),
+        vec3(0.0, 0.720, 0.0),
+        0.100,
+        10,
+        shell,
+        false,
+    );
+    b.sphere_sector_smooth(
+        vec3(0.0, 0.720, 0.0),
+        0.100,
+        10,
+        3,
+        0.0,
+        1.55,
+        shell_dark,
+        false,
+    );
+    b.cylinder_smooth_between(
+        vec3(0.120, 0.720, 0.0),
+        vec3(0.150, 0.860, 0.0),
+        0.008,
+        5,
+        metal,
+        false,
+    );
+    b.sphere_smooth(vec3(0.150, 0.870, 0.0), 0.018, 6, 4, cyan, true);
+
+    // Amber running lights around the cargo body.
+    for (x, z) in [(-0.180f32, 0.198f32), (0.180, 0.198)] {
+        b.sphere_smooth(vec3(x, 0.520, z), 0.014, 6, 3, amber, true);
+    }
+    for side in [-1.0f32, 1.0] {
+        b.box_full(
+            vec3(side * 0.215, 0.400, 0.195),
+            vec3(0.030, 0.120, 0.012),
+            amber,
+        );
+    }
+
+    b.dynamic_mesh(None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2194,7 +3494,7 @@ mod tests {
     fn dalek_meshes_fit_u16_and_triangle_budget() {
         let mut total_tris = 0usize;
         for kind in EnemyKind::ALL {
-            if kind == EnemyKind::Klingon {
+            if kind.faction() != Faction::Dalek {
                 continue;
             }
             let mesh = build_dalek(kind);
@@ -2218,7 +3518,7 @@ mod tests {
 
         let mut lod_tris = 0usize;
         for kind in EnemyKind::ALL {
-            if kind == EnemyKind::Klingon {
+            if kind.faction() != Faction::Dalek {
                 continue;
             }
             let mesh = build_dalek_lod(kind);
@@ -2246,9 +3546,138 @@ mod tests {
     #[test]
     fn faction_taxonomy_is_explicit() {
         assert_eq!(EnemyKind::Klingon.faction(), Faction::Klingon);
+        assert_eq!(EnemyKind::RomulanScout.faction(), Faction::Romulan);
+        assert_eq!(EnemyKind::RomulanCommander.faction(), Faction::Romulan);
+        assert_eq!(EnemyKind::GornWarrior.faction(), Faction::Gorn);
         assert_eq!(EnemyKind::Drone.faction(), Faction::Dalek);
         assert!(Faction::Klingon.is_trek());
+        assert!(Faction::Romulan.is_trek());
+        assert!(Faction::Gorn.is_trek());
         assert!(!Faction::Dalek.is_trek());
+
+        assert_eq!(EnemyKind::ALL.len(), 12);
+        assert_eq!(EnemyKind::RomulanScout.index(), 9);
+        assert_eq!(EnemyKind::RomulanCommander.index(), 10);
+        assert_eq!(EnemyKind::GornWarrior.index(), 11);
+        assert_eq!(EnemyKind::RomulanScout.name(), "ROMULAN SCOUT");
+        assert_eq!(EnemyKind::RomulanCommander.name(), "ROMULAN COMMANDER");
+        assert_eq!(EnemyKind::GornWarrior.name(), "GORN WARRIOR");
+        for (i, kind) in EnemyKind::ALL.iter().enumerate() {
+            assert_eq!(kind.index(), i, "{} index mismatch", kind.name());
+        }
+    }
+
+    fn mesh_bounds(mesh: &Mesh) -> (f32, f32) {
+        let min_y = mesh
+            .vertices
+            .iter()
+            .map(|v| v.position.y)
+            .fold(f32::INFINITY, f32::min);
+        let max_y = mesh
+            .vertices
+            .iter()
+            .map(|v| v.position.y)
+            .fold(f32::NEG_INFINITY, f32::max);
+        (min_y, max_y)
+    }
+
+    fn assert_mesh_budget(name: &str, mesh: &Mesh, tris: std::ops::RangeInclusive<usize>) {
+        let tri_count = mesh.indices.len() / 3;
+        println!(
+            "{:<22} {:>6} verts {:>6} tris",
+            name,
+            mesh.vertices.len(),
+            tri_count
+        );
+        assert!(!mesh.vertices.is_empty(), "{name} mesh has no vertices");
+        assert!(!mesh.indices.is_empty(), "{name} mesh has no triangles");
+        assert!(
+            mesh.vertices.len() <= u16::MAX as usize,
+            "{name} exceeds the u16 vertex limit"
+        );
+        assert!(
+            tris.contains(&tri_count),
+            "{name} triangle budget exceeded: {tri_count}"
+        );
+    }
+
+    #[test]
+    fn romulan_models_fit_u16_and_triangle_budget() {
+        let scout = build_romulan_scout();
+        assert_mesh_budget("ROMULAN SCOUT", &scout, 2_000..=3_500);
+        let (min_y, max_y) = mesh_bounds(&scout);
+        println!("ROMULAN SCOUT bounds y {min_y:.3}..{max_y:.3}");
+        assert!(min_y.abs() < 0.02, "Romulan feet not at y=0: {min_y}");
+        assert!(
+            (1.72..=1.90).contains(&max_y),
+            "Romulan scout height out of range: {max_y}"
+        );
+
+        let commander = build_romulan_commander();
+        assert_mesh_budget("ROMULAN COMMANDER", &commander, 2_500..=4_000);
+        let (min_y, max_y) = mesh_bounds(&commander);
+        println!("ROMULAN COMMANDER bounds y {min_y:.3}..{max_y:.3}");
+        assert!(min_y.abs() < 0.02, "Commander feet not at y=0: {min_y}");
+        assert!(
+            (1.75..=1.98).contains(&max_y),
+            "Romulan commander height out of range: {max_y}"
+        );
+    }
+
+    #[test]
+    fn gorn_warrior_fits_u16_and_triangle_budget() {
+        let mesh = build_gorn_warrior();
+        assert_mesh_budget("GORN WARRIOR", &mesh, 2_500..=4_500);
+        let (min_y, max_y) = mesh_bounds(&mesh);
+        println!("GORN WARRIOR bounds y {min_y:.3}..{max_y:.3}");
+        assert!(min_y.abs() < 0.02, "Gorn feet not at y=0: {min_y}");
+        assert!(
+            (2.02..=2.20).contains(&max_y),
+            "Gorn height out of range: {max_y}"
+        );
+    }
+
+    #[test]
+    fn support_drones_fit_u16_and_triangle_budget() {
+        let kryten = build_kryten_drone();
+        assert_mesh_budget("KRYTEN DRONE", &kryten, 400..=800);
+        let (min_y, max_y) = mesh_bounds(&kryten);
+        println!("KRYTEN DRONE bounds y {min_y:.3}..{max_y:.3}");
+        assert!(min_y >= -0.01, "Kryten drone dips below the floor: {min_y}");
+        assert!(
+            (0.80..=1.00).contains(&max_y),
+            "Kryten drone height out of range: {max_y}"
+        );
+
+        let escort = build_escort_drone();
+        assert_mesh_budget("ESCORT DRONE", &escort, 400..=800);
+        let (min_y, max_y) = mesh_bounds(&escort);
+        println!("ESCORT DRONE bounds y {min_y:.3}..{max_y:.3}");
+        assert!(min_y >= -0.01, "Escort drone dips below the floor: {min_y}");
+        assert!(
+            (0.80..=1.00).contains(&max_y),
+            "Escort drone height out of range: {max_y}"
+        );
+    }
+
+    #[test]
+    fn enemy_dispatch_matches_all_kinds() {
+        for kind in EnemyKind::ALL {
+            let full = build_enemy(kind);
+            let lod = build_enemy_lod(kind);
+            assert!(!full.vertices.is_empty(), "{} missing mesh", kind.name());
+            assert!(!lod.vertices.is_empty(), "{} missing LOD mesh", kind.name());
+            assert!(
+                full.vertices.len() <= u16::MAX as usize,
+                "{} full mesh exceeds u16",
+                kind.name()
+            );
+            assert!(
+                lod.vertices.len() <= u16::MAX as usize,
+                "{} LOD mesh exceeds u16",
+                kind.name()
+            );
+        }
     }
 
     #[test]

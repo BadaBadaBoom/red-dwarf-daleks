@@ -5,11 +5,22 @@ use crate::textures::Textures;
 
 pub struct Assets {
     pub tex: Textures,
-    pub enemies: [Mesh; 9],
-    pub enemy_lod: [Mesh; 9],
+    pub enemies: [Mesh; 12],
+    pub enemy_lod: [Mesh; 12],
     pub phaser: Mesh,
     pub medkit: Mesh,
     pub rimmer_decoy: Mesh,
+    // Consumed by the main checkout's faction stats, ability and mission code.
+    #[allow(dead_code)]
+    pub romulan_scout: Mesh,
+    #[allow(dead_code)]
+    pub romulan_commander: Mesh,
+    #[allow(dead_code)]
+    pub gorn_warrior: Mesh,
+    #[allow(dead_code)]
+    pub kryten_drone: Mesh,
+    #[allow(dead_code)]
+    pub escort_drone: Mesh,
 }
 
 impl Assets {
@@ -24,6 +35,11 @@ impl Assets {
             phaser: models::build_phaser(),
             medkit: models::build_medkit(),
             rimmer_decoy: models::build_rimmer_decoy(),
+            romulan_scout: models::build_romulan_scout(),
+            romulan_commander: models::build_romulan_commander(),
+            gorn_warrior: models::build_gorn_warrior(),
+            kryten_drone: models::build_kryten_drone(),
+            escort_drone: models::build_escort_drone(),
         }
     }
 }
