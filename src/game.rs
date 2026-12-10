@@ -418,6 +418,7 @@ pub struct Game {
     decoy: Option<Decoy>,
     drone: Option<RepairDrone>,
     holly_event_done: bool,
+    low_health_barked: bool,
 }
 
 impl Game {
@@ -504,6 +505,7 @@ impl Game {
             decoy: None,
             drone: None,
             holly_event_done: false,
+            low_health_barked: false,
         }
     }
 
@@ -672,7 +674,7 @@ impl Game {
                 }
                 self.decoy = Some(Decoy { pos, life: 6.0 });
                 self.ability_cd = 16.0 * self.loadout.ability_cd_mul;
-                self.push_toast("RIMMER: HOLOGRAM DECOY DEPLOYED");
+                self.push_toast("RIMMER: HOLOGRAM DECOY // COWARDLY, BUT BRILLIANT");
                 audio.play_scaled(Sfx::Spawn, 0.7);
             }
             Crew::Cat => {
@@ -688,7 +690,7 @@ impl Game {
                     tick: 0.0,
                 });
                 self.ability_cd = 20.0 * self.loadout.ability_cd_mul;
-                self.push_toast("KRYTEN: REPAIR DRONE DEPLOYED");
+                self.push_toast("KRYTEN: REPAIR DRONE DEPLOYED, SIR");
                 audio.play_scaled(Sfx::Spawn, 0.8);
             }
         }
@@ -726,7 +728,7 @@ impl Game {
             self.kill_enemy(i, audio);
         }
         self.shake = (self.shake + 0.06).min(0.3);
-        self.push_toast("CAT: CLAW SWIPE");
+        self.push_toast("CAT: SIX NIPPLES, ZERO MERCY");
         audio.play_scaled(Sfx::Hit, 0.85);
     }
 
@@ -1277,6 +1279,12 @@ impl Game {
                 self.heartbeat_timer = 1.15;
                 audio.play_scaled(Sfx::Heartbeat, 0.9);
             }
+        }
+        if self.player.health <= 30.0 && !self.low_health_barked && self.player.alive {
+            self.low_health_barked = true;
+            self.push_toast(self.crew.low_health_bark());
+        } else if self.player.health > 50.0 {
+            self.low_health_barked = false;
         }
 
         if !self.player.alive {

@@ -107,6 +107,15 @@ impl Crew {
         }
     }
 
+    pub fn low_health_bark(self) -> &'static str {
+        match self {
+            Crew::Lister => "LISTER: I'M TOO YOUNG TO BE THIS OLD",
+            Crew::Rimmer => "RIMMER: I'M DEAD ALREADY, BUT STILL",
+            Crew::Cat => "CAT: NOT THE FACE!",
+            Crew::Kryten => "KRYTEN: HULL BREACH // MOST IRREGULAR",
+        }
+    }
+
     pub fn starter_upgrade(self) -> Upgrade {
         match self {
             Crew::Lister => Upgrade::Overcharge,
@@ -428,6 +437,14 @@ mod tests {
         assert_eq!(c.node().mission, MissionKind::Boss);
         assert_eq!(c.node().arena, CampaignArena::EngineRoom);
         assert_eq!(c.total, 5);
+    }
+
+    #[test]
+    fn every_crew_member_has_a_low_hull_bark() {
+        for crew in Crew::ALL {
+            assert!(!crew.low_health_bark().is_empty());
+            assert!(crew.low_health_bark().len() < 64);
+        }
     }
 
     #[test]
