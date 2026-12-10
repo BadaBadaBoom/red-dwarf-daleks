@@ -28,7 +28,7 @@ embedded UI font; every game asset is generated in code.)
 - **Crew select**: Lister, Rimmer, the Cat and Kryten are all playable.
   Lister brings hull and fire rate; Rimmer brings damage resistance and a **Q**
   hologram decoy; the Cat brings speed and a **Q** claw swipe; Kryten brings hull
-  and a **Q** repair drone.
+  and a **Q** repair drone. Each starts with a free class upgrade.
 - **Starfleet Salvage**: a TOS-inspired layer with Klingon, Romulan and Gorn
   patrols, a “STARFLEET SURPLUS” placard in the cargo bay, and a **Faction
   Presence** setting (Off / Cameo / Full Cold War) in Settings.

@@ -436,6 +436,9 @@ impl App {
         game.kills = kills;
         game.run_time = run_time;
         game.restore_picks(&picks);
+        if step == 0 && picks.iter().all(|v| *v == 0) {
+            game.apply_upgrade_silent(crew.starter_upgrade());
+        }
         game.player.max_health = max_health.max(100.0);
         game.player.health = health.clamp(1.0, game.player.max_health);
         game.set_crew(crew);
@@ -2225,7 +2228,7 @@ impl App {
             with_alpha(pal::AMBER, 0.25),
         );
         ui::draw_wrapped(
-            "Plasma bolts are slow; strafe and use cargo for cover. The eyestalk is the weak point: double damage.\n\nRecon Daleks rush and self-destruct - drop them early. Heavy Daleks lob mortars; leave the blast radius.\n\nSentinel Daleks shield their front: flank them or hit the eyestalk. Marksman Daleks paint a red laser before firing - keep moving.\n\nThe Supreme Dalek bursts and summons escorts as it degrades. Between waves, install one of three stacked upgrades.\n\nHull patches +28; the bay repairs 22 between waves. Drive Room: hold the console for 32 seconds in wave 2.\n\nTribbles are harmless: pet them for +10 score and they can soak a Dalek bolt. Klingon patrols fight the Daleks too - use the three-way chaos.",
+            "Plasma bolts are slow; strafe and use cargo for cover. The eyestalk is the weak point: double damage.\n\nRecon Daleks rush and self-destruct - drop them early. Heavy Daleks lob mortars; leave the blast radius.\n\nSentinel Daleks shield their front: flank them or hit the eyestalk. Marksman Daleks paint a red laser before firing - keep moving.\n\nThe Supreme Dalek bursts and summons escorts as it degrades. Between waves, install one of three stacked upgrades.\n\nHull patches +28; the bay repairs 22 between waves. Drive Room: hold the console for 32 seconds in wave 2.\n\nTribbles are harmless: pet them for +10 score and they can soak a Dalek bolt. Klingon, Romulan and Gorn patrols fight the Daleks too - use the three-way chaos.",
             right_x,
             top + 72.0,
             580.0,

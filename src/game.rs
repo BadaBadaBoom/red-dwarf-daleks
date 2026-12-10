@@ -519,6 +519,8 @@ impl Game {
             .retain(|k| self.faction_presence.allows_trek() || !k.faction().is_trek());
         if self.faction_presence.full() && self.wave >= 3 {
             self.spawn_queue.push(EnemyKind::Klingon);
+            self.spawn_queue.push(EnemyKind::RomulanScout);
+            self.spawn_queue.push(EnemyKind::GornWarrior);
         }
     }
 

@@ -4,6 +4,7 @@ use macroquad::prelude::Color;
 
 use crate::gfx::pal;
 use crate::settings::config_dir;
+use crate::upgrades::Upgrade;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Crew {
@@ -103,6 +104,15 @@ impl Crew {
             Crew::Rimmer => "HOLOGRAM DECOY",
             Crew::Cat => "CLAW SWIPE",
             Crew::Kryten => "REPAIR DRONE",
+        }
+    }
+
+    pub fn starter_upgrade(self) -> Upgrade {
+        match self {
+            Crew::Lister => Upgrade::Overcharge,
+            Crew::Rimmer => Upgrade::AblativeMesh,
+            Crew::Cat => Upgrade::ServoBoost,
+            Crew::Kryten => Upgrade::Nanorepair,
         }
     }
 }
