@@ -10,11 +10,6 @@ pub struct Assets {
     pub phaser: Mesh,
     pub medkit: Mesh,
     pub rimmer_decoy: Mesh,
-    // Consumed by the main checkout's faction stats, ability and mission code.
-    #[allow(dead_code)]
-    pub romulan_scout: Mesh,
-    #[allow(dead_code)]
-    pub romulan_commander: Mesh,
     #[allow(dead_code)]
     pub gorn_warrior: Mesh,
     #[allow(dead_code)]
@@ -30,8 +25,16 @@ pub struct Assets {
 impl Assets {
     pub fn new() -> Self {
         let tex = Textures::new();
-        let enemies = std::array::from_fn(|i| models::build_enemy(EnemyKind::ALL[i]));
-        let enemy_lod = std::array::from_fn(|i| models::build_enemy_lod(EnemyKind::ALL[i]));
+        let mut enemies = std::array::from_fn(|i| models::build_enemy(EnemyKind::ALL[i]));
+        let mut enemy_lod = std::array::from_fn(|i| models::build_enemy_lod(EnemyKind::ALL[i]));
+        enemies[EnemyKind::RomulanScout.index()] =
+            crate::obj::load_obj(include_str!("../assets/romulan_scout_hd.obj"));
+        enemies[EnemyKind::RomulanCommander.index()] =
+            crate::obj::load_obj(include_str!("../assets/romulan_commander_hd.obj"));
+        enemy_lod[EnemyKind::RomulanScout.index()] =
+            crate::obj::load_obj(include_str!("../assets/romulan_scout_lod.obj"));
+        enemy_lod[EnemyKind::RomulanCommander.index()] =
+            crate::obj::load_obj(include_str!("../assets/romulan_commander_lod.obj"));
         Self {
             tex,
             enemies,
@@ -39,8 +42,6 @@ impl Assets {
             phaser: crate::obj::load_obj(include_str!("../assets/phaser_hd.obj")),
             medkit: models::build_medkit(),
             rimmer_decoy: models::build_rimmer_decoy(),
-            romulan_scout: models::build_romulan_scout(),
-            romulan_commander: models::build_romulan_commander(),
             gorn_warrior: models::build_gorn_warrior(),
             kryten_drone: models::build_kryten_drone(),
             escort_drone: models::build_escort_drone(),

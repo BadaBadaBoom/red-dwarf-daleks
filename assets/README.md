@@ -41,3 +41,20 @@ variants: armored cargo pod, server/tech crate and hazmat crate. Each has a
 high mesh (13.0k-14.7k tris) and a low mesh (1.2k-1.4k tris). The cargo bay and
 the fixed arena crates use `World.crate_instances`; the high meshes are
 pre-shaded and drawn through a model matrix, with the low meshes used at range.
+
+
+## Romulan patrols
+
+`tools/build_romulan.py` generates the TOS Romulan scout and commander. Both
+have a helmeted head with large, angled pointed ears, a bronze-trimmed olive
+uniform and a disruptor; the commander adds a cape, mantle and helmet gem.
+
+| Asset | Game triangles | Imported vertices |
+|---|---:|---:|
+| `romulan_scout_hd.obj` | 49,907 | 25,670 |
+| `romulan_scout_lod.obj` | 8,292 | 4,432 |
+| `romulan_commander_hd.obj` | 54,763 | 28,108 |
+| `romulan_commander_lod.obj` | 9,396 | 4,978 |
+
+The HD meshes are used within 7.5 m and the LODs beyond that. The ears are
+explicit tapered geometry on both LODs, not a texture or a helmet fin.

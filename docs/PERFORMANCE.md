@@ -98,6 +98,24 @@ autoplay, seed `1234`, 1920×1080 on the 940MX:
 At 1280×720 with vsync off the same scene runs at a 93 FPS median (71–135).
 That is a modest cost over the phaser-only scene and stays at the 60 Hz cap.
 
+## High-detail Romulan patrols
+
+The Romulan scout and commander are Blender-authored OBJs. The HD meshes are
+49,907 and 54,763 game triangles (25,670 / 28,108 imported vertices); the LODs
+are 8,292 and 9,396 triangles. HD is used within 7.5 m and the LOD beyond.
+
+Developer showcase (`RD_ROMULAN_TEST=1`, three Romulans, 1280×720, 940MX):
+
+| Arena | Vsync | FPS |
+| --- | --- | --- |
+| Observation Deck | off | 107–123, median 120 |
+| Cargo Bay | off | 72–107, median 90 |
+| Observation Deck | on | 59–63, median 61 |
+
+The three models are drawn through the same CPU-lit `draw_model` path as the
+other enemies so hit-flash tinting still works. At 7.5 m the HD meshes hand off
+to the LODs, which keeps a full patrol comfortably above 60 FPS.
+
 ## What the renderer does to keep up
 
 - **Automatic model LOD.** Daleks beyond 9.5–12 m (further for the Supreme) use a
@@ -106,6 +124,7 @@ That is a modest cost over the phaser-only scene and stays at the 60 Hz cap.
   roughly 126,000 for the full set.
 - **Tribble LODs** (high/mid/low) with a 10-tribble population cap.
 - **Crate LODs** and pre-baked static shading.
+- **Romulan HD/LOD handoff at 7.5 m**, with pointed ears preserved in both.
 - **Behind-camera culling** for enemy models.
 - **Render scale** for the integrated GPU.
 

@@ -54,6 +54,83 @@ fn material_style(name: &str) -> (Color, bool) {
         "crate_glow_amber" => (Color::new(1.0, 0.55, 0.1, 1.0), true),
         "crate_warning" => (Color::new(1.0, 0.15, 0.05, 1.0), true),
         "crate_rubber" => (Color::new(0.06, 0.06, 0.07, 1.0), false),
+        "romulan_uniform" => (
+            Color::new(48.0 / 255.0, 55.0 / 255.0, 38.0 / 255.0, 1.0),
+            false,
+        ),
+        "romulan_uniform_light" => (
+            Color::new(80.0 / 255.0, 88.0 / 255.0, 60.0 / 255.0, 1.0),
+            false,
+        ),
+        "romulan_uniform_dark" => (
+            Color::new(26.0 / 255.0, 30.0 / 255.0, 21.0 / 255.0, 1.0),
+            false,
+        ),
+        "romulan_bronze" => (
+            Color::new(154.0 / 255.0, 112.0 / 255.0, 54.0 / 255.0, 1.0),
+            false,
+        ),
+        "romulan_bronze_dark" => (
+            Color::new(98.0 / 255.0, 68.0 / 255.0, 31.0 / 255.0, 1.0),
+            false,
+        ),
+        "romulan_leather" => (
+            Color::new(44.0 / 255.0, 38.0 / 255.0, 28.0 / 255.0, 1.0),
+            false,
+        ),
+        "romulan_skin" => (
+            Color::new(148.0 / 255.0, 123.0 / 255.0, 98.0 / 255.0, 1.0),
+            false,
+        ),
+        "romulan_skin_dark" => (
+            Color::new(112.0 / 255.0, 90.0 / 255.0, 70.0 / 255.0, 1.0),
+            false,
+        ),
+        "romulan_hair" => (
+            Color::new(24.0 / 255.0, 18.0 / 255.0, 14.0 / 255.0, 1.0),
+            false,
+        ),
+        "romulan_eye" => (
+            Color::new(206.0 / 255.0, 176.0 / 255.0, 108.0 / 255.0, 1.0),
+            false,
+        ),
+        "romulan_iris" => (
+            Color::new(168.0 / 255.0, 124.0 / 255.0, 48.0 / 255.0, 1.0),
+            false,
+        ),
+        "romulan_pupil" => (
+            Color::new(10.0 / 255.0, 8.0 / 255.0, 6.0 / 255.0, 1.0),
+            false,
+        ),
+        "romulan_lip" => (
+            Color::new(132.0 / 255.0, 94.0 / 255.0, 78.0 / 255.0, 1.0),
+            false,
+        ),
+        "romulan_cape" => (
+            Color::new(48.0 / 255.0, 54.0 / 255.0, 38.0 / 255.0, 1.0),
+            false,
+        ),
+        "romulan_cape_trim" => (
+            Color::new(146.0 / 255.0, 104.0 / 255.0, 48.0 / 255.0, 1.0),
+            false,
+        ),
+        "romulan_energy" => (Color::new(96.0 / 255.0, 1.0, 128.0 / 255.0, 1.0), true),
+        "romulan_helmet" => (
+            Color::new(62.0 / 255.0, 58.0 / 255.0, 42.0 / 255.0, 1.0),
+            false,
+        ),
+        "romulan_helmet_light" => (
+            Color::new(96.0 / 255.0, 86.0 / 255.0, 58.0 / 255.0, 1.0),
+            false,
+        ),
+        "romulan_helmet_dark" => (
+            Color::new(38.0 / 255.0, 35.0 / 255.0, 27.0 / 255.0, 1.0),
+            false,
+        ),
+        "romulan_shadow" => (
+            Color::new(38.0 / 255.0, 30.0 / 255.0, 27.0 / 255.0, 1.0),
+            false,
+        ),
         // Order matters for generated/duplicate names: dark trim must not
         // become bright silver, and grip detail must not become an emissive
         // amber indicator.
@@ -341,6 +418,84 @@ f -4 -3 -2 -1
             assert!((max.y - 1.0).abs() < 0.01);
             assert!((min.z + 0.5).abs() < 0.01);
             assert!((max.z - 0.5).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn embedded_romulans_fit_budget_and_have_pointed_ears() {
+        for (label, source, high) in [
+            (
+                "SCOUT HD",
+                include_str!("../assets/romulan_scout_hd.obj"),
+                true,
+            ),
+            (
+                "SCOUT LOD",
+                include_str!("../assets/romulan_scout_lod.obj"),
+                false,
+            ),
+            (
+                "COMMANDER HD",
+                include_str!("../assets/romulan_commander_hd.obj"),
+                true,
+            ),
+            (
+                "COMMANDER LOD",
+                include_str!("../assets/romulan_commander_lod.obj"),
+                false,
+            ),
+        ] {
+            let mesh = load_obj(source);
+            let tris = mesh.indices.len() / 3;
+            let mut min = vec3(f32::INFINITY, f32::INFINITY, f32::INFINITY);
+            let mut max = vec3(f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+            let mut ear_skin = 0usize;
+            let mut ear_top = f32::NEG_INFINITY;
+            let mut emissive = 0usize;
+            for v in &mesh.vertices {
+                min = min.min(v.position);
+                max = max.max(v.position);
+                if v.normal.w > 0.5 {
+                    emissive += 1;
+                }
+                let c = v.color;
+                let skin = c[0] >= 140
+                    && c[0] <= 156
+                    && c[1] >= 115
+                    && c[1] <= 132
+                    && c[2] >= 90
+                    && c[2] <= 108;
+                if skin && v.position.x.abs() > 0.105 && v.position.y > 1.66 {
+                    ear_skin += 1;
+                    ear_top = ear_top.max(v.position.y);
+                }
+            }
+            println!(
+                "ROMULAN {label}: {} verts {} tris bbox {:?}..{:?} ear_top {:.3}",
+                mesh.vertices.len(),
+                tris,
+                min,
+                max,
+                ear_top
+            );
+            assert!(mesh.vertices.len() <= u16::MAX as usize);
+            if high {
+                assert!(tris >= 30_000 && tris < 70_000, "{label} triangle budget");
+            } else {
+                assert!(
+                    tris >= 4_000 && tris < 12_000,
+                    "{label} LOD triangle budget"
+                );
+            }
+            assert!(min.y.abs() < 0.01, "{label} origin is not at the feet");
+            assert!(max.y > 1.78 && max.y < 1.92, "{label} height");
+            assert!(
+                max.x > 0.115 && min.x < -0.115,
+                "{label} ears do not stick out"
+            );
+            assert!(ear_skin > 0, "{label} has no skin in the pointed-ear zone");
+            assert!(ear_top > 1.70, "{label} pointed ears are too low");
+            assert!(emissive > 0, "{label} has no emissive energy vertices");
         }
     }
 

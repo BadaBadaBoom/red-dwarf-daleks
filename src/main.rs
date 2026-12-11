@@ -329,6 +329,9 @@ impl App {
                 self.game.tribbles.spawn_at(pos, &self.world, &mut self.rng);
             }
         }
+        if std::env::var("RD_ROMULAN_TEST").is_ok() {
+            self.game.setup_romulan_showcase(&self.world);
+        }
         self.last_stats = RunStats::default();
         self.new_high_score = false;
         self.intermission_timer = 0.0;

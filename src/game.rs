@@ -3217,6 +3217,7 @@ impl Game {
             let near = match e.kind {
                 EnemyKind::Supreme => 26.0,
                 EnemyKind::Heavy | EnemyKind::Sentinel => 12.0,
+                EnemyKind::RomulanScout | EnemyKind::RomulanCommander => 7.5,
                 _ => 9.5,
             };
             let mesh = if self.showcase || (e.pos - cam.position).length() <= near {
@@ -4253,6 +4254,49 @@ impl Game {
                 2.4,
                 Color::new(0.85, 0.85, 0.8, a * 0.8),
             );
+        }
+    }
+
+    /// Developer hook for screenshots: three high-detail Romulans in front of
+    /// the player, facing the camera and holding fire.
+    pub fn setup_romulan_showcase(&mut self, world: &World) {
+        self.showcase = true;
+        self.wave = 1;
+        self.wave_active = false;
+        self.spawn_queue.clear();
+        self.enemies.clear();
+        self.player.health = 100.0;
+        self.player.pitch = 0.0;
+        let f = self.player.forward();
+        let r = f.cross(Vec3::Y).normalize_or_zero();
+        let base = self.player.pos + f * 4.4;
+        for (i, (kind, offset)) in [
+            (EnemyKind::RomulanScout, r * -1.35),
+            (EnemyKind::RomulanCommander, r * 1.35),
+            (EnemyKind::RomulanScout, f * 1.15),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let stats = kind_stats(kind);
+            let mut pos = base + offset;
+            pos.y = 0.0;
+            world.collide(&mut pos, 0.5);
+            self.enemies.push(Enemy {
+                kind,
+                pos,
+                yaw: (self.player.pos.x - pos.x).atan2(self.player.pos.z - pos.z),
+                hp: stats.hp,
+                max_hp: stats.hp,
+                fire_timer: 999.0,
+                windup: 0.0,
+                spawn_t: 2.0,
+                phase: i as f32 * 2.2,
+                hit_flash: 0.0,
+                shield_flash: 0.0,
+                scale: stats.scale,
+                strafe_dir: 1.0,
+            });
         }
     }
 

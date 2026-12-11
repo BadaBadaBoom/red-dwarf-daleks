@@ -1,0 +1,171 @@
+# ROMULAN SCOUT LOD - canonical palette for Red Dwarf Daleks
+# Kd values are the sRGB palette bytes / 255.
+
+newmtl romulan_uniform
+Ka 0.000 0.000 0.000
+Kd 0.188235 0.215686 0.149020
+Ks 0.100 0.100 0.100
+Ns 43.2
+d 1.000000
+illum 1
+
+newmtl romulan_uniform_light
+Ka 0.000 0.000 0.000
+Kd 0.313725 0.345098 0.235294
+Ks 0.100 0.100 0.100
+Ns 52.8
+d 1.000000
+illum 1
+
+newmtl romulan_uniform_dark
+Ka 0.000 0.000 0.000
+Kd 0.101961 0.117647 0.082353
+Ks 0.100 0.100 0.100
+Ns 33.6
+d 1.000000
+illum 1
+
+newmtl romulan_bronze
+Ka 0.000 0.000 0.000
+Kd 0.603922 0.439216 0.211765
+Ks 0.550 0.550 0.550
+Ns 168.0
+d 1.000000
+illum 2
+
+newmtl romulan_bronze_dark
+Ka 0.000 0.000 0.000
+Kd 0.384314 0.266667 0.121569
+Ks 0.280 0.280 0.280
+Ns 148.8
+d 1.000000
+illum 1
+
+newmtl romulan_leather
+Ka 0.000 0.000 0.000
+Kd 0.172549 0.149020 0.109804
+Ks 0.100 0.100 0.100
+Ns 28.8
+d 1.000000
+illum 1
+
+newmtl romulan_helmet
+Ka 0.000 0.000 0.000
+Kd 0.243137 0.227451 0.164706
+Ks 0.280 0.280 0.280
+Ns 139.2
+d 1.000000
+illum 1
+
+newmtl romulan_helmet_light
+Ka 0.000 0.000 0.000
+Kd 0.376471 0.337255 0.227451
+Ks 0.280 0.280 0.280
+Ns 144.0
+d 1.000000
+illum 1
+
+newmtl romulan_helmet_dark
+Ka 0.000 0.000 0.000
+Kd 0.149020 0.137255 0.105882
+Ks 0.280 0.280 0.280
+Ns 120.0
+d 1.000000
+illum 1
+
+newmtl romulan_shadow
+Ka 0.000 0.000 0.000
+Kd 0.149020 0.117647 0.105882
+Ks 0.100 0.100 0.100
+Ns 67.2
+d 1.000000
+illum 1
+
+newmtl romulan_skin
+Ka 0.000 0.000 0.000
+Kd 0.635294 0.541176 0.439216
+Ks 0.100 0.100 0.100
+Ns 100.8
+d 1.000000
+illum 1
+
+newmtl romulan_skin_dark
+Ka 0.000 0.000 0.000
+Kd 0.486275 0.396078 0.313725
+Ks 0.100 0.100 0.100
+Ns 86.4
+d 1.000000
+illum 1
+
+newmtl romulan_hair
+Ka 0.000 0.000 0.000
+Kd 0.094118 0.070588 0.054902
+Ks 0.100 0.100 0.100
+Ns 67.2
+d 1.000000
+illum 1
+
+newmtl romulan_hair_light
+Ka 0.000 0.000 0.000
+Kd 0.156863 0.117647 0.086275
+Ks 0.100 0.100 0.100
+Ns 72.0
+d 1.000000
+illum 1
+
+newmtl romulan_eye
+Ka 0.000 0.000 0.000
+Kd 0.807843 0.690196 0.423529
+Ks 0.100 0.100 0.100
+Ns 182.4
+d 1.000000
+illum 1
+
+newmtl romulan_iris
+Ka 0.000 0.000 0.000
+Kd 0.658824 0.486275 0.188235
+Ks 0.100 0.100 0.100
+Ns 172.8
+d 1.000000
+illum 1
+
+newmtl romulan_pupil
+Ka 0.000 0.000 0.000
+Kd 0.039216 0.031373 0.023529
+Ks 0.100 0.100 0.100
+Ns 192.0
+d 1.000000
+illum 1
+
+newmtl romulan_lip
+Ka 0.000 0.000 0.000
+Kd 0.517647 0.368627 0.305882
+Ks 0.100 0.100 0.100
+Ns 91.2
+d 1.000000
+illum 1
+
+newmtl romulan_cape
+Ka 0.000 0.000 0.000
+Kd 0.188235 0.211765 0.149020
+Ks 0.100 0.100 0.100
+Ns 28.8
+d 1.000000
+illum 1
+
+newmtl romulan_cape_trim
+Ka 0.000 0.000 0.000
+Kd 0.572549 0.407843 0.188235
+Ks 0.280 0.280 0.280
+Ns 144.0
+d 1.000000
+illum 1
+
+newmtl romulan_energy
+Ka 0.000 0.000 0.000
+Kd 0.376471 1.000000 0.501961
+Ks 0.100 0.100 0.100
+Ns 172.8
+d 1.000000
+illum 1
+Ke 0.214588 0.570000 0.286118

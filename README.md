@@ -12,9 +12,9 @@ ship's guidance system.
 Almost everything is generated in code at startup: the cargo bay, the Drive Room,
 crates, wall textures, high-detail Dalek models, particle effects, the custom
 dot-matrix display typeface, the 1970s hard-rock soundtrack and all sound effects.
-The first-person phaser, the fuzzy tribbles and the three high-tech crate variants
-are authored in Blender, exported to OBJ, and embedded into the binary at compile
-time. No runtime asset files are needed. (Paragraph body copy uses macroquad's
+The first-person phaser, the fuzzy tribbles, the three high-tech crate variants
+and the Romulan patrols are authored in Blender, exported to OBJ, and embedded
+into the binary at compile time. No runtime asset files are needed. (Paragraph body copy uses macroquad's
 embedded UI font.)
 
 ![Welcome screen](screenshots/welcome.jpg)
@@ -75,6 +75,9 @@ embedded UI font.)
   tinted per tribble and drawn with a close-range detail budget.
 - **High-tech cargo crates**: three Blender-authored armored/server/hazmat variants
   with emissive status strips, replacing the old box crates across the arenas.
+- **High-detail Romulan patrols**: Blender-authored helmeted scouts and caped
+  commanders with large pointed ears, bronze trim and disruptors, plus high/low
+  LODs and a close-range detail budget.
 - **High-detail procedural enemies**: smooth normal-shaded Dalek variants with skirt
   hemispheres, panel seams, rivets, eyestalk lenses and variant silhouettes, all
   built from code at launch. Distant Daleks switch to a low-detail LOD mesh.
@@ -195,6 +198,8 @@ slows while they contest it.
 | ![High-detail phaser](screenshots/phaser_hd.jpg) | ![Blender phaser source](screenshots/phaser_blender.jpg) |
 | ![High-tech crates](screenshots/high_tech_crates.jpg) | ![Fuzzy tribbles](screenshots/fuzzy_tribbles.jpg) |
 | ![Fuzzy tribble source](screenshots/tribble_blender.jpg) | ![Crate source](screenshots/crates_blender.jpg) |
+| ![Romulan source](screenshots/romulan_blender.jpg) | ![Pointed ears](screenshots/romulan_ears.jpg) |
+| ![Romulan commander](screenshots/romulan_commander.jpg) | ![Romulans in game](screenshots/romulan_ingame.jpg) |
 | ![Game over](screenshots/game_over.jpg) | |
 
 ## How it is put together
@@ -206,11 +211,13 @@ slows while they contest it.
 | `src/game.rs` | Player, enemy AI, projectiles, ricochets, waves, upgrades, objectives, crew abilities, scoring, HUD |
 | `src/upgrades.rs` | Field-upgrade definitions and card presentation data |
 | `src/world.rs` | Procedural arena layouts, crate instances, collision, raycasting, spawn markers |
-| `src/models.rs` | EnemyKind/Faction taxonomy, Dalek variants, Klingon/Romulan/Gorn, drones, Rimmer decoy, medkit and fallback phaser meshes |
+| `src/models.rs` | EnemyKind/Faction taxonomy, Dalek variants, Klingon/Gorn, drones, Rimmer decoy, medkit and fallback phaser meshes |
 | `src/tribbles.rs` | Fuzzy tribble LOD system, spawning, petting, fluff and bolt absorption |
-| `src/obj.rs` | Dependency-free OBJ importer for the embedded Blender phaser |
+| `src/obj.rs` | Dependency-free OBJ importer for the embedded phaser, tribbles, crates and Romulans |
 | `assets/phaser_hd.obj` | Blender-authored high-detail phaser, embedded at compile time |
+| `assets/romulan_*_hd.obj` | Blender-authored Romulan scout/commander high and LOD meshes |
 | `tools/build_phaser.py` | Blender 5.3 generator for the phaser asset |
+| `tools/build_romulan.py` | Blender 5.3 generator for the Romulan patrol models |
 | `src/gfx.rs` | Mesh builder, vertex lighting, transformed model drawing, baked static crates, billboards |
 | `src/textures.rs` | Pixel-generated metal, grating, crates, signage, starfield, engine-room textures, glow and vignette maps |
 | `src/audio.rs` | Procedural 1970s rock loop, ambient engine loop, all SFX, WAV encoding |
@@ -219,10 +226,12 @@ slows while they contest it.
 | `src/settings.rs` | Cross-platform config paths, persisted settings and score table |
 | `src/rng.rs` | Small deterministic PRNG used by every generator |
 
-All geometry except the embedded Blender phaser is built from boxes, frustums,
-cylinders, spheres and quads. All textures are painted pixel-by-pixel into `Image`
-buffers. The phaser pipeline is documented in [docs/PHASER.md](docs/PHASER.md), and the
-tribble/crate assets in [docs/TRIBBLES_CRATES.md](docs/TRIBBLES_CRATES.md). The music is synthesized sample-by-sample
+The phaser, tribbles, crates and Romulan patrols are embedded Blender assets;
+all other geometry is built from boxes, frustums, cylinders, spheres and quads.
+All textures are painted pixel-by-pixel into `Image` buffers. The phaser pipeline
+is documented in [docs/PHASER.md](docs/PHASER.md), the tribble/crate assets in
+[docs/TRIBBLES_CRATES.md](docs/TRIBBLES_CRATES.md), and the Romulan models in
+[docs/ROMULAN.md](docs/ROMULAN.md). The music is synthesized sample-by-sample
 (two distorted guitar layers, bass, drums, organ stabs, lead with slapback delay), written
 into WAV bytes in memory and handed to macroquad's audio backend as a looping sound.
 
