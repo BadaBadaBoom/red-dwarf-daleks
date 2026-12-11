@@ -27,8 +27,14 @@ jokes.
    Alien/Blake’s 7 are grim; Doctor Who/Babylon 5 are cosmic horror; Firefly is
    a western; Star Trek is a cold-war adventure.
 6. **Reuse before modelling.** Shared humanoid/robot/creature rigs and armour
-   kits make 12 levels affordable. The minimum campaign needs 24 new models,
-   not 74.
+   kits make 12 levels affordable. The minimum campaign needs 22–24 new models,
+   not 85.
+7. **Every level is a journey of six distinct spaces.** Entry, combat room,
+   service corridor, side room/lore beat, boss arena and exit chamber — each
+   with its own palette, lighting and props.
+8. **The exit is part of the story.** A physical door, lift, portal, gate,
+   transporter or ship interface must be reached to finish the level. It
+   carries the clue that connects the next reality.
 
 ## 2. Story frame
 
@@ -44,6 +50,9 @@ The framing keeps the comedy and the stakes:
   comment on the last episode.
 - Each level opens with a short channel card: show name, reality number,
   interference level, a one-line mission.
+- Each level ends at a physical transition — a door, lift, portal, gate or
+  transporter — that only opens after the objective and boss are complete. The
+  transition carries a concrete clue into the next reality.
 - The final channel is Skaro. The Daleks are using the decoder to find their
   way into Red Dwarf’s reality. The last level is a Dalek finale, not a
   crossover battle.
@@ -52,8 +61,15 @@ The framing keeps the comedy and the stakes:
 
 ## 3. Campaign structure
 
-- **12 levels, 4 acts of 3.** Each level is a 15–25 minute mission with 2–4
-  combat waves, one objective and a boss/elite finish.
+- **12 levels, 4 acts of 3.** Each level is a 15–25 minute mission with at least
+  six distinct sections, 2–4 combat waves, one objective, a boss/elite and an
+  exit transition.
+- **Each level is a journey, not a room.** Entry → combat room → service
+  corridor → side room/lore beat → boss arena → exit chamber. Every section has
+  its own series-specific palette, lighting, props and ambience.
+- **The exit matters.** Clearing the objective and boss unlocks a physical
+  door/lift/portal/gate/transporter. The player must reach it to finish the
+  level; it is also where the next reality’s clue is found.
 - **Difficulty curve by order**, not by show chronology:
   1. Red Dwarf — tutorial, familiar arenas.
   2. Star Trek — existing Klingon/Gorn/Romulan assets.
@@ -72,12 +88,52 @@ The framing keeps the comedy and the stakes:
 - **One mission type per level** to keep scope sane: defend, hack, escape,
   rescue, survive or boss. The existing objective system already covers these.
 
-## 4. The 12 levels
+## 4. Level anatomy: six-plus sections, six looks, one exit
+
+Every level is a small multi-room mission, not one arena. The minimum structure
+is:
+
+1. **Entry / airlock** — the transition in from the previous reality.
+2. **First combat room** — establishes the level’s signature enemy.
+3. **Service corridor / connective tissue** — pipes, cable runs, Jefferies
+   tubes, maintenance shafts or organic ship veins.
+4. **Side room / puzzle or lore beat** — a terminal, survivor, codex fragment
+   or optional cache.
+5. **Boss or set-piece room** — the level’s elite encounter.
+6. **Exit chamber** — a door, lift, portal, gate, transporter or ship interface
+   that opens only after the objective and boss are complete.
+
+Levels may branch or loop one section, but they must contain at least these six
+distinct spaces. Each section gets its own **visual identity**:
+
+- palette and material set
+- lighting temperature and practical lights
+- wall/floor/ceiling motif
+- signage, decals and props
+- ambient sound and music layer
+
+The shared corridor/door/console geometry is a structural kit. The skin,
+dressing and lighting are always series-specific. A Red Dwarf corridor must not
+appear in the Firefly level, and a Star Trek console must not be reused on
+Skaro.
+
+**Completion flow:** clear the level objective (defend, hack, rescue, escape,
+etc.), defeat or bypass the boss/elite, then reach the exit. The exit is locked
+until the objective is complete; once unlocked it is highlighted by the
+objective beacon. Entering it plays a short transition and loads the next
+channel.
+
+**Connecting thread:** every level carries one concrete object, signal or clue
+that points to the next reality. The thread is visible in the level’s exit
+description and is picked up by Holly at the start of the next level. This is
+what makes the 12 separate stories one campaign.
+
+## 5. The 12 levels
 
 Priority key: **P0** = required for the first playable version of the level;
 **P1** = second-pass variety; **P2** = optional/easter egg.
 
-### 4.1 Red Dwarf — “The Diesel Decks” (tutorial)
+### 5.1 Red Dwarf — “The Diesel Decks” (tutorial)
 
 - **Arena:** the existing Cargo Bay, Drive Room, Observation Deck and Engine
   Room, plus a new bunk-room/laundry set. This is the only level that reuses the
@@ -85,6 +141,18 @@ Priority key: **P0** = required for the first playable version of the level;
 - **Existing assets:** Rimmer decoy, Kryten drone, Canary, medkit, salvage
   crate, tribbles (as a nuisance, not a faction), the four current arenas.
 - **Tone:** grimy, funny, low-stakes until the Inquisitor arrives.
+- **Visual identity:** Oil-stained industrial browns, yellow hazard stripes, blue Holly holograms, sodium work lamps and curry-stained steel.
+- **Sections (7):**
+  1. **Entry: Cargo Bay docking cradle / airlock** — yellow hazard stripes, Starbug under repair, cold work lamps.
+  2. **Bunk room** — cramped bunks, lockers, faded posters, warm sodium light and curry stains.
+  3. **Observation Deck / crew lounge** — benches, starfield window, Holly terminal and blue gallery light.
+  4. **Laundry / service corridor** — steam, rotating drums, exposed pipes and blue emergency lighting.
+  5. **Galley / curry kitchen** — steel counters, bubbling vats, extractor hoods and red-orange firelight.
+  6. **Drive Room / Holly hub** — the familiar navigation console, blue hologram and ship cabling.
+  7. **Engine Room / maintenance lift / reality door** — reactor light, a flickering holo-door and the Inquisitor boss arena.
+- **Exit:** the maintenance lift becomes a **reality door** showing a Starfleet distress signal.
+- **Connecting thread:** the Inquisitor’s **reality-key fragment** contains a Starfleet distress call from a Tholian border station. Holly routes the lift to that reality.
+
 - **Missing enemies:**
 
 | Enemy | Archetype | Role / mechanic | Priority |
@@ -101,7 +169,7 @@ Priority key: **P0** = required for the first playable version of the level;
 - **References:** SMEG, STARBUG, HOLLY, vindaloo, gazpacho soup, “everybody’s
   dead, Dave”.
 
-### 4.2 Star Trek — “The Cold War”
+### 5.2 Star Trek — “The Cold War”
 
 - **Arena:** a TOS neutral station on the Klingon/Romulan border: round-cornered
   corridors, a conference room, a shuttlebay and a burning ambassadorial deck.
@@ -109,6 +177,17 @@ Priority key: **P0** = required for the first playable version of the level;
   (all Blender-authored, rigged).
 - **Tone:** TOS cold-war episode; factions distrust each other, then a third
   force attacks everyone.
+- **Visual identity:** TOS primary-colour panels, red/orange alert lighting, wood-and-brass conference deck, white Jefferies tubes, Tholian blue crystal.
+- **Sections (6):**
+  1. **Entry: TOS transporter room** — red/orange wall panels, glowing pad, Starfleet signage.
+  2. **Conference deck** — wood and brass, round table, drinks, a huge viewscreen.
+  3. **Jefferies tube / service crawl** — white ribbed tubes, blinking junction boxes and tight corners.
+  4. **Klingon forward base** — bronze banners, red alert lighting, disruptor racks and armour.
+  5. **Tholian crystal lab** — blue-white crystal growths, web beams and cold laboratory light.
+  6. **Tholian web-gate airlock** — a lattice ring opening onto space; Tholian Web-Master boss arena.
+- **Exit:** the **Tholian web-gate** folds into a wormhole.
+- **Connecting thread:** the web-gate catches a **Reaver distress beacon**; the decoder locks onto it as the Web-Master dies.
+
 - **Missing enemies:**
 
 | Enemy | Archetype | Role / mechanic | Priority |
@@ -125,13 +204,24 @@ Priority key: **P0** = required for the first playable version of the level;
 - **References:** Jefferies tube, Kobayashi Maru, tea Earl Grey hot, Rura Penthe,
   self-sealing stem bolt.
 
-### 4.3 Firefly — “The Black”
+### 5.3 Firefly — “The Black”
 
 - **Arena:** Serenity’s cargo hold and dining area, then a derelict transport
   with Reaver graffiti; a short spacewalk corridor.
 - **Existing assets:** crates, medkit, salvage, Rimmer decoy (as a holographic
   distraction), the industrial arena kit.
 - **Tone:** western-in-space; quiet, then savage.
+- **Visual identity:** Browncoat earth tones, warm practical lamps, wooden galley, clean Alliance white/blue, Reaver blood-red strobes.
+- **Sections (6):**
+  1. **Entry: Serenity cargo hold** — brown/red cargo nets, strapped crates and warm work lights.
+  2. **Dining area / galley** — wooden table, mismatched chairs, hanging lamps and lived-in clutter.
+  3. **Alliance checkpoint** — clean white/blue panels, scanners, barricades and polished floors.
+  4. **Reaver derelict** — blood-smeared corridors, red emergency strobes and claw marks on the walls.
+  5. **Engine room / salvage bay** — steam, a rotating engine, cables and Blue Sun crates.
+  6. **Reaver bridge / airlock** — a stripped bridge, Reaver captain boss fight and the cargo airlock.
+- **Exit:** Serenity’s **cargo airlock** opens onto a Weyland-Yutani distress signal.
+- **Connecting thread:** the Reaver captain carries a **Blue Sun cortex chip** containing a Weyland-Yutani biohazard code from the Nostromo.
+
 - **Missing enemies:**
 
 | Enemy | Archetype | Role / mechanic | Priority |
@@ -148,12 +238,23 @@ Priority key: **P0** = required for the first playable version of the level;
 - **References:** “I aim to misbehave”, “shiny”, Serenity, Blue Sun, Reaver
   graffiti.
 
-### 4.4 Alien — “Hadley’s Hope”
+### 5.4 Alien — “Hadley’s Hope”
 
 - **Arena:** colony corridors, medlab, nest, loading bay; steam, strobes and
   low ceilings.
 - **Existing assets:** crates, salvage, medkit, industrial arena kit.
 - **Tone:** survival horror; fewer enemies, much higher tension.
+- **Visual identity:** Cold blue-grey colony industrial, white medlab tiles, amber emergency strobes, black resin nest, red reactor glow.
+- **Sections (6):**
+  1. **Entry: landing pad / colony airlock** — dust, floodlights, wind and the Hadley’s Hope sign.
+  2. **Medlab** — white tiles, surgical lights, specimen jars and an autodoc.
+  3. **Colony corridors / service tunnels** — steam, failing strobes, wall grates and a motion tracker.
+  4. **Nest / reactor room** — resin, eggs, fog and red emergency lighting.
+  5. **Operations / control room** — colony maps, monitors and smashed consoles.
+  6. **Queen’s chamber / escape umbilical** — Queen boss arena and a shuttle docking collar.
+- **Exit:** the **escape shuttle umbilical** connects to a Pluto-bound freighter.
+- **Connecting thread:** a fossilised **Planet Express delivery tag** in the nest is centuries old but still active; the decoder routes to the 31st century.
+
 - **Missing enemies:**
 
 | Enemy | Archetype | Role / mechanic | Priority |
@@ -172,12 +273,23 @@ Priority key: **P0** = required for the first playable version of the level;
 - **References:** Nostromo, Weyland-Yutani, “game over, man”, “in space no one
   can hear you scream”.
 
-### 4.5 Futurama — “Robot Hell”
+### 5.5 Futurama — “Robot Hell”
 
 - **Arena:** Planet Express hangar, then Robot Hell’s carnival corridor and a
   robot disco.
 - **Existing assets:** crates, medkit, salvage, decoy, drones.
 - **Tone:** bright, fast, cartoon violence.
+- **Visual identity:** Saturated teal/orange/red cartoon palette, neon signage, chrome, fire jets and disco lasers.
+- **Sections (6):**
+  1. **Entry: Planet Express hangar** — bright teal/orange, the ship, delivery tubes and cartoon signage.
+  2. **Crew lounge / kitchen** — Slurm machine, couch, TV and aggressively cheerful colours.
+  3. **Robot Hell carnival** — red/black neon, fire jets, carnival games and hanging cages.
+  4. **Robot disco** — mirror ball, laser floor and funk lighting.
+  5. **Robot Mafia back room** — green felt, gold trim, cigar smoke and money piles.
+  6. **Robot Santa’s workshop / exit chute** — candy-cane machinery, Krampus cages and the boss arena.
+- **Exit:** Robot Santa’s **gift chute** is a delivery tube that punches into a Vogon mailroom.
+- **Connecting thread:** Santa’s **naughty list** is actually a Vogon demolition order; the decoder follows its bureaucratic routing code.
+
 - **Missing enemies:**
 
 | Enemy | Archetype | Role / mechanic | Priority |
@@ -196,12 +308,23 @@ Priority key: **P0** = required for the first playable version of the level;
 - **References:** “Good news, everyone”, Slurm, Robot Hell, Omicron Persei 8,
   “bite my shiny metal ass”.
 
-### 4.6 The Hitchhiker’s Guide to the Galaxy — “The Vogon Constructor Fleet”
+### 5.6 The Hitchhiker’s Guide to the Galaxy — “The Vogon Constructor Fleet”
 
 - **Arena:** Vogon ship bureaucracy deck, then the Heart of Gold’s infinite
   corridor and a Magrathean workshop.
 - **Existing assets:** crates, medkit, salvage, decoy, drones.
 - **Tone:** absurd bureaucracy and cosmic whimsy.
+- **Visual identity:** Bureaucratic grey-beige, fluorescent light, white organic Heart of Gold curves, impossible pastel corridors, brass/blue Magrathean machinery.
+- **Sections (6):**
+  1. **Entry: Vogon reception** — grey bureaucracy, forms, queue barriers and “have you read the notice?” signs.
+  2. **Vogon poetry chamber** — beige walls, speakers, warning placards and a tiny stage.
+  3. **Heart of Gold bridge** — white organic curves, impossible controls and Marvin in the corner.
+  4. **Infinite corridor** — impossible angles, personality doors and knitted wall panels.
+  5. **Magrathean workshop** — planet-scale machinery, blueprints and catacombs.
+  6. **Vogon captain’s bridge / exit hatch** — Vogon Captain boss arena and a demolition pod.
+- **Exit:** the **Vogon demolition pod** launches toward a station.
+- **Connecting thread:** the demolition order lists **Babylon 5** as the next planet to be demolished; the decoder tags the station.
+
 - **Missing enemies:**
 
 | Enemy | Archetype | Role / mechanic | Priority |
@@ -219,12 +342,23 @@ Priority key: **P0** = required for the first playable version of the level;
 - **References:** Don’t Panic, 42, towel, Vogon poetry, Heart of Gold, “so long
   and thanks for all the fish”.
 
-### 4.7 Babylon 5 — “The Shadow War”
+### 5.7 Babylon 5 — “The Shadow War”
 
 - **Arena:** Babylon 5’s Zocalo, docking bay and command level; then a Shadow
   vessel’s organic interior.
 - **Existing assets:** industrial/station arena kit, crates, medkit, salvage.
 - **Tone:** 90s space opera; diplomatic tension, ancient horror.
+- **Visual identity:** 90s station greys and blues, Zocalo neon, EarthForce blue, Shadow black/red organic interiors.
+- **Sections (6):**
+  1. **Entry: Babylon 5 docking bay** — yellow/grey industrial, Starfury racks and station signage.
+  2. **Zocalo market / promenade** — alien bazaar, neon signs, stalls and crowded walkways.
+  3. **Command level / CIC** — blue/grey command centre, wall screens and EarthForce consoles.
+  4. **Grey sector / Shadow corridor** — dark organic walls, red/black lighting and phasing shadows.
+  5. **Shadow vessel interior** — living ship, pulsing veins and organic doors.
+  6. **Battlecrab core / exit gate** — Shadow battlecrab boss arena and a jump gate.
+- **Exit:** the **jump gate** opens onto a Cylon resurrection signal.
+- **Connecting thread:** the battlecrab’s **resurrection signal** is on a Cylon frequency; the decoder follows it to the Twelve Colonies.
+
 - **Missing enemies:**
 
 | Enemy | Archetype | Role / mechanic | Priority |
@@ -243,11 +377,22 @@ Priority key: **P0** = required for the first playable version of the level;
 - **References:** Zocalo, Vorlon, “the Shadows are back”, ISN, “what do you
   want?”.
 
-### 4.8 Battlestar Galactica — “Thirty-Three”
+### 5.8 Battlestar Galactica — “Thirty-Three”
 
 - **Arena:** Galactica’s hangar deck, CIC and a basestar’s organic corridor.
 - **Existing assets:** industrial/military arena kit, crates, medkit, salvage.
 - **Tone:** military survival; scarce ammo, constant alarms.
+- **Visual identity:** Battlestar grey/amber military, DRADIS blue, Cylon white/red organic corridors.
+- **Sections (6):**
+  1. **Entry: Galactica hangar deck** — grey flight deck, Viper, deck crew and warning lights.
+  2. **CIC** — blue/amber map table, DRADIS and military consoles.
+  3. **Crew quarters** — cramped bunks, lockers, photos and dim strip lights.
+  4. **Cylon basestar corridor** — white/red organic walls, red eye sweeps and resurrection fluid.
+  5. **Resurrection hub / Hybrid chamber** — glowing tanks, cables and a Hybrid.
+  6. **Jump core / exit portal** — Hybrid boss arena and a Cylon jump portal.
+- **Exit:** the **Cylon jump portal** opens onto a Stargate address.
+- **Connecting thread:** the Hybrid’s jump coordinates are a **Stargate address**; the decoder translates the chevrons.
+
 - **Missing enemies:**
 
 | Enemy | Archetype | Role / mechanic | Priority |
@@ -263,11 +408,22 @@ Priority key: **P0** = required for the first playable version of the level;
 - **References:** “frak”, “so say we all”, “thirty-three”, basestar,
   resurrection ship.
 
-### 4.9 Stargate SG-1 — “Chevron Seven”
+### 5.9 Stargate SG-1 — “Chevron Seven”
 
 - **Arena:** SGC gate room, Abydos pyramid and a Goa’uld mothership corridor.
 - **Existing assets:** military arena kit, crates, medkit, salvage.
 - **Tone:** adventure/military; gate dialling, staff weapons, weird gods.
+- **Visual identity:** SGC concrete/olive, Abydos ochre, Chulak forest green, Goa’uld gold/black.
+- **Sections (6):**
+  1. **Entry: SGC gate room** — concrete bunker, Stargate, ramp and blast door.
+  2. **SGC corridors / briefing room** — military grey, maps and a dialling computer.
+  3. **Abydos pyramid** — sand, hieroglyphs, ring platform and an orange sky.
+  4. **Chulak forest / Jaffa camp** — pine trees, tents, staff-weapon racks and a campfire.
+  5. **Goa’uld mothership** — gold/black corridors, hieroglyphs and a ring transporter.
+  6. **Anubis throne / gate exit** — Anubis boss arena and an active Stargate.
+- **Exit:** the **active Stargate** dials a wormhole to the Uncharted Territories.
+- **Connecting thread:** Anubis’s **wormhole research** points to a Farscape wormhole; the Stargate connects to Moya’s location.
+
 - **Missing enemies:**
 
 | Enemy | Archetype | Role / mechanic | Priority |
@@ -285,11 +441,22 @@ Priority key: **P0** = required for the first playable version of the level;
 - **References:** “chevron seven locked”, Jaffa, “kree”, naquadah, puddle
   jumper.
 
-### 4.10 Farscape — “The Uncharted Territories”
+### 5.10 Farscape — “The Uncharted Territories”
 
 - **Arena:** Moya’s living corridors and a Peacekeeper command carrier.
 - **Existing assets:** industrial arena kit, crates, medkit, salvage, decoy.
 - **Tone:** weird, colourful, practical-effect aliens.
+- **Visual identity:** Warm organic browns/purples, Peacekeeper white/black, Scarran red/orange, Scorpius cold blue.
+- **Sections (6):**
+  1. **Entry: Moya’s hangar** — living organic ship, warm brown/purple and Pilot’s den.
+  2. **Moya’s corridors** — pulsing walls, soft bioluminescence and DRDs.
+  3. **Peacekeeper command carrier** — stark white/black military corridors and commandos.
+  4. **Scarran dreadnought heat deck** — red/orange, heat vents and Scarran soldiers.
+  5. **Scorpius’s laboratory / Aurora Chair** — cold blue, neural chair and wormhole diagrams.
+  6. **Wormhole gate / starburst exit** — Scorpius boss arena and Moya’s starburst.
+- **Exit:** **Moya’s starburst** opens a wormhole into a Federation pursuit ship’s path.
+- **Connecting thread:** Scorpius’s wormhole research carries a **Federation homing beacon**; the decoder follows it to Blake’s 7.
+
 - **Missing enemies:**
 
 | Enemy | Archetype | Role / mechanic | Priority |
@@ -306,11 +473,22 @@ Priority key: **P0** = required for the first playable version of the level;
   pull.
 - **References:** “frell”, Moya, Peacekeeper, Scorpius, wormhole.
 
-### 4.11 Blake’s 7 — “Liberator”
+### 5.11 Blake’s 7 — “Liberator”
 
 - **Arena:** Liberator’s white corridors and a Federation pursuit ship.
 - **Existing assets:** industrial arena kit, crates, medkit, salvage.
 - **Tone:** gritty 70s dystopia; low ammo, teleport ambushes.
+- **Visual identity:** 1970s white plastic Liberator, grey Federation corridors, red/black ops room, harsh studio lighting.
+- **Sections (6):**
+  1. **Entry: Liberator teleport bay** — white plastic corridors and a teleport dais.
+  2. **Liberator flight deck** — white console, starfield and crew stations.
+  3. **Federation pursuit ship** — grey/black corridors, troopers and security checkpoints.
+  4. **Federation detention block** — bars, interrogation room and red lights.
+  5. **Servalan’s command centre** — red/black ops room, maps and guards.
+  6. **Federation teleport / exit pad** — Servalan boss arena and a teleport pad.
+- **Exit:** the **Federation teleport pad** locks onto the Dalek signal.
+- **Connecting thread:** Servalan’s files identify the **Dalek signal** that damaged the reality decoder; the teleport sends the crew to Skaro.
+
 - **Missing enemies:**
 
 | Enemy | Archetype | Role / mechanic | Priority |
@@ -325,11 +503,22 @@ Priority key: **P0** = required for the first playable version of the level;
 - **Hazard/gimmick:** teleport ambushes; limited pickups; ship alarms.
 - **References:** Liberator, Servalan, Travis, teleport, Federation.
 
-### 4.12 Doctor Who — “The Skaro Protocol” (finale)
+### 5.12 Doctor Who — “The Skaro Protocol” (finale)
 
 - **Arena:** Dalek saucer, Skaro wasteland and the Emperor’s chamber.
 - **Existing assets:** all eight Daleks, the phaser, crates, medkit, salvage.
 - **Tone:** cosmic horror, camp, “exterminate”.
+- **Visual identity:** Bronze/black Dalek saucer, Skaro grey/brown wasteland, green/cyan Emperor chamber.
+- **Sections (6):**
+  1. **Entry: Dalek saucer airlock** — dark bronze, roundels and “EXTERMINATE” stencils.
+  2. **Dalek corridor / detention cells** — sliding doors, energy bars and Dalek patrols.
+  3. **Skaro wasteland / petrified forest** — grey/brown, dead trees, ruins and a red sky.
+  4. **Dalek control room** — bronze/black consoles, screens and a Supreme Dalek.
+  5. **Emperor’s chamber / throne** — a huge Emperor Dalek, energy shield and green/cyan light.
+  6. **Reality door / Red Dwarf return** — the decoder gate, Emperor boss arena and the way home.
+- **Exit:** the **reality door** returns to Red Dwarf, closing the campaign.
+- **Connecting thread:** the Emperor’s signal caused the decoder fault; the final fragment restores the ship. This is the end of the chain.
+
 - **Missing enemies:**
 
 | Enemy | Archetype | Role / mechanic | Priority |
@@ -351,21 +540,42 @@ Priority key: **P0** = required for the first playable version of the level;
 - **References:** “exterminate”, TARDIS, Gallifrey, jelly baby, “reverse the
   polarity of the neutron flow”.
 
-## 5. Existing assets and re-homing
+### 5.13 Transition and thread summary
+
+| From → To | Exit gate | Carry-over clue | Payoff in next level |
+|---|---|---|---|
+| Red Dwarf → Star Trek | Maintenance lift becomes a reality door | Inquisitor’s reality-key fragment with a Starfleet distress call | Tholian border station |
+| Star Trek → Firefly | Tholian web-gate | Reaver distress beacon caught in the web | Reaver derelict |
+| Firefly → Alien | Serenity cargo airlock | Blue Sun cortex chip with Weyland-Yutani biohazard code | Hadley’s Hope |
+| Alien → Futurama | Escape shuttle umbilical | Fossilised Planet Express delivery tag | 31st-century delivery route |
+| Futurama → Hitchhiker’s | Robot Santa’s gift chute | Vogon demolition order hidden in the naughty list | Vogon fleet |
+| Hitchhiker’s → Babylon 5 | Vogon demolition pod | Demolition target: Babylon 5 | Station under threat |
+| Babylon 5 → Battlestar Galactica | Jump gate | Cylon resurrection signal | Basestar |
+| Battlestar Galactica → Stargate | Cylon jump portal | Stargate address in the Hybrid’s jump coordinates | SGC gate room |
+| Stargate → Farscape | Active Stargate | Anubis’s wormhole research points to Moya | Uncharted Territories |
+| Farscape → Blake’s 7 | Moya’s starburst | Federation homing beacon in Scorpius’s research | Liberator pursuit |
+| Blake’s 7 → Doctor Who | Federation teleport pad | Servalan’s files identify the Dalek signal | Skaro |
+| Doctor Who → Red Dwarf | Reality door | Final decoder fragment | Campaign complete |
+
+## 6. Existing assets and re-homing
 
 | Current asset | New home |
 |---|---|
 | 8 Daleks | Doctor Who |
 | Klingon, Gorn, Romulan scout/commander | Star Trek |
-| Rimmer decoy, Kryten drone, Canary, medkit, salvage crate | Red Dwarf (props can also appear as neutral pickups in other levels) |
-| Four Red Dwarf arenas | Red Dwarf level/hub |
+| Rimmer decoy, Kryten drone, Canary, medkit, salvage crate | Red Dwarf only; other levels get their own pickup props |
+| Four Red Dwarf arenas | Red Dwarf level (four of its seven sections) and hub |
 | Tribbles | Star Trek (neutral hazard) |
 | Phaser, crates, effects, HUD | Global player kit |
 
 No current enemy is deleted. The existing enemy kinds are re-tagged by series
-and only spawned in that series’ level.
+and only spawned in that series’ level. The four existing arenas keep their
+geometry but get a Red Dwarf-only decal pass: the current cross-show labels
+(TARDIS, HAL 9000, 42, etc.) move to their own levels. Add the bunk room,
+laundry and galley sections; the existing four arenas cover cargo, observation,
+drive and engine, with the reality door in the Engine Room.
 
-## 6. Missing enemy master list
+## 7. Missing enemy master list
 
 This is the full roster, including optional P2 enemies. The “new models” count
 assumes one mesh per enemy (variants may share a rig/mesh).
@@ -390,14 +600,16 @@ full roster, plus variants that reuse kits.
 
 ### Scope tiers
 
-- **Minimum campaign (24 new models):** one signature enemy and one boss per
-  level, with existing Daleks/Klingon/Gorn/Romulan covering Doctor Who and Star
-  Trek’s signature slots. This is the recommended first target.
+- **Minimum campaign (22–24 new models):** one signature enemy and one boss per
+  level. Star Trek and Doctor Who can use their existing Klingon/Gorn/Romulan
+  and Dalek rosters as the signature slot, so each only needs a new boss; the
+  other ten levels need a new signature plus a boss. This is the recommended
+  first target.
 - **Core campaign (~39 models):** all P0 enemies, enough for 3–4 enemy types per
   level.
 - **Full campaign (~85 models):** all P1/P2 enemies and variants.
 
-## 7. Shared archetypes and production strategy
+## 8. Shared archetypes and production strategy
 
 Do not model every enemy from scratch. Build five modular families:
 
@@ -414,7 +626,7 @@ Do not model every enemy from scratch. Build five modular families:
    Nerada particles.
 
 Variants use palette swaps and one or two attachment meshes, exactly like the
-current eight Daleks. This is how 33 P0 enemies stay affordable.
+current eight Daleks. This is how 39 P0 enemies stay affordable.
 
 Asset rules:
 
@@ -426,7 +638,7 @@ Asset rules:
   current level’s series.
 - Bosses may use bespoke part sets, but still expose the same `Enemy` interface.
 
-## 8. Technical integration
+## 9. Technical integration
 
 ### Data model
 
@@ -436,26 +648,63 @@ enum Series {
     Babylon5, Battlestar, Stargate, Farscape, Blakes7, DoctorWho,
 }
 
+enum TransitionKind {
+    Door, Lift, Portal, Stargate, Transporter, Starburst, JumpGate, RealityDoor,
+}
+
+struct SectionDef {
+    name: &'static str,
+    motif: &'static str,
+    palette: SeriesPalette,
+    lighting: LightingPreset,
+    props: &'static [PropKind],
+    waves: &'static [SpawnTable],
+}
+
+struct ExitGate {
+    kind: TransitionKind,
+    position: Vec3,
+    locked_label: &'static str,
+    transition_text: &'static str,
+}
+
 struct LevelDef {
     series: Series,
     title: &'static str,
-    arena: ArenaKind,
     intro: &'static str,
     music: MusicTheme,
-    waves: &'static [SpawnTable],
+    sections: &'static [SectionDef], // at least 6
     boss: Option<EnemyKind>,
     objective: ObjectiveKind,
+    exit: ExitGate,
+    thread: &'static str, // concrete clue carried to the next level
 }
 ```
 
 - Add `Series` to `EnemyKind`; keep `Faction` for Star Trek’s internal
   Klingon/Romulan/Gorn alliances and for neutral/hostile logic.
 - `kind_stats()` gains the new enemy kinds.
-- `World` gains per-series arena dressing; the four existing generators become
-  the Red Dwarf set, and new generators share a modular corridor/hangar/planet
-  kit.
-- Spawn tables are level-local; `spawn_position` and AI targeting never pull
-  from another series.
+- `World` becomes section-based. Each level builds at least six sections
+  connected by halls/airlocks; the player spawns in the entry section and the
+  exit gate is in the final section. The four existing generators become the
+  Red Dwarf section set, and new generators share a modular corridor/hangar/
+  planet kit.
+- Each section is a self-contained module with its own bounds, obstacle list,
+  mesh batches, glows, spawn points and `SeriesPalette`. Sections join through
+  portal/door seams; the level is a graph of modules, not one large rectangle.
+  Cull and batch per section so adding rooms does not blow up frame cost.
+- Every `MeshBuilder` call receives a `SeriesPalette` and prop kit. Wall
+  panels, floors, ceilings, lights, consoles, crates and decals are all
+  series-specific. There is no default Red Dwarf texture in another level.
+- Spawn tables are section-local and series-local; `spawn_position` and AI
+  targeting never pull from another series.
+- The level is complete only when the objective is done, the boss/elite is
+  cleared and the player enters the exit gate. Add
+  `Outcome::LevelCleared` and a short transition state that loads the next
+  `LevelDef`.
+- Validate the section graph in tests: at least six sections, one entry, one
+  exit, every section reachable, every exit gate triggerable, no enemy from a
+  different series.
 
 ### Asset loading
 
@@ -474,8 +723,11 @@ Split it:
   completion state.
 - **Channel card:** show name, level name, enemy ecology, one-line objective.
 - **Codex:** unlocked enemies, bosses and references, grouped by series.
-- **HUD:** existing objective panel and beacon work unchanged; the only change
-  is the series palette and music.
+- **HUD:** existing objective panel and beacon work unchanged; after the
+  objective and boss are complete the beacon retargets to the exit gate and the
+  panel switches to “REACH THE [DOOR/LIFT/PORTAL]”.
+- **Transition card:** a short in-engine wipe with the next show’s channel
+  number, title and the carry-over clue.
 
 ### Audio
 
@@ -485,7 +737,7 @@ Split it:
 - Per-series stingers: Dalek screech, Vogon poetry, Reaver scream, Cylon
   eye-sweep, Stargate dialling.
 
-## 9. Production phases
+## 10. Production phases
 
 | Phase | Levels | New models | Notes |
 |---|---|---:|---|
@@ -495,14 +747,22 @@ Split it:
 | 3 | Stargate, Farscape, Blake’s 7 | 6–9 | Swarm, heat, teleport ambushes |
 | 4 | P1/P2 variants | 20–30 | Full roster, codex, balance, challenge modes |
 
+Each phase ships three complete levels, which means at least 18 distinct
+sections. A phase is not done until its sections have unique palettes,
+lighting, props, ambience, exits and story threads.
+
 Phase 0 is the critical slice: it proves that a level can be completely
 series-isolated while reusing the existing Daleks, Star Trek factions and Red
-Dwarf arenas.
+Dwarf arenas. Every phase must ship complete six-section levels with their own
+palette, lighting, props, music layer and exit gate; greybox rooms and shared
+Red Dwarf dressing are not shippable.
 
-## 10. Risks and caveats
+## 11. Risks and caveats
 
-- **Scope:** 74 enemies and 12 arenas is a large fan project. Start with the
-  24-model minimum and ship one act at a time.
+- **Scope:** 85 enemies and 12 arenas is a large fan project. Start with the
+  22–24-model minimum and ship one act at a time. The revised scope is 12 levels ×
+  at least 6 sections = 72+ distinct spaces; kit-bash geometry, but give every
+  section a show-specific palette, lighting, props and sound.
 - **Licensing:** this is a non-commercial fan tribute. Keep the existing
   disclaimer; do not use official logos or imply endorsement. The current game
   already uses show names directly, so this is a continuation of that posture.
@@ -513,7 +773,7 @@ Dwarf arenas.
 - **References:** keep them as painted decals and props, not cross-franchise
   enemy spawns.
 
-## 11. Suggested next step
+## 12. Suggested next step
 
 1. Approve the 12-show slate and the order.
 2. Build Phase 0: series data model, reality map, Red Dwarf hub, Star Trek
