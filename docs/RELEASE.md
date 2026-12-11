@@ -17,6 +17,8 @@ Current version: **0.9.0** (pre-1.0).
       HD/LOD handoffs hold the target frame rate with vsync on.
 - [ ] Arena side bays, service runs, terminals and decals render without
       blocking spawns, routes or objectives.
+- [ ] Objective bearing/distance and the world beacon point at the real
+      navigation console, reactor controls or lift in every mission.
 - [ ] Stealth run verified: successful data-core slice and alarm/fail-forward path.
 - [ ] Faction presence Off / Cameo / Full all boot and complete a run.
 - [ ] Settings, scores and campaign save tested with a clean and an existing config.

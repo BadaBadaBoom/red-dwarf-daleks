@@ -1031,11 +1031,11 @@ def build_arm_gun(md, st):
             add_cone_between(md, at(0.935) + offset,
                              at(0.995) + offset, 0.027, 0.027, 10,
                              "shoulder_dark")
-            add_sphere(md, at(0.988) + offset, 0.012, 8, 4, "eye")
+            add_sphere(md, at(0.988) + offset, 0.017, 8, 4, "eye")
         add_box(md, at(0.78), (0.028, 0.088, 0.032), "dark",
                 rotation=arm_box_frame(direction, right, up),
                 bevel=0.002, bevel_segments=1)
-        add_sphere(md, at(1.005), 0.014, 8, 4, "eye")
+        add_sphere(md, at(1.005), 0.021, 10, 5, "eye")
     elif st["long_barrel"]:
         add_cone_between(md, at(0.18), at(0.52), 0.036, 0.028, 14, "dark")
         for (t, r) in ((0.32, 0.040), (0.44, 0.036)):
@@ -1046,7 +1046,7 @@ def build_arm_gun(md, st):
                              "dark")
         add_cone_between(md, at(1.30), at(1.36), 0.026, 0.026, 12,
                          "shoulder_dark")
-        add_sphere(md, at(1.355), 0.012, 8, 4, "eye")
+        add_sphere(md, at(1.355), 0.019, 10, 5, "eye")
         add_box(md, at(0.86) + Vector((0.0, 0.0, 0.050)),
                 (0.020, 0.020, 0.210), "dark",
                 rotation=arm_box_frame(direction, right, up),
@@ -1066,7 +1066,7 @@ def build_arm_gun(md, st):
                              "dark")
         add_cone_between(md, at(0.89), at(0.995), 0.029, 0.029, 14,
                          "shoulder_dark")
-        add_sphere(md, at(0.995), 0.014, 10, 5, "eye")
+        add_sphere(md, at(0.995), 0.023, 10, 5, "eye")
 
     for t in (0.22, 0.44):
         c = at(t) + right * 0.040

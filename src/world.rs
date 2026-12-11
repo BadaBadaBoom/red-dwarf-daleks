@@ -3712,7 +3712,7 @@ impl World {
             vents,
             crates,
             player_spawn,
-            nav_console: None,
+            nav_console: Some(vec3(8.60, 1.30, 7.40)),
             enemy_spawn_markers,
         }
     }
@@ -5258,12 +5258,39 @@ impl World {
             -std::f32::consts::FRAC_PI_2,
             1.80,
             0.60,
-            Color::new(0.80, 0.34, 0.06, 1.0),
-            hot_red,
+            Color::new(0.12, 0.72, 0.82, 1.0),
+            Color::new(0.30, 0.92, 0.96, 1.0),
             plate_steel,
             dark_steel,
             2.9,
         );
+        // Reactor-control beacon: a physical holo ring above the console and a
+        // dedicated glow so the return point reads across the hall.
+        let control_cyan = Color::new(0.24, 0.88, 0.94, 1.0);
+        detail_b.cylinder_between(
+            vec3(6.80, 1.58, 4.20),
+            vec3(6.80, 2.58, 4.20),
+            0.035,
+            8,
+            dark_steel,
+            false,
+        );
+        for k in 0..8 {
+            let a = k as f32 / 8.0 * std::f32::consts::TAU;
+            emissive_b.box_full(
+                vec3(6.80 + a.cos() * 0.30, 2.58, 4.20 + a.sin() * 0.30),
+                vec3(0.10, 0.06, 0.10),
+                control_cyan,
+            );
+        }
+        emissive_b.box_full(vec3(6.80, 2.58, 4.20), vec3(0.14, 0.10, 0.14), control_cyan);
+        glows.push(Glow {
+            pos: vec3(6.80, 2.58, 4.20),
+            size: 0.95,
+            color: Color::new(0.24, 0.88, 0.94, 0.28),
+            phase: 3.7,
+            pulse: 0.55,
+        });
         add_decal(
             &mut decal_b,
             vec3(19.94, 2.90, 2.00),
@@ -5351,7 +5378,7 @@ impl World {
             vents,
             crates,
             player_spawn,
-            nav_console: None,
+            nav_console: Some(vec3(6.80, 1.30, 4.20)),
             enemy_spawn_markers,
         }
     }

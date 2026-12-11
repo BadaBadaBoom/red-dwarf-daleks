@@ -465,6 +465,10 @@ mod tests {
             assert!(max.y > 1.50 && max.y < 1.82, "{label} height {:.3}", max.y);
             assert!(max.x > 0.4 && min.x < -0.4, "{label} lost its width");
             let gun = model.part(Part::ArmGun).expect("gun part");
+            assert!(
+                spec.muzzle.x > 0.0,
+                "{label} muzzle must be on the right-hand gun side"
+            );
             let mut gmin = vec3(f32::INFINITY, f32::INFINITY, f32::INFINITY);
             let mut gmax = vec3(f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
             for v in &gun.vertices {

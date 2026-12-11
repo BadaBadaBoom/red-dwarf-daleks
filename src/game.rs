@@ -2457,6 +2457,12 @@ impl Game {
         let stats = kind_stats(kind);
         let muzzle = self.enemy_muzzle(&self.enemies[enemy_idx]);
         self.enemies[enemy_idx].recoil = 1.0;
+        let flash = if kind == EnemyKind::Special {
+            Color::new(1.0, 0.55, 0.2, 1.0)
+        } else {
+            Color::new(0.65, 0.9, 1.0, 1.0)
+        };
+        self.spawn_burst(muzzle, flash, 5, 1.4, 0.04, 0.0);
         let dist = (pos - self.player.pos).length();
         let decoy_target = self
             .decoy
@@ -2552,6 +2558,7 @@ impl Game {
         let stats = kind_stats(kind);
         let muzzle = self.enemy_muzzle(&self.enemies[enemy_idx]);
         self.enemies[enemy_idx].recoil = 1.0;
+        self.spawn_burst(muzzle, kind.faction().accent(), 5, 1.4, 0.04, 0.0);
         let target =
             self.enemies[target_idx].pos + vec3(0.0, 0.9 * self.enemies[target_idx].scale, 0.0);
         let d = target - muzzle;
@@ -3854,6 +3861,33 @@ impl Game {
                         color: with_alpha(col, 0.22),
                     });
                 }
+                // A tall beacon makes the console findable over crates,
+                // consoles and the reactor housing.
+                let pulse = 0.5 + 0.5 * (self.time * 2.6).sin().abs();
+                for k in 0..5 {
+                    items.push(Billboard {
+                        pos: o.center + Vec3::Y * (1.25 + k as f32 * 0.78),
+                        size: 0.32 + k as f32 * 0.045,
+                        color: with_alpha(col, 0.10 + k as f32 * 0.025),
+                    });
+                }
+                items.push(Billboard {
+                    pos: o.center + Vec3::Y * 3.55,
+                    size: 0.78,
+                    color: with_alpha(col, 0.16 + pulse * 0.22),
+                });
+                for k in 0..12 {
+                    let a = k as f32 / 12.0 * std::f32::consts::TAU - self.time * 0.8;
+                    items.push(Billboard {
+                        pos: vec3(
+                            o.center.x + a.cos() * 0.82,
+                            0.14,
+                            o.center.z + a.sin() * 0.82,
+                        ),
+                        size: 0.09,
+                        color: with_alpha(col, 0.30),
+                    });
+                }
                 items.push(Billboard {
                     pos: o.center + vec3(0.0, 1.1, 0.0),
                     size: 0.48 + (self.time * 2.0).sin() * 0.05,
@@ -4350,6 +4384,40 @@ impl Game {
                         with_alpha(crate::gfx::pal::WHITE, 0.55),
                     );
                 }
+
+                // Always-visible objective bearing and distance. This matters
+                // most after the room is cleared, when the player has to walk
+                // back to a console that may be behind the reactor or cover.
+                let d = o.center - self.player.pos;
+                let dist = (d.x * d.x + d.z * d.z).sqrt();
+                let target_yaw = d.x.atan2(-d.z);
+                let rel = wrap_angle(target_yaw - self.player.yaw);
+                let col = if urgent {
+                    crate::gfx::pal::RED
+                } else {
+                    crate::gfx::pal::CYAN
+                };
+                let aw = 190.0;
+                let ax = (w - aw) * 0.5;
+                let ay = oy + 66.0 + if self.stealth { 50.0 } else { 0.0 };
+                draw_rectangle(ax, ay, aw, 30.0, Color::new(0.0, 0.008, 0.012, 0.6));
+                draw_rectangle_lines(ax, ay, aw, 30.0, 1.0, with_alpha(col, 0.45));
+                let acx = ax + 22.0;
+                let acy = ay + 15.0;
+                draw_circle(acx, acy, 11.0, Color::new(0.01, 0.03, 0.04, 0.9));
+                let dir = vec2(rel.sin(), -rel.cos());
+                let tip = vec2(acx, acy) + dir * 8.0;
+                let base = vec2(acx, acy) - dir * 3.0;
+                let perp = vec2(-dir.y, dir.x);
+                draw_line(base.x, base.y, tip.x, tip.y, 2.0, col);
+                draw_triangle(tip, base + perp * 4.5, base - perp * 4.5, col);
+                crate::font::stencil_text(
+                    &format!("OBJECTIVE  {:.0} m", dist),
+                    ax + 42.0,
+                    ay + 7.0,
+                    1.6,
+                    col,
+                );
             }
         }
 

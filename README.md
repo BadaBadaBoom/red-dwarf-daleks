@@ -67,6 +67,11 @@ files are needed. (Paragraph body copy uses macroquad's embedded UI font.)
   cuts it back down.
 - **Proximity scanner**: the bottom-centre HUD radar tracks nearby hostiles, the
   navigation console and the current objective.
+- **Objective navigation**: the top-centre objective panel shows a live bearing
+  arrow and distance, and active objectives project a tall world-space beacon
+  over the actual console or lift. The Engine Room reactor controls, Observation
+  Deck gallery desk and Drive Room navigation console are real, reachable
+  anchors rather than player-relative guesses.
 - **High-detail TOS-style Type-II phaser**: a Blender-authored hard-surface view
   model with panel lines, emitter rings, trigger and energy cell, embedded at
   compile time. Hitscan beam, recoil, muzzle flash and an eyestalk damage bonus;

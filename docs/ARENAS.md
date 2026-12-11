@@ -25,6 +25,8 @@ runs, terminals and old-spaceship clutter inside those bounds.
   1.5 m doorways, ribs, cable run, vents, junction boxes and a warning placard.
 - Three extra terminals: bay terminal, starboard-wall tech console and a
   free-standing port-deck console.
+- The free-standing gallery desk at `(8.6, 0, 7.4)` is the navigation/repair
+  anchor for objectives that need a console.
 - Painted labels: **HOLLY** (Red Dwarf), **KOBAYASHI MARU** (Star Trek),
   **TARDIS** (Doctor Who) and **NOSTROMO** (Alien).
 
@@ -38,6 +40,8 @@ runs, terminals and old-spaceship clutter inside those bounds.
   guide strip.
 - Three extra terminals: bay terminal, port-wall console in the bench gap and a
   free-standing gallery desk.
+- The gallery desk at `(8.6, 0, 7.4)` is also the Observation Deck navigation
+  anchor.
 - Painted labels: **TEA. EARL GREY. HOT.** (Star Trek: The Next Generation),
   **RURA PENTHE** (Star Trek), **GALLIFREY** (Doctor Who) and **SERENITY**
   (Firefly).
@@ -46,6 +50,10 @@ runs, terminals and old-spaceship clutter inside those bounds.
 
 - Right-front tool bay (`x 13.0..17.4`, `z 11.7..14.0`) with a 2.0 m doorway,
   terminal, two lockers, barrel, vent, extinguisher, junction box and lamp.
+- Reactor controls console at `(6.8, 0, 4.2)` on the starboard reactor approach,
+  marked with a cyan holo ring, a dedicated glow and the objective beacon. This
+  is the real anchor for the Engine Room Hack mission, so the "return to the
+  console" step is no longer an arbitrary point near the player.
 - Enclosed front-left service conduit (`x -17.4..-12.6`, `z 11.2..14.0`) with
   two 1.5 m doorways, barrel, tool cart, vent, junction boxes, cable run and a
   warning placard.
