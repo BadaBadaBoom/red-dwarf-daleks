@@ -10,6 +10,8 @@ Current version: **0.9.0** (pre-1.0).
       Defend/Repair, Escort + Salvage, Hack + Escape and the Supreme Dalek.
 - [ ] High-detail Blender phaser loads, muzzle flash aligns, and the game holds
       60 FPS with vsync on (75 FPS uncapped on the 940MX at 1080p).
+- [ ] Fuzzy tribble high/mid/low LODs and all three high-tech crate variants
+      load, render and hold 60 FPS with vsync on.
 - [ ] Stealth run verified: successful data-core slice and alarm/fail-forward path.
 - [ ] Faction presence Off / Cameo / Full all boot and complete a run.
 - [ ] Settings, scores and campaign save tested with a clean and an existing config.

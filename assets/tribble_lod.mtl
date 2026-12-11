@@ -1,0 +1,50 @@
+# Fuzzy tribble - canonical palette for Red Dwarf Daleks
+# Kd values are sRGB bytes / 255; no textures are used.
+
+newmtl fur
+Ka 0.000000 0.000000 0.000000
+Kd 0.886275 0.850980 0.776471
+Ks 0.060 0.060 0.060
+Ns 28.8
+d 1.000000
+illum 1
+
+newmtl fur_light
+Ka 0.000000 0.000000 0.000000
+Kd 0.968627 0.949020 0.898039
+Ks 0.060 0.060 0.060
+Ns 36.0
+d 1.000000
+illum 1
+
+newmtl fur_dark
+Ka 0.000000 0.000000 0.000000
+Kd 0.639216 0.560784 0.443137
+Ks 0.060 0.060 0.060
+Ns 21.6
+d 1.000000
+illum 1
+
+newmtl eye
+Ka 0.000000 0.000000 0.000000
+Kd 0.050980 0.043137 0.035294
+Ks 0.060 0.060 0.060
+Ns 151.2
+d 1.000000
+illum 1
+
+newmtl glint
+Ka 0.000000 0.000000 0.000000
+Kd 0.988235 0.980392 0.949020
+Ks 0.060 0.060 0.060
+Ns 126.0
+d 1.000000
+illum 1
+
+newmtl nose
+Ka 0.000000 0.000000 0.000000
+Kd 0.360784 0.192157 0.184314
+Ks 0.060 0.060 0.060
+Ns 90.0
+d 1.000000
+illum 1

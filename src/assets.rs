@@ -23,6 +23,8 @@ pub struct Assets {
     pub escort_drone: Mesh,
     pub canary: Mesh,
     pub salvage: Mesh,
+    pub crates_hd: [Mesh; 3],
+    pub crates_lod: [Mesh; 3],
 }
 
 impl Assets {
@@ -44,6 +46,28 @@ impl Assets {
             escort_drone: models::build_escort_drone(),
             canary: models::build_canary(),
             salvage: models::build_salvage_crate(),
+            crates_hd: [
+                crate::gfx::bake_model(&crate::obj::load_obj(include_str!(
+                    "../assets/crate_a_hd.obj"
+                ))),
+                crate::gfx::bake_model(&crate::obj::load_obj(include_str!(
+                    "../assets/crate_b_hd.obj"
+                ))),
+                crate::gfx::bake_model(&crate::obj::load_obj(include_str!(
+                    "../assets/crate_c_hd.obj"
+                ))),
+            ],
+            crates_lod: [
+                crate::gfx::bake_model(&crate::obj::load_obj(include_str!(
+                    "../assets/crate_a_lod.obj"
+                ))),
+                crate::gfx::bake_model(&crate::obj::load_obj(include_str!(
+                    "../assets/crate_b_lod.obj"
+                ))),
+                crate::gfx::bake_model(&crate::obj::load_obj(include_str!(
+                    "../assets/crate_c_lod.obj"
+                ))),
+            ],
         }
     }
 }

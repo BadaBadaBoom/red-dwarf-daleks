@@ -12,9 +12,10 @@ ship's guidance system.
 Almost everything is generated in code at startup: the cargo bay, the Drive Room,
 crates, wall textures, high-detail Dalek models, particle effects, the custom
 dot-matrix display typeface, the 1970s hard-rock soundtrack and all sound effects.
-The first-person phaser is the exception: it is authored in Blender, exported to
-OBJ, and embedded into the binary at compile time. No runtime asset files are
-needed. (Paragraph body copy uses macroquad's embedded UI font.)
+The first-person phaser, the fuzzy tribbles and the three high-tech crate variants
+are authored in Blender, exported to OBJ, and embedded into the binary at compile
+time. No runtime asset files are needed. (Paragraph body copy uses macroquad's
+embedded UI font.)
 
 ![Welcome screen](screenshots/welcome.jpg)
 
@@ -70,12 +71,16 @@ needed. (Paragraph body copy uses macroquad's embedded UI font.)
   model with panel lines, emitter rings, trigger and energy cell, embedded at
   compile time. Hitscan beam, recoil, muzzle flash and an eyestalk damage bonus;
   missed beams ricochet off walls, posts and crates with tracer deflection.
+- **Fuzzy high-res tribbles**: Blender-authored fur geometry with high/mid/low LODs,
+  tinted per tribble and drawn with a close-range detail budget.
+- **High-tech cargo crates**: three Blender-authored armored/server/hazmat variants
+  with emissive status strips, replacing the old box crates across the arenas.
 - **High-detail procedural enemies**: smooth normal-shaded Dalek variants with skirt
   hemispheres, panel seams, rivets, eyestalk lenses and variant silhouettes, all
   built from code at launch. Distant Daleks switch to a low-detail LOD mesh.
 - **Performance controls**: an optional render scale (100/75/50%) for integrated
   GPUs, plus automatic behind-camera culling and a capped tribble population.
-- **Code-generated world**: smooth- and flat-shaded meshes from code, pixel-painted
+- **Code-generated world and effects**: procedural arena geometry, pixel-painted
   textures, animated glow billboards, generated rock music and synthesized SFX.
 - **Resolution-independent UI**: the interface is authored on a 1920×1080 canvas and
   scales to the window, from 720p laptops to 4K desktops.
@@ -188,6 +193,8 @@ slows while they contest it.
 | ![Cargo salvage](screenshots/salvage_mission.jpg) | ![Escape meltdown](screenshots/escape.jpg) |
 | ![Faction truce](screenshots/truce.jpg) | ![Stealth run](screenshots/stealth.jpg) |
 | ![High-detail phaser](screenshots/phaser_hd.jpg) | ![Blender phaser source](screenshots/phaser_blender.jpg) |
+| ![High-tech crates](screenshots/high_tech_crates.jpg) | ![Fuzzy tribbles](screenshots/fuzzy_tribbles.jpg) |
+| ![Fuzzy tribble source](screenshots/tribble_blender.jpg) | ![Crate source](screenshots/crates_blender.jpg) |
 | ![Game over](screenshots/game_over.jpg) | |
 
 ## How it is put together
@@ -198,12 +205,13 @@ slows while they contest it.
 | `src/campaign.rs` | Mini-Season crew, deck-map route, mission definitions and checkpoint save |
 | `src/game.rs` | Player, enemy AI, projectiles, ricochets, waves, upgrades, objectives, crew abilities, scoring, HUD |
 | `src/upgrades.rs` | Field-upgrade definitions and card presentation data |
-| `src/world.rs` | Procedural cargo-bay, Drive Room, Observation Deck and Engine Room layouts, collision, raycasting, spawn markers |
+| `src/world.rs` | Procedural arena layouts, crate instances, collision, raycasting, spawn markers |
 | `src/models.rs` | EnemyKind/Faction taxonomy, Dalek variants, Klingon/Romulan/Gorn, drones, Rimmer decoy, medkit and fallback phaser meshes |
+| `src/tribbles.rs` | Fuzzy tribble LOD system, spawning, petting, fluff and bolt absorption |
 | `src/obj.rs` | Dependency-free OBJ importer for the embedded Blender phaser |
 | `assets/phaser_hd.obj` | Blender-authored high-detail phaser, embedded at compile time |
 | `tools/build_phaser.py` | Blender 5.3 generator for the phaser asset |
-| `src/gfx.rs` | Mesh builder, vertex lighting, transformed model drawing, billboards |
+| `src/gfx.rs` | Mesh builder, vertex lighting, transformed model drawing, baked static crates, billboards |
 | `src/textures.rs` | Pixel-generated metal, grating, crates, signage, starfield, engine-room textures, glow and vignette maps |
 | `src/audio.rs` | Procedural 1970s rock loop, ambient engine loop, all SFX, WAV encoding |
 | `src/font.rs` | Hand-drawn 5×7 stencil/dot-matrix font and in-texture stamping |
@@ -213,7 +221,8 @@ slows while they contest it.
 
 All geometry except the embedded Blender phaser is built from boxes, frustums,
 cylinders, spheres and quads. All textures are painted pixel-by-pixel into `Image`
-buffers. The phaser pipeline is documented in [docs/PHASER.md](docs/PHASER.md). The music is synthesized sample-by-sample
+buffers. The phaser pipeline is documented in [docs/PHASER.md](docs/PHASER.md), and the
+tribble/crate assets in [docs/TRIBBLES_CRATES.md](docs/TRIBBLES_CRATES.md). The music is synthesized sample-by-sample
 (two distorted guitar layers, bass, drums, organ stabs, lead with slapback delay), written
 into WAV bytes in memory and handed to macroquad's audio backend as a looping sound.
 
@@ -252,6 +261,9 @@ RD_RENDER_SCALE=0.75 cargo run --release
 
 # Disable vsync for headroom/FPS testing, and pin the arena RNG.
 RD_NO_VSYNC=1 RD_SEED=1234 cargo run --release
+
+# Spawn a ring of ten tribbles in front of the player for asset/FPS checks.
+RD_ARENA=cargo RD_AUTOPLAY_IDLE=1 RD_TRIBBLE_TEST=1 cargo run --release
 
 # Mute only the game's audio; other system audio is unaffected.
 RD_MUTE_AUDIO=1 cargo run --release

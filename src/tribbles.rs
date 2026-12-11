@@ -15,6 +15,12 @@ const BREED_MIN: f32 = 17.0;
 const BREED_MAX: f32 = 27.0;
 const PET_COOLDOWN: f32 = 8.0;
 const TRIBBLE_RADIUS: f32 = 0.24;
+const TINTS: [Color; 4] = [
+    Color::new(0.95, 0.86, 0.72, 1.0),
+    Color::new(0.82, 0.62, 0.44, 1.0),
+    Color::new(0.68, 0.68, 0.74, 1.0),
+    Color::new(0.86, 0.74, 0.55, 1.0),
+];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TribbleEvent {
@@ -28,7 +34,7 @@ pub enum TribbleEvent {
 pub struct Tribble {
     pub pos: Vec3,
     pub scale: f32,
-    pub tint: Color,
+    pub tint_index: usize,
     vel: Vec3,
     phase: f32,
     pet_cd: f32,
@@ -36,9 +42,17 @@ pub struct Tribble {
     happy_t: f32,
 }
 
+impl Tribble {
+    pub fn tint_color(&self) -> Color {
+        TINTS[self.tint_index]
+    }
+}
+
 pub struct TribbleSystem {
     pub tribbles: Vec<Tribble>,
-    mesh: Mesh,
+    mesh_hd: [Mesh; 4],
+    mesh_mid: [Mesh; 4],
+    mesh_lod: [Mesh; 4],
     spawn_timer: f32,
     breed_timer: f32,
     coo_timer: f32,
@@ -57,7 +71,18 @@ impl TribbleSystem {
     pub fn new() -> Self {
         Self {
             tribbles: Vec::new(),
-            mesh: build_tribble_mesh(),
+            mesh_hd: {
+                let mesh = crate::obj::load_obj(include_str!("../assets/tribble_hd.obj"));
+                std::array::from_fn(|i| gfx::bake_model_tinted(&mesh, TINTS[i]))
+            },
+            mesh_mid: {
+                let mesh = crate::obj::load_obj(include_str!("../assets/tribble_mid.obj"));
+                std::array::from_fn(|i| gfx::bake_model_tinted(&mesh, TINTS[i]))
+            },
+            mesh_lod: {
+                let mesh = crate::obj::load_obj(include_str!("../assets/tribble_lod.obj"));
+                std::array::from_fn(|i| gfx::bake_model_tinted(&mesh, TINTS[i]))
+            },
             spawn_timer: 10.0,
             breed_timer: 20.0,
             coo_timer: 5.0,
@@ -93,16 +118,10 @@ impl TribbleSystem {
         }
         pos.y = 0.0;
         world.collide(&mut pos, TRIBBLE_RADIUS);
-        let tints = [
-            Color::new(0.95, 0.86, 0.72, 1.0),
-            Color::new(0.82, 0.62, 0.44, 1.0),
-            Color::new(0.68, 0.68, 0.74, 1.0),
-            Color::new(0.86, 0.74, 0.55, 1.0),
-        ];
         self.tribbles.push(Tribble {
             pos,
             scale: rng.range(0.82, 1.12),
-            tint: tints[rng.usize(tints.len())],
+            tint_index: rng.usize(TINTS.len()),
             vel: Vec3::ZERO,
             phase: rng.range(0.0, std::f32::consts::TAU),
             pet_cd: 0.0,
@@ -215,14 +234,29 @@ impl TribbleSystem {
         events
     }
 
-    pub fn draw(&self, time: f32) {
-        for t in &self.tribbles {
+    pub fn draw(&self, time: f32, eye: Vec3) {
+        let mut order: Vec<(f32, usize)> = self
+            .tribbles
+            .iter()
+            .enumerate()
+            .map(|(i, t)| ((t.pos - eye).length_squared(), i))
+            .collect();
+        order.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        for (rank, (dist2, i)) in order.iter().enumerate() {
+            let t = &self.tribbles[*i];
             let bob = (time * 2.2 + t.phase).sin().abs() * 0.035;
             let squash = 1.0 + (time * 4.0 + t.phase).sin() * 0.025;
             let model = Mat4::from_translation(t.pos + vec3(0.0, 0.20 + bob, 0.0))
                 * Mat4::from_rotation_y(t.phase * 0.35)
                 * Mat4::from_scale(vec3(t.scale * squash, t.scale / squash, t.scale * squash));
-            gfx::draw_model(&self.mesh, model, t.tint);
+            let mesh = if rank == 0 && *dist2 < 144.0 {
+                &self.mesh_hd[t.tint_index]
+            } else if rank < 5 {
+                &self.mesh_mid[t.tint_index]
+            } else {
+                &self.mesh_lod[t.tint_index]
+            };
+            gfx::draw_model_baked(mesh, model);
         }
     }
 
@@ -296,6 +330,7 @@ fn spawn_point(world: &World, player_pos: Vec3, rng: &mut Rng) -> Option<Vec3> {
     None
 }
 
+#[allow(dead_code)]
 fn build_tribble_mesh() -> Mesh {
     let mut b = MeshBuilder::new();
     let fur = Color::new(0.62, 0.47, 0.33, 1.0);
@@ -346,10 +381,40 @@ mod tests {
             meshes: Vec::new(),
             glows: Vec::new(),
             vents: vec![vec3(-4.0, 0.0, 3.0)],
+            crates: Vec::new(),
             player_spawn: vec3(0.0, 0.0, 6.0),
             nav_console: None,
             enemy_spawn_markers: Vec::new(),
         }
+    }
+
+    #[test]
+    fn embedded_tribble_budgets() {
+        let hd = crate::obj::load_obj(include_str!("../assets/tribble_hd.obj"));
+        let mid = crate::obj::load_obj(include_str!("../assets/tribble_mid.obj"));
+        let lod = crate::obj::load_obj(include_str!("../assets/tribble_lod.obj"));
+        let hd_tris = hd.indices.len() / 3;
+        let mid_tris = mid.indices.len() / 3;
+        let lod_tris = lod.indices.len() / 3;
+        println!(
+            "TRIBBLE HD: {} verts {} tris; MID: {} verts {} tris; LOD: {} verts {} tris",
+            hd.vertices.len(),
+            hd_tris,
+            mid.vertices.len(),
+            mid_tris,
+            lod.vertices.len(),
+            lod_tris
+        );
+        assert!(!hd.vertices.is_empty());
+        assert!(!mid.vertices.is_empty());
+        assert!(!lod.vertices.is_empty());
+        assert!(hd.vertices.len() <= u16::MAX as usize);
+        assert!(mid.vertices.len() <= u16::MAX as usize);
+        assert!(lod.vertices.len() <= u16::MAX as usize);
+        assert!(hd_tris >= 8_000, "tribble high LOD is not detailed enough");
+        assert!(hd_tris < 20_000);
+        assert!(mid_tris < 6_000);
+        assert!(lod_tris < 3_000);
     }
 
     #[test]

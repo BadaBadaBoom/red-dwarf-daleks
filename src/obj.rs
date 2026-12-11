@@ -41,6 +41,19 @@ fn material_style(name: &str) -> (Color, bool) {
         "tip" => (Color::new(1.0, 0.22, 0.06, 1.0), true),
         "amber" => (Color::new(1.0, 0.62, 0.1, 1.0), true),
         "energy" => (Color::new(0.25, 0.85, 1.0, 1.0), true),
+        "fur" => (Color::new(0.88, 0.82, 0.74, 1.0), false),
+        "fur_light" => (Color::new(0.95, 0.9, 0.82, 1.0), false),
+        "fur_dark" => (Color::new(0.55, 0.44, 0.33, 1.0), false),
+        "eye" => (Color::new(0.035, 0.025, 0.02, 1.0), false),
+        "glint" => (Color::new(0.92, 0.9, 0.82, 1.0), false),
+        "nose" => (Color::new(0.35, 0.2, 0.16, 1.0), false),
+        "crate_body" => (Color::new(0.22, 0.24, 0.27, 1.0), false),
+        "crate_dark" => (Color::new(0.08, 0.09, 0.1, 1.0), false),
+        "crate_metal" => (Color::new(0.55, 0.58, 0.62, 1.0), false),
+        "crate_glow_blue" => (Color::new(0.2, 0.8, 1.0, 1.0), true),
+        "crate_glow_amber" => (Color::new(1.0, 0.55, 0.1, 1.0), true),
+        "crate_warning" => (Color::new(1.0, 0.15, 0.05, 1.0), true),
+        "crate_rubber" => (Color::new(0.06, 0.06, 0.07, 1.0), false),
         // Order matters for generated/duplicate names: dark trim must not
         // become bright silver, and grip detail must not become an emissive
         // amber indicator.
@@ -52,10 +65,17 @@ fn material_style(name: &str) -> (Color, bool) {
             Color::new(27.0 / 255.0, 28.0 / 255.0, 30.0 / 255.0, 1.0),
             false,
         ),
-        _ if n.contains("silver") || n.contains("steel") || n.contains("chrome") => (
-            Color::new(158.0 / 255.0, 166.0 / 255.0, 172.0 / 255.0, 1.0),
-            false,
-        ),
+        _ if n.contains("silver")
+            || n.contains("steel")
+            || n.contains("chrome")
+            || n.contains("metal") =>
+        {
+            (
+                Color::new(158.0 / 255.0, 166.0 / 255.0, 172.0 / 255.0, 1.0),
+                false,
+            )
+        }
+        _ if n.contains("fur") => (Color::new(0.88, 0.82, 0.74, 1.0), false),
         _ if n.contains("tip") || n.contains("muzzle") => (Color::new(1.0, 0.22, 0.06, 1.0), true),
         _ if n.contains("amber") || n.contains("light") => (Color::new(1.0, 0.62, 0.1, 1.0), true),
         _ if n.contains("energy") || n.contains("emitter") => {
@@ -282,6 +302,46 @@ f -4 -3 -2 -1
         println!("PHASER MUZZLE CENTRE: ({cx:.4}, {cy:.4})");
         assert!(cx.abs() < 0.01, "phaser bore is off-centre in X");
         assert!((cy - 0.058).abs() < 0.01, "phaser bore is off-centre in Y");
+    }
+
+    #[test]
+    fn embedded_crates_fit_budget_and_bounds() {
+        for (label, source, high) in [
+            ("A", include_str!("../assets/crate_a_hd.obj"), true),
+            ("B", include_str!("../assets/crate_b_hd.obj"), true),
+            ("C", include_str!("../assets/crate_c_hd.obj"), true),
+            ("A-LOD", include_str!("../assets/crate_a_lod.obj"), false),
+            ("B-LOD", include_str!("../assets/crate_b_lod.obj"), false),
+            ("C-LOD", include_str!("../assets/crate_c_lod.obj"), false),
+        ] {
+            let mesh = load_obj(source);
+            let tris = mesh.indices.len() / 3;
+            let mut min = vec3(f32::INFINITY, f32::INFINITY, f32::INFINITY);
+            let mut max = vec3(f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+            for v in &mesh.vertices {
+                min = min.min(v.position);
+                max = max.max(v.position);
+            }
+            println!(
+                "CRATE {label}: {} verts {} tris bbox {:?}..{:?}",
+                mesh.vertices.len(),
+                tris,
+                min,
+                max
+            );
+            assert!(mesh.vertices.len() <= u16::MAX as usize);
+            if high {
+                assert!(tris >= 5_000 && tris < 30_000);
+            } else {
+                assert!(tris >= 500 && tris < 3_000);
+            }
+            assert!((min.x + 0.5).abs() < 0.01);
+            assert!((max.x - 0.5).abs() < 0.01);
+            assert!(min.y.abs() < 0.01);
+            assert!((max.y - 1.0).abs() < 0.01);
+            assert!((min.z + 0.5).abs() < 0.01);
+            assert!((max.z - 0.5).abs() < 0.01);
+        }
     }
 
     #[test]

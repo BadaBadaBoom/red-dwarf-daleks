@@ -3227,6 +3227,22 @@ impl Game {
             gfx::draw_model(mesh, model, tint);
         }
 
+        for c in &world.crates {
+            let center = c.pos + vec3(0.0, c.size.y * 0.5, 0.0);
+            if (center - cam.position).dot(view_dir) < -2.0 {
+                continue;
+            }
+            let d = (center - cam.position).length();
+            let idx = c.model as usize % 3;
+            let mesh = if d < 10.0 {
+                &assets.crates_hd[idx]
+            } else {
+                &assets.crates_lod[idx]
+            };
+            let model = Mat4::from_translation(c.pos) * Mat4::from_scale(c.size);
+            gfx::draw_model_baked(mesh, model);
+        }
+
         // Marksman laser sight: a thin red telegraph line that tracks the
         // player for the full 1.2 s wind-up.
         for e in &self.enemies {
@@ -3280,7 +3296,7 @@ impl Game {
             }
         }
 
-        self.tribbles.draw(self.time);
+        self.tribbles.draw(self.time, cam.position);
 
         if let Some(d) = &self.decoy {
             let flicker = 0.78 + (self.time * 31.0).sin() * 0.14;
@@ -4535,6 +4551,7 @@ mod tests {
             meshes: Vec::new(),
             glows: Vec::new(),
             vents: Vec::new(),
+            crates: Vec::new(),
             player_spawn: Vec3::ZERO,
             nav_console: None,
             enemy_spawn_markers: Vec::new(),

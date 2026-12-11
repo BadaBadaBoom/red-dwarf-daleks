@@ -909,6 +909,53 @@ pub fn draw_model(mesh: &Mesh, model: Mat4, tint_color: Color) {
     }
 }
 
+/// Pre-shade a static mesh in its local frame and return a GPU-ready mesh.
+/// Used for crates: they never rotate or tint, so the per-frame CPU vertex
+/// transform in `draw_model` is unnecessary.
+pub fn bake_model(mesh: &Mesh) -> Mesh {
+    bake_model_tinted(mesh, WHITE)
+}
+
+/// Like [`bake_model`], but multiplies the base colors by a per-instance tint
+/// before shading. Used for the four tribble color variants.
+pub fn bake_model_tinted(mesh: &Mesh, tint_color: Color) -> Mesh {
+    let mut vertices = Vec::with_capacity(mesh.vertices.len());
+    for v in &mesh.vertices {
+        let base = tint(col8(v.color), tint_color);
+        let color = if v.normal.w > 0.5 {
+            base
+        } else {
+            shade(base, vec3(v.normal.x, v.normal.y, v.normal.z))
+        };
+        vertices.push(Vertex {
+            position: v.position,
+            uv: v.uv,
+            color: c8(color),
+            normal: Vec4::ZERO,
+        });
+    }
+    Mesh {
+        vertices,
+        indices: mesh.indices.clone(),
+        texture: mesh.texture.clone(),
+    }
+}
+
+/// Draw a baked static mesh through macroquad's model matrix. The caller must
+/// keep the per-model flush to avoid the u16 batch-offset hazard.
+pub fn draw_model_baked(mesh: &Mesh, model: Mat4) {
+    if mesh.vertices.is_empty() {
+        return;
+    }
+    unsafe {
+        let mut gl = macroquad::window::get_internal_gl();
+        gl.quad_gl.push_model_matrix(model);
+        draw_mesh(mesh);
+        gl.quad_gl.pop_model_matrix();
+        gl.flush();
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Billboard {
     pub pos: Vec3,

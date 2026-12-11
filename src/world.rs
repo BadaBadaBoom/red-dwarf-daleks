@@ -50,6 +50,13 @@ pub struct Glow {
     pub pulse: f32,
 }
 
+#[derive(Clone, Copy)]
+pub struct CrateInstance {
+    pub model: u8,
+    pub pos: Vec3,
+    pub size: Vec3,
+}
+
 pub struct World {
     pub half_x: f32,
     pub half_z: f32,
@@ -58,6 +65,7 @@ pub struct World {
     pub meshes: Vec<Mesh>,
     pub glows: Vec<Glow>,
     pub vents: Vec<Vec3>,
+    pub crates: Vec<CrateInstance>,
     pub player_spawn: Vec3,
     /// Top centre of the Drive Room navigation console, if this arena has one.
     /// Intended for future objective markers/interaction; the cargo bay leaves
@@ -80,7 +88,7 @@ impl World {
         let mut floor_b = MeshBuilder::new();
         let mut wall_b = MeshBuilder::new();
         let mut ceiling_b = MeshBuilder::new();
-        let mut crate_b = MeshBuilder::new();
+        let crate_b = MeshBuilder::new();
         let mut hazard_b = MeshBuilder::new();
         let mut sign_b = MeshBuilder::new();
         let mut salvage_b = MeshBuilder::new();
@@ -544,6 +552,7 @@ impl World {
         }
 
         // -------------------------------------------------------------- crates
+        let mut crates: Vec<CrateInstance> = Vec::new();
         let mut placed = 0;
         for _ in 0..120 {
             if placed >= 11 {
@@ -570,26 +579,24 @@ impl World {
             {
                 continue;
             }
-            crate_b.box_full(
-                vec3(x, h * 0.5, z),
-                vec3(w, h, d),
-                Color::new(0.9, 0.92, 0.86, 1.0),
-            );
             obstacles.push(aabb);
+            crates.push(CrateInstance {
+                model: rng.usize(3) as u8,
+                pos: vec3(x, 0.0, z),
+                size: vec3(w, h, d),
+            });
             placed += 1;
             if rng.chance(0.28) && h < 1.5 {
                 let w2 = w * rng.range(0.45, 0.7);
                 let d2 = d * rng.range(0.45, 0.7);
                 let h2 = rng.range(0.45, 0.8);
-                crate_b.box_full(
-                    vec3(
-                        x + rng.range(-0.15, 0.15),
-                        h + h2 * 0.5,
-                        z + rng.range(-0.15, 0.15),
-                    ),
-                    vec3(w2, h2, d2),
-                    Color::new(0.82, 0.86, 0.8, 1.0),
-                );
+                let ox = rng.range(-0.15, 0.15);
+                let oz = rng.range(-0.15, 0.15);
+                crates.push(CrateInstance {
+                    model: rng.usize(3) as u8,
+                    pos: vec3(x + ox, h, z + oz),
+                    size: vec3(w2, h2, d2),
+                });
                 if let Some(o) = obstacles.last_mut() {
                     o.max.y = h + h2;
                 }
@@ -633,6 +640,7 @@ impl World {
             meshes,
             glows,
             vents,
+            crates,
             player_spawn,
             nav_console: None,
             enemy_spawn_markers: Vec::new(),
@@ -668,10 +676,11 @@ impl World {
         let mut sign_b = MeshBuilder::new();
         let mut warning_b = MeshBuilder::new();
         let mut hazard_b = MeshBuilder::new();
-        let mut crate_b = MeshBuilder::new();
+        let crate_b = MeshBuilder::new();
         let mut detail_b = MeshBuilder::new();
         let mut emissive_b = MeshBuilder::new();
         let mut obstacles: Vec<Aabb> = Vec::new();
+        let mut crates: Vec<CrateInstance> = Vec::new();
         let mut glows: Vec<Glow> = Vec::new();
         let mut vents: Vec<Vec3> = Vec::new();
 
@@ -1645,31 +1654,19 @@ impl World {
         }
 
         // ---------------------------------------------------------- equipment
-        // Two cargo crates provide waist-high cover on the catwalks.
-        for (x, z, w, h, d, color) in [
-            (
-                -15.55f32,
-                -5.60f32,
-                1.65f32,
-                1.30f32,
-                1.35f32,
-                Color::new(0.90, 0.92, 0.86, 1.0),
-            ),
-            (
-                15.55,
-                5.60,
-                1.65,
-                1.30,
-                1.35,
-                Color::new(0.82, 0.86, 0.80, 1.0),
-            ),
-        ] {
-            crate_b.box_full(vec3(x, h * 0.5, z), vec3(w, h, d), color);
-            detail_b.box_full(
-                vec3(x, h + 0.04, z),
-                vec3(w + 0.08, 0.08, d + 0.08),
-                dark_steel,
-            );
+        // Two high-tech cargo crates provide waist-high cover on the catwalks.
+        for (i, (x, z, w, h, d)) in [
+            (-15.55f32, -5.60f32, 1.65f32, 1.30f32, 1.35f32),
+            (15.55, 5.60, 1.65, 1.30, 1.35),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            crates.push(CrateInstance {
+                model: i as u8 % 3,
+                pos: vec3(x, 0.0, z),
+                size: vec3(w, h, d),
+            });
             obstacles.push(Aabb {
                 min: vec3(x - w * 0.5, 0.0, z - d * 0.5),
                 max: vec3(x + w * 0.5, h, z + d * 0.5),
@@ -1696,6 +1693,7 @@ impl World {
             meshes,
             glows,
             vents,
+            crates,
             player_spawn,
             nav_console: Some(nav_console),
             enemy_spawn_markers,
@@ -1737,10 +1735,11 @@ impl World {
         let mut sign_b = MeshBuilder::new();
         let mut warning_b = MeshBuilder::new();
         let mut hazard_b = MeshBuilder::new();
-        let mut crate_b = MeshBuilder::new();
+        let crate_b = MeshBuilder::new();
         let mut detail_b = MeshBuilder::new();
         let mut emissive_b = MeshBuilder::new();
         let mut obstacles: Vec<Aabb> = Vec::new();
+        let mut crates: Vec<CrateInstance> = Vec::new();
         let mut glows: Vec<Glow> = Vec::new();
         let mut vents: Vec<Vec3> = Vec::new();
 
@@ -1751,7 +1750,6 @@ impl World {
         let trim_blue = Color::new(0.20, 0.54, 0.86, 1.0);
         let teal = Color::new(0.14, 0.72, 0.76, 1.0);
         let cold_white = Color::new(0.74, 0.92, 1.0, 1.0);
-        let crate_tint = Color::new(0.58, 0.76, 0.92, 1.0);
 
         // ---------------------------------------------------------------- floor
         floor_b.quad(
@@ -2315,29 +2313,20 @@ impl World {
         }
 
         // --------------------------------------------------------- cargo crates
-        for (x, z, w, h, d) in [
+        for (i, (x, z, w, h, d)) in [
             (-13.5f32, 4.2f32, 2.45f32, 1.40f32, 1.90f32),
             (13.2, 4.4, 2.05, 1.20, 1.80),
             (12.8, -4.8, 2.60, 1.60, 1.85),
             (-12.6, -4.4, 2.20, 1.30, 1.70),
-        ] {
-            crate_b.box_full(vec3(x, h * 0.5, z), vec3(w, h, d), crate_tint);
-            detail_b.box_full(
-                vec3(x, h + 0.05, z),
-                vec3(w + 0.10, 0.10, d + 0.10),
-                dark_steel,
-            );
-            for (ox, oz) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                detail_b.box_full(
-                    vec3(
-                        x + ox * (w * 0.5 - 0.10),
-                        h + 0.16,
-                        z + oz * (d * 0.5 - 0.10),
-                    ),
-                    vec3(0.18, 0.24, 0.18),
-                    pale_steel,
-                );
-            }
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            crates.push(CrateInstance {
+                model: i as u8 % 3,
+                pos: vec3(x, 0.0, z),
+                size: vec3(w, h, d),
+            });
             obstacles.push(Aabb {
                 min: vec3(x - w * 0.5, 0.0, z - d * 0.5),
                 max: vec3(x + w * 0.5, h, z + d * 0.5),
@@ -2656,6 +2645,7 @@ impl World {
             meshes,
             glows,
             vents,
+            crates,
             player_spawn,
             nav_console: None,
             enemy_spawn_markers,
@@ -2695,11 +2685,12 @@ impl World {
         let mut sign_b = MeshBuilder::new();
         let mut warning_b = MeshBuilder::new();
         let mut hazard_b = MeshBuilder::new();
-        let mut crate_b = MeshBuilder::new();
+        let crate_b = MeshBuilder::new();
         let mut pipe_b = MeshBuilder::new();
         let mut detail_b = MeshBuilder::new();
         let mut emissive_b = MeshBuilder::new();
         let mut obstacles: Vec<Aabb> = Vec::new();
+        let mut crates: Vec<CrateInstance> = Vec::new();
         let mut glows: Vec<Glow> = Vec::new();
         let mut vents: Vec<Vec3> = Vec::new();
 
@@ -3631,46 +3622,20 @@ impl World {
         }
 
         // --------------------------------------------------------- cargo crates
-        for (x, z, w, h, d, color) in [
-            (
-                -10.60f32,
-                7.60f32,
-                2.30f32,
-                1.40f32,
-                1.90f32,
-                Color::new(0.88, 0.84, 0.74, 1.0),
-            ),
-            (
-                10.90,
-                8.20,
-                1.90,
-                1.25,
-                1.70,
-                Color::new(0.82, 0.80, 0.72, 1.0),
-            ),
-            (
-                -14.50,
-                0.50,
-                2.10,
-                1.50,
-                1.80,
-                Color::new(0.88, 0.84, 0.74, 1.0),
-            ),
-            (
-                14.20,
-                -0.80,
-                2.40,
-                1.35,
-                1.90,
-                Color::new(0.82, 0.80, 0.72, 1.0),
-            ),
-        ] {
-            crate_b.box_full(vec3(x, h * 0.5, z), vec3(w, h, d), color);
-            detail_b.box_full(
-                vec3(x, h + 0.04, z),
-                vec3(w + 0.10, 0.08, d + 0.10),
-                dark_steel,
-            );
+        for (i, (x, z, w, h, d)) in [
+            (-10.60f32, 7.60f32, 2.30f32, 1.40f32, 1.90f32),
+            (10.90, 8.20, 1.90, 1.25, 1.70),
+            (-14.50, 0.50, 2.10, 1.50, 1.80),
+            (14.20, -0.80, 2.40, 1.35, 1.90),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            crates.push(CrateInstance {
+                model: i as u8 % 3,
+                pos: vec3(x, 0.0, z),
+                size: vec3(w, h, d),
+            });
             obstacles.push(Aabb {
                 min: vec3(x - w * 0.5, 0.0, z - d * 0.5),
                 max: vec3(x + w * 0.5, h, z + d * 0.5),
@@ -3964,6 +3929,7 @@ impl World {
             meshes,
             glows,
             vents,
+            crates,
             player_spawn,
             nav_console: None,
             enemy_spawn_markers,
@@ -3972,6 +3938,9 @@ impl World {
 
     pub fn draw(&self) {
         for mesh in &self.meshes {
+            if mesh.vertices.is_empty() {
+                continue;
+            }
             draw_mesh(mesh);
         }
     }

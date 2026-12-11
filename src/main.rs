@@ -322,6 +322,13 @@ impl App {
         self.game.set_objective_anchor(self.world.nav_console);
         self.game
             .set_faction_presence(self.settings.faction_presence);
+        if std::env::var("RD_TRIBBLE_TEST").is_ok() {
+            for i in 0..10 {
+                let a = i as f32 / 10.0 * std::f32::consts::TAU;
+                let pos = self.world.player_spawn + vec3(a.cos() * 2.8, 0.0, -4.0 + a.sin() * 2.2);
+                self.game.tribbles.spawn_at(pos, &self.world, &mut self.rng);
+            }
+        }
         self.last_stats = RunStats::default();
         self.new_high_score = false;
         self.intermission_timer = 0.0;
@@ -2999,7 +3006,7 @@ impl App {
                 cx + ox,
                 cy + oy,
                 1.5,
-                Color::new(t.tint.r, t.tint.g, t.tint.b, alpha),
+                Color::new(t.tint_color().r, t.tint_color().g, t.tint_color().b, alpha),
             );
         }
 

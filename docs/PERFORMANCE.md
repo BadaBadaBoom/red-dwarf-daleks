@@ -74,14 +74,39 @@ cap. On the integrated HD 620, expect a few FPS lower; if a 60 FPS target there
 needs more room, bake the viewmodel shading or decimate to about 20k triangles.
 The 36k gun is the current shipping choice.
 
+## Fuzzy tribbles and high-tech crates
+
+The tribble and crate assets are Blender-authored OBJs embedded at compile time.
+The tribble ships as three LODs (15,947 / 4,340 / 1,495 triangles); the nearest
+tribble within 12 m uses the high mesh, the next four use the mid mesh, and the
+rest use the low mesh. The four tint variants are pre-shaded once at startup, so
+drawing is a GPU model-matrix push per tribble.
+
+The three crate variants are 13,016–14,712 triangles each with a 1,220–1,444
+triangle LOD. Crates within 10 m use the high mesh and the rest use the LOD.
+Crate shading is baked once (`gfx::bake_model`) and drawn through a model matrix,
+so the CPU does not re-transform or re-shade every crate vertex per frame.
+
+Combined stress test: cargo bay, ten tribbles, high-tech crates, god-mode
+autoplay, seed `1234`, 1920×1080 on the 940MX:
+
+| Mode | FPS |
+| --- | --- |
+| Vsync on | 57–63, median 61 |
+| Vsync off | 60–78, median 62 |
+
+At 1280×720 with vsync off the same scene runs at a 93 FPS median (71–135).
+That is a modest cost over the phaser-only scene and stays at the 60 Hz cap.
+
 ## What the renderer does to keep up
 
 - **Automatic model LOD.** Daleks beyond 9.5–12 m (further for the Supreme) use a
   low-detail silhouette mesh; close enemies keep the full high-detail model.
   The LOD set is about 9,500 triangles for all eight Dalek variants, versus
   roughly 126,000 for the full set.
+- **Tribble LODs** (high/mid/low) with a 10-tribble population cap.
+- **Crate LODs** and pre-baked static shading.
 - **Behind-camera culling** for enemy models.
-- **Capped tribble population** (10) with a low-poly mesh.
 - **Render scale** for the integrated GPU.
 
 ## How to check on your machine
