@@ -50,6 +50,30 @@ Mini-Season run on the 940MX (Kryten, Observation/Repair route, Engine Room
 finale) finished at a 61 FPS median with 61 kills. With vsync disabled the
 940MX reaches 120–150 FPS depending on the arena.
 
+## High-detail Blender phaser
+
+The first-person phaser is now a Blender-authored OBJ embedded at compile time:
+**36,636 triangles**, 19,004 exported vertices, 30,296 imported vertices and
+3,162 emissive vertices. The source OBJ is 2.1 MB and parses once at startup in
+about 40–100 ms.
+
+The existing `draw_model` path transforms and shades every vertex on the CPU
+each frame, then flushes the batch. A/B runs on the 940MX at 1920×1080, Engine
+Room, seed `1234`, god-mode autoplay, compared the old 1,140-triangle
+procedural gun with the high-detail gun:
+
+| | Old 1,140-tri gun | High-detail 36,636-tri gun |
+|---|---:|---:|
+| Vsync on | 59–60 FPS | 59–60 FPS |
+| Vsync off, median | 92 FPS | 75 FPS |
+| Vsync off, max | 154 FPS | 107 FPS |
+
+The high-detail gun costs roughly **2.4 ms/frame** in the uncapped test, about
+17% of the headroom, but remains well above 60 FPS and is invisible at the 60 Hz
+cap. On the integrated HD 620, expect a few FPS lower; if a 60 FPS target there
+needs more room, bake the viewmodel shading or decimate to about 20k triangles.
+The 36k gun is the current shipping choice.
+
 ## What the renderer does to keep up
 
 - **Automatic model LOD.** Daleks beyond 9.5–12 m (further for the Supreme) use a

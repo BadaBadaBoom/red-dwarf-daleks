@@ -1421,6 +1421,9 @@ fn add_marksman_scope(b: &mut MeshBuilder, p: &Palette, _s: &DalekStyle) {
     );
 }
 
+/// The original fully procedural pistol. Kept as a fallback/reference for the
+/// Blender-authored high-detail mesh embedded in `assets/phaser_hd.obj`.
+#[allow(dead_code)]
 pub fn build_phaser() -> Mesh {
     let mut b = MeshBuilder::new();
     let body = col(72, 78, 84);

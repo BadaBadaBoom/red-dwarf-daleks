@@ -1,0 +1,295 @@
+//! Minimal OBJ importer for the high-detail first-person weapon.
+//!
+//! The game normally builds every mesh in code. This module exists for the
+//! optional Blender-authored phaser: the OBJ is embedded with `include_str!`,
+//! so the shipped binary still has no runtime asset dependency. Materials are
+//! mapped by name onto the game's palette; vertices use the game's per-vertex
+//! color and normal convention, including the `normal.w` emissive flag.
+
+use std::collections::HashMap;
+
+use macroquad::models::{Mesh, Vertex};
+use macroquad::prelude::*;
+
+type VertexKey = (usize, usize, [u32; 3], [u8; 4], bool);
+
+#[derive(Clone, Copy)]
+struct Corner {
+    v: usize,
+    vn: Option<usize>,
+}
+
+fn material_style(name: &str) -> (Color, bool) {
+    let n = name.split('.').next().unwrap_or(name).to_ascii_lowercase();
+    match n.as_str() {
+        "body" => (
+            Color::new(72.0 / 255.0, 78.0 / 255.0, 84.0 / 255.0, 1.0),
+            false,
+        ),
+        "body_dark" => (
+            Color::new(40.0 / 255.0, 44.0 / 255.0, 49.0 / 255.0, 1.0),
+            false,
+        ),
+        "silver" => (
+            Color::new(158.0 / 255.0, 166.0 / 255.0, 172.0 / 255.0, 1.0),
+            false,
+        ),
+        "grip" => (
+            Color::new(27.0 / 255.0, 28.0 / 255.0, 30.0 / 255.0, 1.0),
+            false,
+        ),
+        "tip" => (Color::new(1.0, 0.22, 0.06, 1.0), true),
+        "amber" => (Color::new(1.0, 0.62, 0.1, 1.0), true),
+        "energy" => (Color::new(0.25, 0.85, 1.0, 1.0), true),
+        // Order matters for generated/duplicate names: dark trim must not
+        // become bright silver, and grip detail must not become an emissive
+        // amber indicator.
+        _ if n.contains("dark") => (
+            Color::new(40.0 / 255.0, 44.0 / 255.0, 49.0 / 255.0, 1.0),
+            false,
+        ),
+        _ if n.contains("grip") || n.contains("rubber") || n.contains("leather") => (
+            Color::new(27.0 / 255.0, 28.0 / 255.0, 30.0 / 255.0, 1.0),
+            false,
+        ),
+        _ if n.contains("silver") || n.contains("steel") || n.contains("chrome") => (
+            Color::new(158.0 / 255.0, 166.0 / 255.0, 172.0 / 255.0, 1.0),
+            false,
+        ),
+        _ if n.contains("tip") || n.contains("muzzle") => (Color::new(1.0, 0.22, 0.06, 1.0), true),
+        _ if n.contains("amber") || n.contains("light") => (Color::new(1.0, 0.62, 0.1, 1.0), true),
+        _ if n.contains("energy") || n.contains("emitter") => {
+            (Color::new(0.25, 0.85, 1.0, 1.0), true)
+        }
+        _ => (
+            Color::new(72.0 / 255.0, 78.0 / 255.0, 84.0 / 255.0, 1.0),
+            false,
+        ),
+    }
+}
+
+fn parse_corner(token: &str, positions: usize, normals: usize) -> Option<Corner> {
+    let mut parts = token.split('/');
+    let v_raw: i64 = parts.next()?.parse().ok()?;
+    let _vt = parts.next();
+    let vn_raw = parts.next().and_then(|s| s.parse::<i64>().ok());
+    let v = if v_raw < 0 {
+        (positions as i64 + v_raw) as usize
+    } else {
+        (v_raw - 1) as usize
+    };
+    if v >= positions {
+        return None;
+    }
+    let vn = vn_raw.and_then(|raw| {
+        let idx = if raw < 0 {
+            (normals as i64 + raw) as usize
+        } else {
+            (raw - 1) as usize
+        };
+        (idx < normals).then_some(idx)
+    });
+    Some(Corner { v, vn })
+}
+
+/// Parse an OBJ string into a macroquad mesh.
+///
+/// The OBJ should be triangulated or convex-faced; polygons are fan-triangulated.
+/// Faces without normals use a computed face normal, so they read as flat
+/// shaded. Material names select the game palette and the emissive flag.
+pub fn load_obj(source: &str) -> Mesh {
+    let mut positions: Vec<Vec3> = Vec::new();
+    let mut normals: Vec<Vec3> = Vec::new();
+    let mut vertices: Vec<Vertex> = Vec::new();
+    let mut indices: Vec<u16> = Vec::new();
+    let mut seen: HashMap<VertexKey, u16> = HashMap::new();
+    let (mut color, mut emissive) = material_style("body");
+
+    for line in source.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut parts = line.split_whitespace();
+        match parts.next() {
+            Some("v") => {
+                let x = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0.0);
+                let y = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0.0);
+                let z = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0.0);
+                positions.push(vec3(x, y, z));
+            }
+            Some("vn") => {
+                let x = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0.0);
+                let y = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0.0);
+                let z = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0.0);
+                normals.push(vec3(x, y, z));
+            }
+            Some("usemtl") => {
+                let name = parts.collect::<Vec<_>>().join(" ");
+                (color, emissive) = material_style(&name);
+            }
+            Some("f") => {
+                let corners: Vec<Corner> = parts
+                    .filter_map(|token| parse_corner(token, positions.len(), normals.len()))
+                    .collect();
+                if corners.len() < 3 {
+                    continue;
+                }
+                for i in 1..corners.len() - 1 {
+                    let tri = [corners[0], corners[i], corners[i + 1]];
+                    let p = [
+                        positions[tri[0].v],
+                        positions[tri[1].v],
+                        positions[tri[2].v],
+                    ];
+                    let cross = (p[1] - p[0]).cross(p[2] - p[0]);
+                    if cross.length_squared() < 1e-12 {
+                        continue;
+                    }
+                    let face_normal = cross.normalize();
+                    let color_bytes = [
+                        (color.r * 255.0) as u8,
+                        (color.g * 255.0) as u8,
+                        (color.b * 255.0) as u8,
+                        255,
+                    ];
+                    for corner in tri {
+                        let normal = corner
+                            .vn
+                            .and_then(|i| normals.get(i).copied())
+                            .filter(|n| n.length_squared() > 1e-8)
+                            .unwrap_or(face_normal);
+                        let key = (
+                            corner.v,
+                            corner.vn.unwrap_or(usize::MAX),
+                            normal.to_array().map(f32::to_bits),
+                            color_bytes,
+                            emissive,
+                        );
+                        let index = if let Some(index) = seen.get(&key) {
+                            *index
+                        } else {
+                            let index = u16::try_from(vertices.len()).unwrap_or_else(|_| {
+                                panic!(
+                                    "phaser OBJ exceeds the u16 vertex limit ({} vertices)",
+                                    vertices.len()
+                                )
+                            });
+                            vertices.push(Vertex {
+                                position: positions[corner.v],
+                                uv: Vec2::ZERO,
+                                color: color_bytes,
+                                normal: vec4(
+                                    normal.x,
+                                    normal.y,
+                                    normal.z,
+                                    if emissive { 1.0 } else { 0.0 },
+                                ),
+                            });
+                            seen.insert(key, index);
+                            index
+                        };
+                        indices.push(index);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    Mesh {
+        vertices,
+        indices,
+        texture: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_triangles_materials_and_emissive_flags() {
+        let obj = "\
+v 0 0 0
+v 1 0 0
+v 0 1 0
+usemtl body
+f 1 2 3
+usemtl energy
+f 1 2 3
+";
+        let mesh = load_obj(obj);
+        assert_eq!(mesh.vertices.len(), 6);
+        assert_eq!(mesh.indices.len(), 6);
+        assert_eq!(mesh.vertices.iter().filter(|v| v.normal.w > 0.5).count(), 3);
+    }
+
+    #[test]
+    fn handles_negative_indices_and_quads() {
+        let obj = "\
+v 0 0 0
+v 1 0 0
+v 1 1 0
+v 0 1 0
+f -4 -3 -2 -1
+";
+        let mesh = load_obj(obj);
+        assert_eq!(mesh.indices.len(), 6);
+        assert!(mesh.vertices.len() <= 4);
+    }
+
+    #[test]
+    fn embedded_phaser_stays_within_budget() {
+        let mesh = load_obj(include_str!("../assets/phaser_hd.obj"));
+        let tris = mesh.indices.len() / 3;
+        let emissive = mesh.vertices.iter().filter(|v| v.normal.w > 0.5).count();
+        let mut min = vec3(f32::INFINITY, f32::INFINITY, f32::INFINITY);
+        let mut max = vec3(f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+        let mut front_x = 0.0;
+        let mut front_y = 0.0;
+        let mut front_n = 0usize;
+        for v in &mesh.vertices {
+            min = min.min(v.position);
+            max = max.max(v.position);
+            if v.position.z < -0.345 {
+                front_x += v.position.x;
+                front_y += v.position.y;
+                front_n += 1;
+            }
+        }
+        println!(
+            "PHASER HD: {} verts {} tris {} emissive bbox {:?}..{:?}",
+            mesh.vertices.len(),
+            tris,
+            emissive,
+            min,
+            max
+        );
+        assert!(!mesh.vertices.is_empty());
+        assert!(!mesh.indices.is_empty());
+        assert_eq!(mesh.indices.len() % 3, 0);
+        assert!(mesh.vertices.len() <= u16::MAX as usize);
+        assert!(tris < 50_000, "phaser exceeds the 50k triangle budget");
+        assert!(emissive > 0, "phaser has no emissive emitter vertices");
+        assert!((min.x + 0.0709).abs() < 0.02);
+        assert!((max.x - 0.0709).abs() < 0.02);
+        assert!((min.z + 0.3521).abs() < 0.02);
+        assert!((max.z - 0.1204).abs() < 0.02);
+        assert!(front_n > 0, "phaser has no front-ring vertices");
+        let cx = front_x / front_n as f32;
+        let cy = front_y / front_n as f32;
+        println!("PHASER MUZZLE CENTRE: ({cx:.4}, {cy:.4})");
+        assert!(cx.abs() < 0.01, "phaser bore is off-centre in X");
+        assert!((cy - 0.058).abs() < 0.01, "phaser bore is off-centre in Y");
+    }
+
+    #[test]
+    fn maps_material_names_to_palette() {
+        let (body, body_emissive) = material_style("body");
+        assert!(!body_emissive);
+        let (energy, energy_emissive) = material_style("energy");
+        assert!(energy_emissive);
+        assert!(energy.b > body.b);
+    }
+}

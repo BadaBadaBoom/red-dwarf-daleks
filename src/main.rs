@@ -5,6 +5,7 @@ mod font;
 mod game;
 mod gfx;
 mod models;
+mod obj;
 mod rng;
 mod settings;
 mod textures;
@@ -36,6 +37,10 @@ fn window_conf() -> macroquad::conf::Conf {
             }
         }
     }
+    let mut platform = macroquad::miniquad::conf::Platform::default();
+    if std::env::var("RD_NO_VSYNC").is_ok() {
+        platform.swap_interval = Some(0);
+    }
     macroquad::conf::Conf {
         miniquad_conf: Conf {
             window_title: "RED DWARF // DALEK INCURSION".to_owned(),
@@ -44,6 +49,7 @@ fn window_conf() -> macroquad::conf::Conf {
             high_dpi: false,
             window_resizable: true,
             sample_count: 4,
+            platform,
             ..Default::default()
         },
         update_on: None,
@@ -172,7 +178,11 @@ impl App {
                 _ => FactionPresence::Cameo,
             };
         }
-        let mut rng = Rng::from_entropy();
+        let mut rng = std::env::var("RD_SEED")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .map(Rng::new)
+            .unwrap_or_else(Rng::from_entropy);
         let world = World::generate(&assets.tex, &mut rng);
         let game = Game::new(world.player_spawn, settings.difficulty, rng.next_u64());
         let campaign_has_save = Campaign::exists();

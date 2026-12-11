@@ -34,7 +34,7 @@ impl Assets {
             tex,
             enemies,
             enemy_lod,
-            phaser: models::build_phaser(),
+            phaser: crate::obj::load_obj(include_str!("../assets/phaser_hd.obj")),
             medkit: models::build_medkit(),
             rimmer_decoy: models::build_rimmer_decoy(),
             romulan_scout: models::build_romulan_scout(),

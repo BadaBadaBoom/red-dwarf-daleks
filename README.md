@@ -9,12 +9,12 @@ before the drive room can vent the incursion. In the Drive Room, the Daleks conv
 on the navigation console during the second wave — hold it for 32 seconds or lose the
 ship's guidance system.
 
-Everything authored for the game is built procedurally at startup: the cargo bay, the
-Drive Room, crates, wall textures, high-detail Dalek models, the Type-II phaser,
-particle effects, the custom dot-matrix display typeface, the 1970s hard-rock
-soundtrack and all sound effects.
-No image, model or audio files are shipped. (Paragraph body copy uses macroquad's
-embedded UI font; every game asset is generated in code.)
+Almost everything is generated in code at startup: the cargo bay, the Drive Room,
+crates, wall textures, high-detail Dalek models, particle effects, the custom
+dot-matrix display typeface, the 1970s hard-rock soundtrack and all sound effects.
+The first-person phaser is the exception: it is authored in Blender, exported to
+OBJ, and embedded into the binary at compile time. No runtime asset files are
+needed. (Paragraph body copy uses macroquad's embedded UI font.)
 
 ![Welcome screen](screenshots/welcome.jpg)
 
@@ -66,17 +66,17 @@ embedded UI font; every game asset is generated in code.)
   cuts it back down.
 - **Proximity scanner**: the bottom-centre HUD radar tracks nearby hostiles, the
   navigation console and the current objective.
-- **TOS-style Type-II phaser** view model, hitscan beam, recoil, muzzle flash and a
-  bonus for hitting the eyestalk. Missed beams ricochet visibly off walls, posts and
-  crates with surface-correct tracer deflection and sparks.
-- **High-detail procedural models**: smooth normal-shaded Dalek variants with skirt
-  hemispheres, panel seams, rivets, eyestalk lenses and variant silhouettes, plus a
-  detailed phaser view model — all built from code at launch. Distant Daleks switch
-  to a low-detail LOD mesh automatically.
+- **High-detail TOS-style Type-II phaser**: a Blender-authored hard-surface view
+  model with panel lines, emitter rings, trigger and energy cell, embedded at
+  compile time. Hitscan beam, recoil, muzzle flash and an eyestalk damage bonus;
+  missed beams ricochet off walls, posts and crates with tracer deflection.
+- **High-detail procedural enemies**: smooth normal-shaded Dalek variants with skirt
+  hemispheres, panel seams, rivets, eyestalk lenses and variant silhouettes, all
+  built from code at launch. Distant Daleks switch to a low-detail LOD mesh.
 - **Performance controls**: an optional render scale (100/75/50%) for integrated
   GPUs, plus automatic behind-camera culling and a capped tribble population.
-- **Procedural everything**: smooth- and flat-shaded meshes from code, pixel-painted textures,
-  animated glow billboards, generated rock music and synthesized SFX.
+- **Code-generated world**: smooth- and flat-shaded meshes from code, pixel-painted
+  textures, animated glow billboards, generated rock music and synthesized SFX.
 - **Resolution-independent UI**: the interface is authored on a 1920×1080 canvas and
   scales to the window, from 720p laptops to 4K desktops.
 - **A complete screen flow**: Welcome, Mini-Season Crew Select, Deck Map, Mission Briefing,
@@ -187,6 +187,7 @@ slows while they contest it.
 | ![Victory](screenshots/victory.jpg) | ![Settings](screenshots/settings.jpg) |
 | ![Cargo salvage](screenshots/salvage_mission.jpg) | ![Escape meltdown](screenshots/escape.jpg) |
 | ![Faction truce](screenshots/truce.jpg) | ![Stealth run](screenshots/stealth.jpg) |
+| ![High-detail phaser](screenshots/phaser_hd.jpg) | ![Blender phaser source](screenshots/phaser_blender.jpg) |
 | ![Game over](screenshots/game_over.jpg) | |
 
 ## How it is put together
@@ -198,7 +199,10 @@ slows while they contest it.
 | `src/game.rs` | Player, enemy AI, projectiles, ricochets, waves, upgrades, objectives, crew abilities, scoring, HUD |
 | `src/upgrades.rs` | Field-upgrade definitions and card presentation data |
 | `src/world.rs` | Procedural cargo-bay, Drive Room, Observation Deck and Engine Room layouts, collision, raycasting, spawn markers |
-| `src/models.rs` | EnemyKind/Faction taxonomy, Dalek variants, Klingon/Romulan/Gorn, drones, Rimmer decoy, phaser and medkit meshes |
+| `src/models.rs` | EnemyKind/Faction taxonomy, Dalek variants, Klingon/Romulan/Gorn, drones, Rimmer decoy, medkit and fallback phaser meshes |
+| `src/obj.rs` | Dependency-free OBJ importer for the embedded Blender phaser |
+| `assets/phaser_hd.obj` | Blender-authored high-detail phaser, embedded at compile time |
+| `tools/build_phaser.py` | Blender 5.3 generator for the phaser asset |
 | `src/gfx.rs` | Mesh builder, vertex lighting, transformed model drawing, billboards |
 | `src/textures.rs` | Pixel-generated metal, grating, crates, signage, starfield, engine-room textures, glow and vignette maps |
 | `src/audio.rs` | Procedural 1970s rock loop, ambient engine loop, all SFX, WAV encoding |
@@ -207,8 +211,9 @@ slows while they contest it.
 | `src/settings.rs` | Cross-platform config paths, persisted settings and score table |
 | `src/rng.rs` | Small deterministic PRNG used by every generator |
 
-All geometry is built from boxes, frustums, cylinders, spheres and quads. All textures
-are painted pixel-by-pixel into `Image` buffers. The music is synthesized sample-by-sample
+All geometry except the embedded Blender phaser is built from boxes, frustums,
+cylinders, spheres and quads. All textures are painted pixel-by-pixel into `Image`
+buffers. The phaser pipeline is documented in [docs/PHASER.md](docs/PHASER.md). The music is synthesized sample-by-sample
 (two distorted guitar layers, bass, drums, organ stabs, lead with slapback delay), written
 into WAV bytes in memory and handed to macroquad's audio backend as a looping sound.
 
@@ -244,6 +249,9 @@ RD_SHOW_FPS=1 cargo run --release
 
 # Force a 3D render scale for a performance test (0.5-1.0).
 RD_RENDER_SCALE=0.75 cargo run --release
+
+# Disable vsync for headroom/FPS testing, and pin the arena RNG.
+RD_NO_VSYNC=1 RD_SEED=1234 cargo run --release
 
 # Mute only the game's audio; other system audio is unaffected.
 RD_MUTE_AUDIO=1 cargo run --release
@@ -285,4 +293,4 @@ RD_AUTOPLAY=1 RD_CAMPAIGN=1 RD_CAMPAIGN_RESUME=1 cargo run --release
 This is a non-commercial fan tribute. *Red Dwarf* and *Doctor Who* and their associated
 characters and designs belong to their respective rights holders. This project is not
 affiliated with or endorsed by the BBC or the estate of Terry Nation. All code and
-procedurally generated assets in this repository are original.
+original assets in this repository are original.
