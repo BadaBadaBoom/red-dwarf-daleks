@@ -10,10 +10,11 @@ Each OBJ contains exactly the five game parts ``body``, ``dome``, ``eyestalk``,
 the centre of the foot and the game pivots are embedded in the geometry.
 
 Blender convention in this script:
-    +X = model right, -Y = facing direction, +Z = up.
-The OBJ export uses forward=-Z / up=+Y, which converts this to the game's
-+X right, +Y up, +Z forward.  The game pivots therefore map as
-(x, up, forward) -> (x, -forward, up) in Blender.
+    +X = source left, -Y = facing direction, +Z = up.
+The source is mirrored through ``gp()`` so the exported OBJ uses the game's
++X right, +Y up, +Z forward, with the gun arm on the Dalek's right (-X) and the
+plunger on its left (+X).  The OBJ export uses forward=-Z / up=+Y and maps
+(x, up, forward) -> (-x, -forward, up) in Blender.
 
 Run:
     blender --background --python tools/build_daleks.py
@@ -208,8 +209,8 @@ def profile_radius(profile, y):
 
 
 def gp(x, up, forward):
-    """Game point -> Blender point."""
-    return Vector((x, -forward, up))
+    """Game point -> Blender point, mirrored so the gun sits on the Dalek's right."""
+    return Vector((-x, -forward, up))
 
 
 # ---------------------------------------------------------------------------
@@ -1151,9 +1152,9 @@ def pivot_for(variant, part):
     if part == "eyestalk":
         return (0.0, 1.400, 0.070)
     if part == "arm_gun":
-        return (0.245 * g, 1.020, 0.110)
-    if part == "arm_plunger":
         return (-0.245 * g, 1.020, 0.110)
+    if part == "arm_plunger":
+        return (0.245 * g, 1.020, 0.110)
     raise KeyError(part)
 
 

@@ -76,8 +76,11 @@ Pivots are in game axes (+Y up, +Z forward), origin at the base:
 | `body` | `(0, 0, 0)` |
 | `dome` | `(0, 1.300, 0)` |
 | `eyestalk` | `(0, 1.400, 0.070)` |
-| `arm_gun` | `(0.245 × girth, 1.020, 0.110)` |
-| `arm_plunger` | `(-0.245 × girth, 1.020, 0.110)` |
+| `arm_gun` | `(-0.245 × girth, 1.020, 0.110)` |
+| `arm_plunger` | `(0.245 × girth, 1.020, 0.110)` |
+
+The gun arm is on the Dalek’s right (the player’s left when facing it), matching
+the classic silhouette. The bolt muzzle is the negative-X barrel tip.
 
 ## Klingon and Gorn
 

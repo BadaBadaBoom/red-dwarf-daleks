@@ -53,8 +53,8 @@ impl Part {
             Part::Body => Vec3::ZERO,
             Part::Dome => vec3(0.0, 1.300, 0.0),
             Part::Eyestalk => vec3(0.0, 1.400, 0.070),
-            Part::ArmGun => vec3(0.245 * spec.girth, 1.020, 0.110),
-            Part::ArmPlunger => vec3(-0.245 * spec.girth, 1.020, 0.110),
+            Part::ArmGun => vec3(-0.245 * spec.girth, 1.020, 0.110),
+            Part::ArmPlunger => vec3(0.245 * spec.girth, 1.020, 0.110),
         }
     }
 }
@@ -73,35 +73,35 @@ pub struct Spec {
 pub const SPECS: [Spec; 8] = [
     Spec {
         girth: 1.00,
-        muzzle: vec3(0.300, 1.080, 0.482),
+        muzzle: vec3(-0.300, 1.080, 0.490),
     },
     Spec {
         girth: 1.00,
-        muzzle: vec3(0.300, 1.080, 0.482),
+        muzzle: vec3(-0.300, 1.080, 0.490),
     },
     Spec {
         girth: 1.00,
-        muzzle: vec3(0.300, 1.080, 0.482),
+        muzzle: vec3(-0.300, 1.080, 0.490),
     },
     Spec {
         girth: 1.00,
-        muzzle: vec3(0.300, 1.080, 0.482),
+        muzzle: vec3(-0.300, 1.080, 0.490),
     },
     Spec {
         girth: 0.88,
-        muzzle: vec3(0.264, 1.080, 0.482),
+        muzzle: vec3(-0.264, 1.080, 0.490),
     },
     Spec {
         girth: 1.08,
-        muzzle: vec3(0.299, 1.085, 0.485),
+        muzzle: vec3(-0.299, 1.085, 0.490),
     },
     Spec {
         girth: 1.10,
-        muzzle: vec3(0.330, 1.080, 0.482),
+        muzzle: vec3(-0.330, 1.080, 0.490),
     },
     Spec {
         girth: 0.88,
-        muzzle: vec3(0.264, 1.100, 0.551),
+        muzzle: vec3(-0.264, 1.100, 0.551),
     },
 ];
 
@@ -466,8 +466,8 @@ mod tests {
             assert!(max.x > 0.4 && min.x < -0.4, "{label} lost its width");
             let gun = model.part(Part::ArmGun).expect("gun part");
             assert!(
-                spec.muzzle.x > 0.0,
-                "{label} muzzle must be on the right-hand gun side"
+                spec.muzzle.x < 0.0,
+                "{label} muzzle must be on the Dalek's right-hand gun side"
             );
             let mut gmin = vec3(f32::INFINITY, f32::INFINITY, f32::INFINITY);
             let mut gmax = vec3(f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
