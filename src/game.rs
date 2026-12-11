@@ -7,6 +7,7 @@ use crate::campaign::{Crew, MissionKind};
 use crate::gfx::{self, Billboard, MeshBuilder, with_alpha};
 use crate::models::{EnemyKind, Faction};
 use crate::rng::Rng;
+use crate::romulan;
 use crate::settings::{Difficulty, FactionPresence, RunStats};
 use crate::tribbles::{TribbleEvent, TribbleSystem};
 use crate::upgrades::Upgrade;
@@ -153,6 +154,16 @@ pub struct Enemy {
     pub shield_flash: f32,
     pub scale: f32,
     pub strafe_dir: f32,
+    /// Distance-driven stride phase for the rigged Romulan walk cycle.
+    pub walk_phase: f32,
+    /// Smoothed 0..1 movement amount (0 = standing).
+    pub move_amt: f32,
+    /// Smoothed 0..1 disruptor raise amount.
+    pub aim_amt: f32,
+    /// 0..1 recoil pulse after firing.
+    pub recoil: f32,
+    /// -1..1 sideways lean while strafing.
+    pub lean: f32,
 }
 
 struct Bolt {
@@ -1367,7 +1378,13 @@ impl Game {
         } else {
             for e in &mut self.enemies {
                 e.spawn_t = (e.spawn_t + dt).min(2.0);
-                e.yaw += dt * 0.25;
+                // The Romulan demo holds the pose set up by the showcase.
+                if !matches!(
+                    e.kind,
+                    EnemyKind::RomulanScout | EnemyKind::RomulanCommander
+                ) {
+                    e.yaw += dt * 0.25;
+                }
             }
         }
 
@@ -2083,6 +2100,7 @@ impl Game {
             };
             let stats = kind_stats(kind);
             let scale = stats.scale;
+            let start_pos = pos;
             self.enemies[i].spawn_t = (spawn_t + dt).min(3.0);
             self.enemies[i].hit_flash = (self.enemies[i].hit_flash - dt * 5.0).max(0.0);
             self.enemies[i].shield_flash = (self.enemies[i].shield_flash - dt * 3.2).max(0.0);
@@ -2280,6 +2298,18 @@ impl Game {
             self.enemies[i].pos = pos;
             self.enemies[i].phase = phase + dt * 0.55;
 
+            // Drive the rigid-body stride from actual ground movement. The
+            // lateral component leans the torso into strafes.
+            let moved = ((pos.x - start_pos.x).powi(2) + (pos.z - start_pos.z).powi(2)).sqrt();
+            let lateral = move_vec.x * yaw.cos() - move_vec.y * yaw.sin();
+            let speed_frac = (moved / dt.max(1e-4) / stats.speed).clamp(0.0, 1.0);
+            {
+                let e = &mut self.enemies[i];
+                e.move_amt += (speed_frac - e.move_amt) * (1.0 - (-10.0 * dt).exp());
+                e.lean += (lateral.clamp(-1.0, 1.0) - e.lean) * (1.0 - (-8.0 * dt).exp());
+                e.walk_phase = (e.walk_phase + moved * 5.2) % std::f32::consts::TAU;
+            }
+
             // Recon Daleks are walking bombs: close in, prime, detonate.
             if is_recon {
                 if player_dist < 2.9 && los {
@@ -2352,6 +2382,11 @@ impl Game {
                     self.enemies[i].fire_timer = timer.max(0.5);
                 }
             }
+
+            let e = &mut self.enemies[i];
+            let aim_target = if e.windup > 0.0 { 1.0 } else { 0.0 };
+            e.aim_amt += (aim_target - e.aim_amt) * (1.0 - (-14.0 * dt).exp());
+            e.recoil = (e.recoil - dt * 5.0).max(0.0);
         }
 
         // separation
@@ -2402,19 +2437,28 @@ impl Game {
     }
 
     fn fire_bolt(&mut self, enemy_idx: usize, audio: &Audio) {
-        let e = &self.enemies[enemy_idx];
-        let stats = kind_stats(e.kind);
-        let scale = stats.scale;
-        let rot = Mat4::from_rotation_y(e.yaw);
-        let muzzle = e.pos + rot.transform_vector3(vec3(0.31 * scale, 1.06 * scale, 0.47 * scale));
-        let dist = (e.pos - self.player.pos).length();
+        let (kind, pos, yaw, scale) = {
+            let e = &self.enemies[enemy_idx];
+            (e.kind, e.pos, e.yaw, e.scale)
+        };
+        let stats = kind_stats(kind);
+        let rot = Mat4::from_rotation_y(yaw);
+        let muzzle = if matches!(kind, EnemyKind::RomulanScout | EnemyKind::RomulanCommander) {
+            self.romulan_muzzle(&self.enemies[enemy_idx])
+        } else {
+            pos + rot.transform_vector3(vec3(0.31 * scale, 1.06 * scale, 0.47 * scale))
+        };
+        if matches!(kind, EnemyKind::RomulanScout | EnemyKind::RomulanCommander) {
+            self.enemies[enemy_idx].recoil = 1.0;
+        }
+        let dist = (pos - self.player.pos).length();
         let decoy_target = self
             .decoy
             .as_ref()
             .filter(|d| d.life > 0.0)
             .map(|d| d.pos + Vec3::Y * 1.0)
             .filter(|p| (*p - muzzle).length() < 18.0);
-        if e.kind == EnemyKind::Heavy {
+        if kind == EnemyKind::Heavy {
             // lob a mortar onto the player's last known position
             let g = 9.8;
             let target = decoy_target.unwrap_or_else(|| {
@@ -2437,9 +2481,10 @@ impl Game {
             audio.play_scaled(Sfx::DalekShot, att(dist));
             return;
         }
-        if e.kind == EnemyKind::Marksman {
+        if kind == EnemyKind::Marksman {
             // Fast, accurate sniper bolt; the telegraph has already shown the
             // line and the lead, so the player can step out of it.
+            let e = &self.enemies[enemy_idx];
             let muzzle = marksman_muzzle(e);
             let target = self.marksman_target(e);
             let dir = (target - muzzle).normalize_or_zero();
@@ -2476,7 +2521,7 @@ impl Game {
                 pos: muzzle,
                 vel: dir * stats.proj_speed,
                 damage: stats.damage * self.difficulty.damage_mul(),
-                color: if e.kind == EnemyKind::Special {
+                color: if kind == EnemyKind::Special {
                     Color::new(1.0, 0.35, 0.08, 1.0)
                 } else {
                     Color::new(0.65, 0.9, 1.0, 1.0)
@@ -2503,7 +2548,14 @@ impl Game {
         };
         let stats = kind_stats(kind);
         let rot = Mat4::from_rotation_y(yaw);
-        let muzzle = pos + rot.transform_vector3(vec3(0.31 * scale, 1.06 * scale, 0.47 * scale));
+        let muzzle = if matches!(kind, EnemyKind::RomulanScout | EnemyKind::RomulanCommander) {
+            self.romulan_muzzle(&self.enemies[enemy_idx])
+        } else {
+            pos + rot.transform_vector3(vec3(0.31 * scale, 1.06 * scale, 0.47 * scale))
+        };
+        if matches!(kind, EnemyKind::RomulanScout | EnemyKind::RomulanCommander) {
+            self.enemies[enemy_idx].recoil = 1.0;
+        }
         let target =
             self.enemies[target_idx].pos + vec3(0.0, 0.9 * self.enemies[target_idx].scale, 0.0);
         let d = target - muzzle;
@@ -2990,6 +3042,11 @@ impl Game {
             shield_flash: 0.0,
             scale: stats.scale,
             strafe_dir: self.rng.sign(),
+            walk_phase: self.rng.range(0.0, std::f32::consts::TAU),
+            move_amt: 0.0,
+            aim_amt: 0.0,
+            recoil: 0.0,
+            lean: 0.0,
         });
         let dist = (spawn - self.player.pos).length();
         audio.play_scaled(Sfx::Spawn, att(dist));
@@ -3189,6 +3246,42 @@ impl Game {
             .transform_point3(vec3(0.0, 0.058, -0.352))
     }
 
+    fn romulan_anim(&self, e: &Enemy) -> romulan::Anim {
+        let head = e.pos + vec3(0.0, 1.55 * e.scale, 0.0);
+        let to = self.player.eye() - head;
+        let look_yaw = wrap_angle(to.x.atan2(to.z) - e.yaw);
+        let look_pitch = (to.y / to.length().max(0.001)).atan();
+        romulan::Anim {
+            walk_phase: e.walk_phase,
+            move_amt: e.move_amt,
+            aim: e.aim_amt,
+            recoil: e.recoil,
+            hit: e.hit_flash.min(1.0),
+            lean: e.lean,
+            look_yaw,
+            look_pitch,
+            time: self.time,
+            phase: e.phase,
+        }
+    }
+
+    fn romulan_bob(&self, e: &Enemy) -> f32 {
+        let stride = (e.walk_phase * 2.0).sin().abs() * 0.020 * e.move_amt;
+        let idle = (self.time * 2.3 + e.phase).sin() * 0.012 * (1.0 - 0.5 * e.move_amt);
+        idle + stride
+    }
+
+    fn romulan_rig(&self, e: &Enemy) -> romulan::Rig {
+        let scale_anim = smoothstep(0.0, 0.65, e.spawn_t);
+        let base = romulan::base(e.pos, e.yaw, e.scale * scale_anim, self.romulan_bob(e));
+        let pose = romulan::pose(&self.romulan_anim(e));
+        romulan::Rig::new(base, &pose)
+    }
+
+    fn romulan_muzzle(&self, e: &Enemy) -> Vec3 {
+        self.romulan_rig(e).muzzle()
+    }
+
     pub fn draw_world(&self, assets: &Assets, world: &World) {
         let cam = self.camera();
         let view_dir = (cam.target - cam.position).normalize_or_zero();
@@ -3202,10 +3295,6 @@ impl Game {
             if (e.pos - cam.position).dot(view_dir) < -2.2 * e.scale {
                 continue;
             }
-            let bob = (self.time * 2.3 + e.phase).sin() * 0.012;
-            let model = Mat4::from_translation(e.pos + vec3(0.0, bob, 0.0))
-                * Mat4::from_rotation_y(e.yaw)
-                * Mat4::from_scale(Vec3::splat(e.scale * scale_anim));
             let tint = if e.shield_flash > 0.0 {
                 Color::new(1.2, 2.4, 2.8, 1.0)
             } else if e.hit_flash > 0.0 {
@@ -3213,14 +3302,40 @@ impl Game {
             } else {
                 WHITE
             };
+            let cam_dist = (e.pos - cam.position).length();
+            if matches!(
+                e.kind,
+                EnemyKind::RomulanScout | EnemyKind::RomulanCommander
+            ) {
+                let rig = self.romulan_rig(e);
+                let parts = if self.showcase || cam_dist <= 7.5 {
+                    &assets.romulan_hd
+                } else {
+                    &assets.romulan_lod
+                };
+                let model = match e.kind {
+                    EnemyKind::RomulanCommander => &parts[1],
+                    _ => &parts[0],
+                };
+                let draws: Vec<(&Mesh, Mat4)> = model
+                    .parts
+                    .iter()
+                    .map(|(part, mesh)| (mesh, rig.part(*part)))
+                    .collect();
+                gfx::draw_model_parts(&draws, tint);
+                continue;
+            }
+            let bob = (self.time * 2.3 + e.phase).sin() * 0.012;
+            let model = Mat4::from_translation(e.pos + vec3(0.0, bob, 0.0))
+                * Mat4::from_rotation_y(e.yaw)
+                * Mat4::from_scale(Vec3::splat(e.scale * scale_anim));
             let idx = e.kind.index();
             let near = match e.kind {
                 EnemyKind::Supreme => 26.0,
                 EnemyKind::Heavy | EnemyKind::Sentinel => 12.0,
-                EnemyKind::RomulanScout | EnemyKind::RomulanCommander => 7.5,
                 _ => 9.5,
             };
-            let mesh = if self.showcase || (e.pos - cam.position).length() <= near {
+            let mesh = if self.showcase || cam_dist <= near {
                 &assets.enemies[idx]
             } else {
                 &assets.enemy_lod[idx]
@@ -4258,7 +4373,8 @@ impl Game {
     }
 
     /// Developer hook for screenshots: three high-detail Romulans in front of
-    /// the player, facing the camera and holding fire.
+    /// the player, facing the camera and holding fire. `RD_ROMULAN_POSE` can be
+    /// `walk` or `aim` to force a readable animation pose for captures.
     pub fn setup_romulan_showcase(&mut self, world: &World) {
         self.showcase = true;
         self.wave = 1;
@@ -4267,6 +4383,7 @@ impl Game {
         self.enemies.clear();
         self.player.health = 100.0;
         self.player.pitch = 0.0;
+        let pose_mode = std::env::var("RD_ROMULAN_POSE").unwrap_or_default();
         let f = self.player.forward();
         let r = f.cross(Vec3::Y).normalize_or_zero();
         let base = self.player.pos + f * 4.4;
@@ -4282,10 +4399,24 @@ impl Game {
             let mut pos = base + offset;
             pos.y = 0.0;
             world.collide(&mut pos, 0.5);
+            let mut yaw = (self.player.pos.x - pos.x).atan2(self.player.pos.z - pos.z);
+            if pose_mode == "walk" {
+                // Three-quarter view so the forward/back stride is readable.
+                yaw += 0.85;
+            } else if pose_mode == "aim" {
+                // Show the raised arm and levelled disruptor in profile.
+                yaw += 0.45;
+            }
+            let (move_amt, aim_amt, recoil, walk_phase) = match pose_mode.as_str() {
+                // Freeze near the widest stride so captures read as walking.
+                "walk" => (1.0, 0.0, 0.0, [4.55, 1.62, 4.85][i]),
+                "aim" => (0.0, 1.0, if i == 1 { 1.0 } else { 0.0 }, i as f32 * 1.7),
+                _ => (0.0, 0.0, 0.0, i as f32 * 1.7),
+            };
             self.enemies.push(Enemy {
                 kind,
                 pos,
-                yaw: (self.player.pos.x - pos.x).atan2(self.player.pos.z - pos.z),
+                yaw,
                 hp: stats.hp,
                 max_hp: stats.hp,
                 fire_timer: 999.0,
@@ -4296,6 +4427,11 @@ impl Game {
                 shield_flash: 0.0,
                 scale: stats.scale,
                 strafe_dir: 1.0,
+                walk_phase,
+                move_amt,
+                aim_amt,
+                recoil,
+                lean: 0.0,
             });
         }
     }
@@ -4342,6 +4478,11 @@ impl Game {
                 shield_flash: 0.0,
                 scale: stats.scale,
                 strafe_dir: 1.0,
+                walk_phase: i as f32 * 2.3,
+                move_amt: 0.0,
+                aim_amt: 0.0,
+                recoil: 0.0,
+                lean: 0.0,
             });
         }
         // Showcase the newer variants and the tribble infestation too.
@@ -4370,6 +4511,11 @@ impl Game {
                 shield_flash: 0.0,
                 scale: stats.scale,
                 strafe_dir: 1.0,
+                walk_phase: phase,
+                move_amt: 0.0,
+                aim_amt: 0.0,
+                recoil: 0.0,
+                lean: 0.0,
             });
         }
         for pos in [
@@ -4578,6 +4724,10 @@ fn angle_lerp(a: f32, b: f32, t: f32) -> f32 {
     a + d * t.clamp(0.0, 1.0)
 }
 
+fn wrap_angle(a: f32) -> f32 {
+    (a + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4659,6 +4809,11 @@ mod tests {
             shield_flash: 0.0,
             scale: 1.0,
             strafe_dir: 1.0,
+            walk_phase: 0.0,
+            move_amt: 0.0,
+            aim_amt: 0.0,
+            recoil: 0.0,
+            lean: 0.0,
         }
     }
 

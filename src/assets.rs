@@ -1,12 +1,15 @@
 use macroquad::prelude::Mesh;
 
 use crate::models::{self, EnemyKind};
+use crate::romulan;
 use crate::textures::Textures;
 
 pub struct Assets {
     pub tex: Textures,
     pub enemies: [Mesh; 12],
     pub enemy_lod: [Mesh; 12],
+    pub romulan_hd: [romulan::Model; 2],
+    pub romulan_lod: [romulan::Model; 2],
     pub phaser: Mesh,
     pub medkit: Mesh,
     pub rimmer_decoy: Mesh,
@@ -25,20 +28,22 @@ pub struct Assets {
 impl Assets {
     pub fn new() -> Self {
         let tex = Textures::new();
-        let mut enemies = std::array::from_fn(|i| models::build_enemy(EnemyKind::ALL[i]));
-        let mut enemy_lod = std::array::from_fn(|i| models::build_enemy_lod(EnemyKind::ALL[i]));
-        enemies[EnemyKind::RomulanScout.index()] =
-            crate::obj::load_obj(include_str!("../assets/romulan_scout_hd.obj"));
-        enemies[EnemyKind::RomulanCommander.index()] =
-            crate::obj::load_obj(include_str!("../assets/romulan_commander_hd.obj"));
-        enemy_lod[EnemyKind::RomulanScout.index()] =
-            crate::obj::load_obj(include_str!("../assets/romulan_scout_lod.obj"));
-        enemy_lod[EnemyKind::RomulanCommander.index()] =
-            crate::obj::load_obj(include_str!("../assets/romulan_commander_lod.obj"));
+        let enemies = std::array::from_fn(|i| models::build_enemy(EnemyKind::ALL[i]));
+        let enemy_lod = std::array::from_fn(|i| models::build_enemy_lod(EnemyKind::ALL[i]));
+        // The Romulan entries in the flat arrays are only fallbacks; the draw
+        // path uses the rigged part models below.
         Self {
             tex,
             enemies,
             enemy_lod,
+            romulan_hd: [
+                romulan::load_model(include_str!("../assets/romulan_scout_hd.obj")),
+                romulan::load_model(include_str!("../assets/romulan_commander_hd.obj")),
+            ],
+            romulan_lod: [
+                romulan::load_model(include_str!("../assets/romulan_scout_lod.obj")),
+                romulan::load_model(include_str!("../assets/romulan_commander_lod.obj")),
+            ],
             phaser: crate::obj::load_obj(include_str!("../assets/phaser_hd.obj")),
             medkit: models::build_medkit(),
             rimmer_decoy: models::build_rimmer_decoy(),

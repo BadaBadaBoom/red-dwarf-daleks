@@ -77,7 +77,8 @@ embedded UI font.)
   with emissive status strips, replacing the old box crates across the arenas.
 - **High-detail Romulan patrols**: Blender-authored helmeted scouts and caped
   commanders with large pointed ears, bronze trim and disruptors, plus high/low
-  LODs and a close-range detail budget.
+  LODs and a close-range detail budget. A rigid part rig drives a distance-based
+  walk cycle, aimed disruptor fire, recoil, hit flinches and a trailing cape.
 - **High-detail procedural enemies**: smooth normal-shaded Dalek variants with skirt
   hemispheres, panel seams, rivets, eyestalk lenses and variant silhouettes, all
   built from code at launch. Distant Daleks switch to a low-detail LOD mesh.
@@ -199,7 +200,8 @@ slows while they contest it.
 | ![High-tech crates](screenshots/high_tech_crates.jpg) | ![Fuzzy tribbles](screenshots/fuzzy_tribbles.jpg) |
 | ![Fuzzy tribble source](screenshots/tribble_blender.jpg) | ![Crate source](screenshots/crates_blender.jpg) |
 | ![Romulan source](screenshots/romulan_blender.jpg) | ![Pointed ears](screenshots/romulan_ears.jpg) |
-| ![Romulan commander](screenshots/romulan_commander.jpg) | ![Romulans in game](screenshots/romulan_ingame.jpg) |
+| ![Romulan commander](screenshots/romulan_commander.jpg) | ![Romulan walk cycle](screenshots/romulan_ingame.jpg) |
+| ![Romulan disruptor aim](screenshots/romulan_aim.jpg) | |
 | ![Game over](screenshots/game_over.jpg) | |
 
 ## How it is put together
@@ -214,8 +216,9 @@ slows while they contest it.
 | `src/models.rs` | EnemyKind/Faction taxonomy, Dalek variants, Klingon/Gorn, drones, Rimmer decoy, medkit and fallback phaser meshes |
 | `src/tribbles.rs` | Fuzzy tribble LOD system, spawning, petting, fluff and bolt absorption |
 | `src/obj.rs` | Dependency-free OBJ importer for the embedded phaser, tribbles, crates and Romulans |
+| `src/romulan.rs` | Romulan rigid-part IDs, joint pivots, walk/aim/recoil pose math and muzzle transform |
 | `assets/phaser_hd.obj` | Blender-authored high-detail phaser, embedded at compile time |
-| `assets/romulan_*_hd.obj` | Blender-authored Romulan scout/commander high and LOD meshes |
+| `assets/romulan_*_hd.obj` | Blender-authored Romulan scout/commander high and LOD meshes, split into named rig parts |
 | `tools/build_phaser.py` | Blender 5.3 generator for the phaser asset |
 | `tools/build_romulan.py` | Blender 5.3 generator for the Romulan patrol models |
 | `src/gfx.rs` | Mesh builder, vertex lighting, transformed model drawing, baked static crates, billboards |
@@ -273,6 +276,11 @@ RD_NO_VSYNC=1 RD_SEED=1234 cargo run --release
 
 # Spawn a ring of ten tribbles in front of the player for asset/FPS checks.
 RD_ARENA=cargo RD_AUTOPLAY_IDLE=1 RD_TRIBBLE_TEST=1 cargo run --release
+
+# Show the three-Romulan patrol, optionally posed for walk/aim captures.
+RD_ROMULAN_TEST=1 RD_AUTOPLAY=1 RD_AUTOPLAY_IDLE=1 cargo run --release
+RD_ROMULAN_TEST=1 RD_ROMULAN_POSE=walk cargo run --release
+RD_ROMULAN_TEST=1 RD_ROMULAN_POSE=aim cargo run --release
 
 # Mute only the game's audio; other system audio is unaffected.
 RD_MUTE_AUDIO=1 cargo run --release

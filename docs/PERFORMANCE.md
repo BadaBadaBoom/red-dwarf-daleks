@@ -100,21 +100,34 @@ That is a modest cost over the phaser-only scene and stays at the 60 Hz cap.
 
 ## High-detail Romulan patrols
 
-The Romulan scout and commander are Blender-authored OBJs. The HD meshes are
-49,907 and 54,763 game triangles (25,670 / 28,108 imported vertices); the LODs
-are 8,292 and 9,396 triangles. HD is used within 7.5 m and the LOD beyond.
+The Romulan scout and commander are Blender-authored OBJs split into rigid
+animation parts. The HD meshes are 49,907 and 56,091 game triangles (25,670 /
+28,860 imported vertices) across 12 and 15 parts; the LODs are 8,014 and 9,426
+triangles across 12 and 13 parts. HD is used within 7.5 m and the LOD beyond.
 
-Developer showcase (`RD_ROMULAN_TEST=1`, three Romulans, 1280×720, 940MX):
+The game rotates the parts around their joint pivots on the CPU, then merges
+all transformed parts of a Romulan into one batched mesh and one draw call. A
+distance-driven walk cycle, aimed disruptor fire, recoil, hit flinches, head
+tracking and a three-band cape sway run on top of that path.
 
-| Arena | Vsync | FPS |
-| --- | --- | --- |
-| Observation Deck | off | 107–123, median 120 |
-| Cargo Bay | off | 72–107, median 90 |
-| Observation Deck | on | 59–63, median 61 |
+Developer showcase (`RD_ROMULAN_TEST=1`, three HD Romulans, 940MX via
+PRIME/XWayland):
 
-The three models are drawn through the same CPU-lit `draw_model` path as the
-other enemies so hit-flash tinting still works. At 7.5 m the HD meshes hand off
-to the LODs, which keeps a full patrol comfortably above 60 FPS.
+| Arena | Vsync | Resolution | FPS |
+| --- | --- | --- | --- |
+| Observation Deck | off | 1280×720 windowed | 69–80, median 74 |
+| Cargo Bay | off | 1280×720 windowed | 39–63, median 57 |
+| Observation Deck, no Romulans | off | 1280×720 windowed | 74–94, median 78 |
+| Observation Deck | on | 1920×1080 fullscreen | 48–60, median 56 |
+
+The three-model patrol costs about 5% against the same scene without Romulans
+at 720p, so the rig and its extra draw calls are effectively free at this
+budget. A bare-scene run without Romulans also measures a 56 FPS median with
+vsync on in the current Hyprland/XWayland session, so the vsync-on row is
+limited by the session's frame pacing rather than the patrol. The uncapped rows
+are the useful comparison. The previous static Romulan build measured 58 FPS
+uncapped and 38 FPS windowed-vsynced under the same conditions, so the rigged,
+batched path is faster as well as animated.
 
 ## What the renderer does to keep up
 
@@ -124,7 +137,8 @@ to the LODs, which keeps a full patrol comfortably above 60 FPS.
   roughly 126,000 for the full set.
 - **Tribble LODs** (high/mid/low) with a 10-tribble population cap.
 - **Crate LODs** and pre-baked static shading.
-- **Romulan HD/LOD handoff at 7.5 m**, with pointed ears preserved in both.
+- **Romulan HD/LOD handoff at 7.5 m**, with pointed ears preserved in both and
+  each animated patrol member merged into a single batched draw.
 - **Behind-camera culling** for enemy models.
 - **Render scale** for the integrated GPU.
 

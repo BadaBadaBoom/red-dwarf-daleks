@@ -7,6 +7,7 @@ mod gfx;
 mod models;
 mod obj;
 mod rng;
+mod romulan;
 mod settings;
 mod textures;
 mod tribbles;
@@ -1585,7 +1586,12 @@ impl App {
             }
             5 => {
                 self.start_new_run(false);
-                self.game.setup_showcase(&self.world);
+                // `start_new_run` installs the Romulan patrol when
+                // RD_ROMULAN_TEST is set; don't overwrite it with the Dalek
+                // showcase in that case.
+                if std::env::var("RD_ROMULAN_TEST").is_err() {
+                    self.game.setup_showcase(&self.world);
+                }
                 self.screen = Screen::Playing;
                 self.unlock_mouse();
             }

@@ -189,44 +189,64 @@ fn parse_corner(token: &str, positions: usize, normals: usize) -> Option<Corner>
     Some(Corner { v, vn })
 }
 
-/// Parse an OBJ string into a macroquad mesh.
-///
-/// The OBJ should be triangulated or convex-faced; polygons are fan-triangulated.
-/// Faces without normals use a computed face normal, so they read as flat
-/// shaded. Material names select the game palette and the emissive flag.
-pub fn load_obj(source: &str) -> Mesh {
+pub struct ObjPart {
+    pub name: String,
+    pub mesh: Mesh,
+}
+
+fn load_obj_split(source: &str, split_objects: bool) -> Vec<ObjPart> {
     let mut positions: Vec<Vec3> = Vec::new();
     let mut normals: Vec<Vec3> = Vec::new();
+    let mut parts: Vec<ObjPart> = Vec::new();
+    let mut name = String::new();
     let mut vertices: Vec<Vertex> = Vec::new();
     let mut indices: Vec<u16> = Vec::new();
     let mut seen: HashMap<VertexKey, u16> = HashMap::new();
     let (mut color, mut emissive) = material_style("body");
+    let mut saw_object_line = false;
 
     for line in source.lines() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let mut parts = line.split_whitespace();
-        match parts.next() {
+        let mut fields = line.split_whitespace();
+        match fields.next() {
             Some("v") => {
-                let x = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0.0);
-                let y = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0.0);
-                let z = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0.0);
+                let x = fields.next().and_then(|s| s.parse().ok()).unwrap_or(0.0);
+                let y = fields.next().and_then(|s| s.parse().ok()).unwrap_or(0.0);
+                let z = fields.next().and_then(|s| s.parse().ok()).unwrap_or(0.0);
                 positions.push(vec3(x, y, z));
             }
             Some("vn") => {
-                let x = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0.0);
-                let y = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0.0);
-                let z = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0.0);
+                let x = fields.next().and_then(|s| s.parse().ok()).unwrap_or(0.0);
+                let y = fields.next().and_then(|s| s.parse().ok()).unwrap_or(0.0);
+                let z = fields.next().and_then(|s| s.parse().ok()).unwrap_or(0.0);
                 normals.push(vec3(x, y, z));
             }
+            Some("o") if split_objects => {
+                saw_object_line = true;
+                let next_name = fields.collect::<Vec<_>>().join(" ");
+                if indices.is_empty() {
+                    name = next_name;
+                } else {
+                    parts.push(ObjPart {
+                        name: std::mem::replace(&mut name, next_name),
+                        mesh: Mesh {
+                            vertices: std::mem::take(&mut vertices),
+                            indices: std::mem::take(&mut indices),
+                            texture: None,
+                        },
+                    });
+                }
+                seen.clear();
+            }
             Some("usemtl") => {
-                let name = parts.collect::<Vec<_>>().join(" ");
+                let name = fields.collect::<Vec<_>>().join(" ");
                 (color, emissive) = material_style(&name);
             }
             Some("f") => {
-                let corners: Vec<Corner> = parts
+                let corners: Vec<Corner> = fields
                     .filter_map(|token| parse_corner(token, positions.len(), normals.len()))
                     .collect();
                 if corners.len() < 3 {
@@ -294,11 +314,55 @@ pub fn load_obj(source: &str) -> Mesh {
         }
     }
 
+    if !indices.is_empty() || !split_objects || (!saw_object_line && parts.is_empty()) {
+        parts.push(ObjPart {
+            name,
+            mesh: Mesh {
+                vertices,
+                indices,
+                texture: None,
+            },
+        });
+    }
+
+    parts
+}
+
+/// Parse an OBJ string into a macroquad mesh.
+///
+/// The OBJ should be triangulated or convex-faced; polygons are fan-triangulated.
+/// Faces without normals use a computed face normal, so they read as flat
+/// shaded. Material names select the game palette and the emissive flag.
+pub fn load_obj(source: &str) -> Mesh {
+    let parts = load_obj_split(source, false);
+    let mut vertices: Vec<Vertex> = Vec::new();
+    let mut indices: Vec<u16> = Vec::new();
+    for part in parts {
+        let base = vertices.len();
+        vertices.extend(part.mesh.vertices);
+        let total = vertices.len();
+        indices.extend(part.mesh.indices.into_iter().map(|index| {
+            let index = base + usize::from(index);
+            u16::try_from(index).unwrap_or_else(|_| {
+                panic!(
+                    "phaser OBJ exceeds the u16 vertex limit ({} vertices)",
+                    total
+                )
+            })
+        }));
+    }
     Mesh {
         vertices,
         indices,
         texture: None,
     }
+}
+
+/// Parse an OBJ string into one mesh per `o <name>` object.
+/// Objects with no faces are skipped. If the file has no `o` lines,
+/// returns a single part with an empty name.
+pub fn load_obj_parts(source: &str) -> Vec<ObjPart> {
+    load_obj_split(source, true)
 }
 
 #[cfg(test)]
@@ -506,5 +570,96 @@ f -4 -3 -2 -1
         let (energy, energy_emissive) = material_style("energy");
         assert!(energy_emissive);
         assert!(energy.b > body.b);
+    }
+
+    #[test]
+    fn splits_named_objects_and_ignores_material_groups() {
+        let obj = "\
+o Alpha
+v 0 0 0
+v 1 0 0
+v 0 1 0
+vn 0 0 1
+usemtl body
+g Alpha_body
+f 1//1 2//1 3//1
+o Beta
+v 1 1 0
+v 2 1 0
+v 1 2 0
+usemtl energy
+g Beta_energy
+f 4//1 5//1 6//1
+";
+        let parts = load_obj_parts(obj);
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[0].name, "Alpha");
+        assert_eq!(parts[1].name, "Beta");
+
+        assert_eq!(parts[0].mesh.indices.len(), 3);
+        assert_eq!(parts[1].mesh.indices.len(), 3);
+        assert_eq!(parts[0].mesh.indices.len() / 3, 1);
+        assert_eq!(parts[1].mesh.indices.len() / 3, 1);
+        assert_eq!(parts[0].mesh.vertices.len(), 3);
+        assert_eq!(parts[1].mesh.vertices.len(), 3);
+
+        assert!(parts[0].mesh.vertices.iter().all(|v| v.normal.w < 0.5));
+        assert!(parts[1].mesh.vertices.iter().all(|v| v.normal.w > 0.5));
+
+        for part in &parts {
+            let vertex_count = part.mesh.vertices.len() as u16;
+            assert!(
+                part.mesh.indices.iter().all(|index| *index < vertex_count),
+                "{} has an index outside its own vertex buffer",
+                part.name
+            );
+        }
+    }
+
+    #[test]
+    fn skips_objects_without_faces() {
+        let obj = "\
+o EmptyBefore
+usemtl body
+g EmptyBefore_body
+o Solid
+v 0 0 0
+v 1 0 0
+v 0 1 0
+f 1 2 3
+o EmptyAfter
+usemtl energy
+g EmptyAfter_energy
+";
+        let parts = load_obj_parts(obj);
+        assert_eq!(parts.len(), 1);
+        assert_eq!(parts[0].name, "Solid");
+        assert_eq!(parts[0].mesh.indices.len(), 3);
+    }
+
+    #[test]
+    fn ungrouped_obj_is_a_single_unnamed_part() {
+        let obj = "\
+v 0 0 0
+v 1 0 0
+v 0 1 0
+usemtl energy
+f 1 2 3
+";
+        let mesh = load_obj(obj);
+        let parts = load_obj_parts(obj);
+        assert_eq!(parts.len(), 1);
+        assert_eq!(parts[0].name, "");
+        assert_eq!(parts[0].mesh.vertices.len(), mesh.vertices.len());
+        assert_eq!(parts[0].mesh.indices, mesh.indices);
+        assert_eq!(
+            parts[0]
+                .mesh
+                .vertices
+                .iter()
+                .map(|v| v.position)
+                .collect::<Vec<_>>(),
+            mesh.vertices.iter().map(|v| v.position).collect::<Vec<_>>()
+        );
     }
 }

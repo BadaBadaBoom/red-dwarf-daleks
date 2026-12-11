@@ -909,6 +909,59 @@ pub fn draw_model(mesh: &Mesh, model: Mat4, tint_color: Color) {
     }
 }
 
+/// Draw several transformed meshes as one batch, with a single flush.
+///
+/// Rigged models are split into many rigid parts, but their combined vertex
+/// count still fits under macroquad's `u16` index limit. Merging the
+/// transformed parts avoids one draw call and one vertex-buffer allocation per
+/// limb. If a model ever exceeds the limit, fall back to per-part draws.
+pub fn draw_model_parts(parts: &[(&Mesh, Mat4)], tint_color: Color) {
+    let total_vertices: usize = parts.iter().map(|(mesh, _)| mesh.vertices.len()).sum();
+    if total_vertices == 0 {
+        return;
+    }
+    if total_vertices > u16::MAX as usize {
+        for (mesh, model) in parts {
+            draw_model(mesh, *model, tint_color);
+        }
+        return;
+    }
+    let total_indices: usize = parts.iter().map(|(mesh, _)| mesh.indices.len()).sum();
+    let mut vertices = Vec::with_capacity(total_vertices);
+    let mut indices = Vec::with_capacity(total_indices);
+    for (mesh, model) in parts {
+        let base = vertices.len() as u32;
+        for v in &mesh.vertices {
+            let pos = model.transform_point3(v.position);
+            let base_color = col8(v.color);
+            let color = if v.normal.w > 0.5 {
+                base_color
+            } else {
+                let n = model.transform_vector3(vec3(v.normal.x, v.normal.y, v.normal.z));
+                shade(base_color, n)
+            };
+            vertices.push(Vertex {
+                position: pos,
+                uv: v.uv,
+                color: c8(tint(color, tint_color)),
+                normal: Vec4::ZERO,
+            });
+        }
+        for index in &mesh.indices {
+            indices.push((base + *index as u32) as u16);
+        }
+    }
+    let mesh = Mesh {
+        vertices,
+        indices,
+        texture: None,
+    };
+    draw_mesh(&mesh);
+    unsafe {
+        macroquad::window::get_internal_gl().flush();
+    }
+}
+
 /// Pre-shade a static mesh in its local frame and return a GPU-ready mesh.
 /// Used for crates: they never rotate or tint, so the per-frame CPU vertex
 /// transform in `draw_model` is unnecessary.

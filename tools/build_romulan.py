@@ -102,6 +102,18 @@ def make_materials():
 
 ALL_PARTS = []
 
+CURRENT_PART = "torso"
+
+
+def set_part(name):
+    global CURRENT_PART
+    CURRENT_PART = name
+
+
+def tag_part(obj):
+    obj["romulan_part"] = CURRENT_PART
+    return obj
+
 
 def assign(obj, mat):
     obj.data.materials.append(MATS[mat])
@@ -157,7 +169,7 @@ def create_mesh(name, verts, faces, mat, *, bevel=0.0, bevel_segments=2,
     obj = bpy.data.objects.new(name, me)
     bpy.context.scene.collection.objects.link(obj)
     assign(obj, mat)
-    ALL_PARTS.append(obj)
+    ALL_PARTS.append(tag_part(obj))
     finish(obj, bevel=bevel, bevel_segments=bevel_segments, subsurf=subsurf,
            solidify=solidify, smooth=smooth, split=split)
     return obj
@@ -170,7 +182,7 @@ def add_box(name, loc, dims, mat, *, rot=(0, 0, 0), bevel=0.0035,
     obj.name = name
     obj.scale = dims
     assign(obj, mat)
-    ALL_PARTS.append(obj)
+    ALL_PARTS.append(tag_part(obj))
     finish(obj, bevel=bevel, bevel_segments=bevel_segments, subsurf=subsurf,
            smooth=smooth, split=split)
     return obj
@@ -184,7 +196,7 @@ def add_sphere(name, loc, radii, mat, *, segments=24, rings=12, rot=(0, 0, 0),
     obj.name = name
     obj.scale = radii
     assign(obj, mat)
-    ALL_PARTS.append(obj)
+    ALL_PARTS.append(tag_part(obj))
     finish(obj, subsurf=subsurf, smooth=smooth, split=None)
     return obj
 
@@ -205,7 +217,7 @@ def add_cone_between(name, p0, p1, r0, r1, mat, *, segments=16,
     obj.rotation_euler = axis.to_track_quat("Z", "Y").to_euler()
     obj.location = (p0 + p1) * 0.5
     assign(obj, mat)
-    ALL_PARTS.append(obj)
+    ALL_PARTS.append(tag_part(obj))
     finish(obj, bevel=bevel, smooth=smooth, split=None)
     return obj
 
@@ -221,7 +233,7 @@ def add_torus(name, loc, major, minor, mat, *, rot=(0, 0, 0),
     obj.name = name
     obj.scale = scale
     assign(obj, mat)
-    ALL_PARTS.append(obj)
+    ALL_PARTS.append(tag_part(obj))
     finish(obj, smooth=smooth, split=None)
     return obj
 
@@ -432,7 +444,7 @@ def add_head_shell(lod=False):
     obj = bpy.context.object
     obj.name = "head_shell"
     assign(obj, "romulan_skin")
-    ALL_PARTS.append(obj)
+    ALL_PARTS.append(tag_part(obj))
     bpy.context.view_layer.objects.active = obj
     obj.select_set(True)
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
@@ -583,10 +595,12 @@ def add_helmet_details(lod=False):
 
 
 def build_head(lod=False, commander=False):
-    add_head_shell(lod=lod)
+    set_part("torso")
     add_cone_between("neck", (0.0, 0.004, 1.468), (0.0, 0.004, 1.552),
                      0.056, 0.049, "romulan_skin_dark",
                      segments=10 if lod else 20)
+    set_part("head")
+    add_head_shell(lod=lod)
     for side in (-1, 1):
         add_eye(side, lod=lod)
         add_ear(side, lod=lod)
@@ -594,6 +608,9 @@ def build_head(lod=False, commander=False):
     add_mouth(lod=lod)
     add_eyebrows(lod=lod)
     add_helmet(lod=lod, commander=commander)
+    if not lod:
+        liners = [o for o in ALL_PARTS if o.name.startswith("helmet_liner")]
+        assert len(liners) == 2, f"expected 2 helmet liners, got {len(liners)}"
 
 
 def add_helmet_crest(lod=False):
@@ -628,7 +645,7 @@ def add_helmet(lod=False, commander=False):
     obj.name = "helmet_shell"
     obj.scale = (0.100, 0.108, 0.138)
     assign(obj, "romulan_helmet")
-    ALL_PARTS.append(obj)
+    ALL_PARTS.append(tag_part(obj))
     bpy.context.view_layer.objects.active = obj
     obj.select_set(True)
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
@@ -743,21 +760,25 @@ def add_rib(name, z, half_angle, height, mat, *, offset=0.013,
 
 def build_torso(lod=False, commander=False):
     seg = 16 if lod else 32
+    set_part("torso")
     add_loft("torso", TORSO_RINGS, "romulan_uniform", segments=seg,
              subsurf=0 if lod else 2, close_bottom=True, close_top=True)
 
     # pelvis under the skirt
+    set_part("pelvis")
     add_sphere("pelvis", (0.0, 0.004, 0.938), (0.148, 0.108, 0.095),
                "romulan_uniform", segments=12 if lod else 20,
                rings=6 if lod else 10)
 
     if lod:
         # belt, collar, shoulder pads, skirt and a hint of the chest panel
+        set_part("pelvis")
         add_torus("belt", (0.0, 0.0, 1.038), 0.166, 0.020,
                   "romulan_leather", scale=(1.0, 0.72, 1.0),
                   major_segments=20, minor_segments=6)
         add_box("buckle", (0.0, -0.132, 1.038), (0.070, 0.025, 0.050),
                 "romulan_bronze", bevel=0.004, split=None)
+        set_part("torso")
         add_loft("collar",
                  [(0.0, 0.005, 1.468, 0.086, 0.076),
                   (0.0, 0.005, 1.548, 0.100, 0.088)],
@@ -770,12 +791,14 @@ def build_torso(lod=False, commander=False):
             add_box("pauldron_trim", (side * 0.245, 0.0, 1.402),
                     (0.220, 0.190, 0.020), "romulan_bronze_dark",
                     bevel=0.003, split=None)
+        set_part("pelvis")
         add_loft("skirt",
                  [(0.0, 0.004, 1.020, 0.170, 0.120),
                   (0.0, 0.010, 0.930, 0.190, 0.140),
                   (0.0, 0.016, 0.840, 0.205, 0.155)],
                  "romulan_uniform_dark", segments=16, closed=False,
                  a0=0.16, a1=TAU - 0.16, close_bottom=False, close_top=False)
+        set_part("torso")
         add_curved_panel("chest_panel", [1.12, 1.26, 1.40, 1.46],
                          [D(-42) + D(84) * i / 6.0 for i in range(7)],
                          "romulan_uniform_dark", offset=0.004,
@@ -783,6 +806,7 @@ def build_torso(lod=False, commander=False):
         return
 
     # ---------------------------------------------------------------- belt
+    set_part("pelvis")
     add_torus("belt", (0.0, 0.0, 1.038), 0.166, 0.020,
               "romulan_leather", scale=(1.0, 0.72, 1.0),
               major_segments=32, minor_segments=10)
@@ -807,6 +831,7 @@ def build_torso(lod=False, commander=False):
                 bevel=0.002, split=None)
 
     # ------------------------------------------------------------- collar
+    set_part("torso")
     add_loft("collar",
              [(0.0, 0.004, 1.466, 0.082, 0.074),
               (0.0, 0.004, 1.510, 0.092, 0.082),
@@ -856,7 +881,7 @@ def build_torso(lod=False, commander=False):
             obj.name = "pauldron"
             obj.scale = (rx, ry, rz)
             assign(obj, "romulan_uniform" if layer == 0 else "romulan_uniform_light")
-            ALL_PARTS.append(obj)
+            ALL_PARTS.append(tag_part(obj))
             bpy.context.view_layer.objects.active = obj
             obj.select_set(True)
             bpy.ops.object.transform_apply(location=True, rotation=True,
@@ -883,6 +908,7 @@ def build_torso(lod=False, commander=False):
                            segments=8, rings=5)
 
     # -------------------------------------------------------- tunic skirt
+    set_part("pelvis")
     add_loft("skirt",
              [(0.0, 0.004, 1.020, 0.170, 0.120),
               (0.0, 0.008, 0.960, 0.182, 0.132),
@@ -907,6 +933,7 @@ def build_torso(lod=False, commander=False):
 
     if commander:
         # shoulder mantle over the cape attachment
+        set_part("torso")
         add_loft("mantle",
                  [(0.0, 0.006, 1.470, 0.150, 0.118),
                   (0.0, 0.010, 1.420, 0.245, 0.160),
@@ -937,17 +964,21 @@ def build_arms(lod=False, commander=False):
     l_sh = (-0.240, 0.0, 1.425)
     l_el = (-0.300, -0.010, 1.220)
     l_wr = (-0.298, -0.050, 1.020)
+    set_part("arm_l_upper")
     add_sphere("l_shoulder", l_sh, (0.073, 0.073, 0.073),
                "romulan_uniform", segments=seg, rings=seg // 2)
     add_cone_between("l_upper", l_sh, l_el, 0.069, 0.055,
                      "romulan_uniform", segments=seg)
+    set_part("arm_l_fore")
     add_sphere("l_elbow", l_el, (0.056, 0.056, 0.056),
                "romulan_uniform_dark", segments=seg, rings=seg // 2)
     add_cone_between("l_fore", l_el, l_wr, 0.054, 0.044,
                      "romulan_uniform", segments=seg)
+    set_part("arm_l_upper")
     add_torus("l_band", (-0.281, -0.004, 1.330), 0.070, 0.008,
               "romulan_bronze_dark", rot=(D(6), 0.0, D(-8)),
               major_segments=16, minor_segments=6)
+    set_part("arm_l_fore")
     add_loft("l_cuff",
              [(-0.298, -0.050, 1.000, 0.050, 0.050),
               (-0.298, -0.050, 1.030, 0.060, 0.060)],
@@ -982,17 +1013,21 @@ def build_arms(lod=False, commander=False):
     r_sh = (0.240, 0.0, 1.425)
     r_el = (0.300, -0.060, 1.230)
     r_wr = (0.300, -0.200, 1.130)
+    set_part("arm_r_upper")
     add_sphere("r_shoulder", r_sh, (0.073, 0.073, 0.073),
                "romulan_uniform", segments=seg, rings=seg // 2)
     add_cone_between("r_upper", r_sh, r_el, 0.069, 0.055,
                      "romulan_uniform", segments=seg)
+    set_part("arm_r_fore")
     add_sphere("r_elbow", r_el, (0.056, 0.056, 0.056),
                "romulan_uniform_dark", segments=seg, rings=seg // 2)
     add_cone_between("r_fore", r_el, r_wr, 0.054, 0.044,
                      "romulan_uniform", segments=seg)
+    set_part("arm_r_upper")
     add_torus("r_band", (0.283, -0.036, 1.330), 0.070, 0.008,
               "romulan_bronze_dark", rot=(D(-8), 0.0, D(8)),
               major_segments=16, minor_segments=6)
+    set_part("arm_r_fore")
     add_loft("r_cuff",
              [(0.300, -0.200, 1.110, 0.050, 0.050),
               (0.300, -0.200, 1.145, 0.060, 0.060)],
@@ -1002,6 +1037,7 @@ def build_arms(lod=False, commander=False):
               "romulan_bronze", major_segments=16, minor_segments=5)
 
     # right hand gripping the disruptor
+    set_part("gun_r")
     add_sphere("r_palm", (0.300, -0.240, 1.100), (0.045, 0.052, 0.048),
                "romulan_skin", segments=seg, rings=seg // 2,
                rot=(D(-20), 0.0, 0.0))
@@ -1023,7 +1059,8 @@ def build_arms(lod=False, commander=False):
                    "romulan_skin")
 
     if commander:
-        # bronze braid loops on the left shoulder
+        # bronze braid loops on the left shoulder (rides with the torso)
+        set_part("torso")
         for k in range(3):
             add_torus("braid", (-0.245, -0.020 + k * 0.018, 1.410),
                       0.055, 0.0045, "romulan_cape_trim",
@@ -1038,13 +1075,17 @@ def build_arms(lod=False, commander=False):
 def build_legs(lod=False, commander=False):
     seg = 10 if lod else 20
     for side in (-1, 1):
+        upper_part = "leg_l_upper" if side < 0 else "leg_r_upper"
+        lower_part = "leg_l_lower" if side < 0 else "leg_r_lower"
         hip = (side * 0.120, 0.0, 0.930)
         knee = (side * 0.130, -0.008, 0.550)
         ankle = (side * 0.130, 0.004, 0.150)
+        set_part(upper_part)
         add_sphere("hip", hip, (0.100, 0.100, 0.090),
                    "romulan_uniform", segments=seg, rings=seg // 2)
         add_cone_between("thigh", hip, knee, 0.098, 0.074,
                          "romulan_uniform", segments=seg)
+        set_part(lower_part)
         add_sphere("knee", knee, (0.076, 0.076, 0.072),
                    "romulan_uniform_dark", segments=seg, rings=seg // 2)
         add_cone_between("calf", knee, ankle, 0.074, 0.054,
@@ -1091,6 +1132,7 @@ def build_legs(lod=False, commander=False):
                     (0.070, 0.008, 0.012), "romulan_bronze",
                     bevel=0.002, split=None)
         if commander:
+            set_part(upper_part)
             add_box("thigh_plate", (side * 0.205, -0.010, 0.760),
                     (0.045, 0.105, 0.185), "romulan_bronze_dark",
                     rot=(0.0, side * D(-8), 0.0), bevel=0.010,
@@ -1105,6 +1147,7 @@ def build_legs(lod=False, commander=False):
 # ----------------------------------------------------------------------------
 
 def build_disruptor(lod=False):
+    set_part("gun_r")
     cx, cy, cz = 0.300, -0.365, 1.125
     if lod:
         add_box("gun_body", (cx, cy, cz), (0.055, 0.215, 0.072),
@@ -1180,19 +1223,38 @@ def build_cape(lod=False):
                 * (0.35 + 0.65 * t) + 0.020 * (1.0 - u * u)
             row.append((half * u, y, z))
         rows.append(row)
-    add_grid("cape", rows, "romulan_cape", thickness=0.009,
-             subsurf=0 if lod else 1)
     if lod:
+        set_part("cape_upper")
+        add_grid("cape_upper", rows, "romulan_cape", thickness=0.009,
+                 subsurf=0)
+        set_part("torso")
+        add_sphere("cape_clasp", (0.0, -0.118, 1.490),
+                   (0.030, 0.012, 0.022), "romulan_bronze",
+                   segments=14, rings=7)
+        add_sphere("cape_clasp_gem", (0.0, -0.129, 1.490),
+                   (0.012, 0.004, 0.014), "romulan_energy",
+                   segments=10, rings=5)
         return
-    # bronze hem and front-edge trim
+    # three overlapping bands; shared rows 4 and 8 are duplicated so the
+    # bands line up exactly when the game rotates each one about its pivot.
+    bands = (("cape_upper", 0, 4), ("cape_mid", 4, 8),
+             ("cape_lower", 8, 12))
+    for tag, r0, r1 in bands:
+        set_part(tag)
+        band_rows = rows[r0:r1 + 1]
+        add_grid(tag, band_rows, "romulan_cape", thickness=0.009, subsurf=1)
+        for c in (0, nc - 1):
+            edge = [(band_rows[r][c][0], band_rows[r][c][1] - 0.004,
+                     band_rows[r][c][2]) for r in range(len(band_rows))]
+            add_tube(tag + "_edge", edge, 0.005, "romulan_cape_trim",
+                     sides=6)
+    # bronze hem on the bottom band only
+    set_part("cape_lower")
     hem = [(rows[-1][c][0], rows[-1][c][1] - 0.004, rows[-1][c][2])
            for c in range(nc)]
     add_tube("cape_hem", hem, 0.007, "romulan_cape_trim", sides=6)
-    for c in (0, nc - 1):
-        edge = [(rows[r][c][0], rows[r][c][1] - 0.004, rows[r][c][2])
-                for r in range(nr)]
-        add_tube("cape_edge", edge, 0.005, "romulan_cape_trim", sides=6)
-    # shoulder clasp
+    # shoulder clasp rides with the torso
+    set_part("torso")
     add_sphere("cape_clasp", (0.0, -0.118, 1.490),
                (0.030, 0.012, 0.022), "romulan_bronze",
                segments=14, rings=7)
@@ -1220,25 +1282,172 @@ def build_model(commander=False, lod=False):
                           lod=lod)
 
 
+CANONICAL_PART_ORDER = [
+    "pelvis", "torso", "head",
+    "arm_l_upper", "arm_l_fore", "arm_r_upper", "arm_r_fore", "gun_r",
+    "leg_l_upper", "leg_l_lower", "leg_r_upper", "leg_r_lower",
+    "cape_upper", "cape_mid", "cape_lower",
+]
+
+# Game-space pivots (x right, y up, z forward); Blender is z-up / -y forward.
+PART_PIVOTS = {
+    "pelvis":       (0.000, 0.950, 0.000),
+    "torso":        (0.000, 1.020, 0.000),
+    "head":         (0.000, 1.520, 0.000),
+    "arm_l_upper":  (-0.240, 1.425, 0.000),
+    "arm_l_fore":   (-0.300, 1.220, 0.010),
+    "arm_r_upper":  (0.240, 1.425, 0.000),
+    "arm_r_fore":   (0.300, 1.230, 0.060),
+    "gun_r":        (0.300, 1.130, 0.200),
+    "leg_l_upper":  (-0.120, 0.930, 0.000),
+    "leg_l_lower":  (-0.130, 0.550, 0.008),
+    "leg_r_upper":  (0.120, 0.930, 0.000),
+    "leg_r_lower":  (0.130, 0.550, 0.008),
+    "cape_upper":   (0.000, 1.455, -0.120),
+    "cape_mid":     (0.000, 1.077, -0.163),
+    "cape_lower":   (0.000, 0.698, -0.206),
+}
+
+EXPECTED_PART_COUNTS = {
+    "romulan_scout_hd": 12,
+    "romulan_scout_lod": 12,
+    "romulan_commander_hd": 15,
+    "romulan_commander_lod": 13,
+}
+
+EXPECTED_TRIS = {
+    "romulan_scout_hd": 50388,
+    "romulan_scout_lod": 8496,
+    "romulan_commander_hd": 55100,
+    "romulan_commander_lod": 9552,
+}
+
+PART_REPORT_LINES = []
+
+
+def write_parts_report():
+    path = os.path.join(PREVIEW_DIR, "parts_report.txt")
+    with open(path, "w") as f:
+        f.write("\n".join(PART_REPORT_LINES) + "\n")
+
+
 def finalize_model(name, lod=False):
-    bpy.ops.object.select_all(action="DESELECT")
+    """Join ALL_PARTS by romulan_part tag, snap to the floor, return parts."""
+    groups = {}
     for obj in ALL_PARTS:
-        obj.select_set(True)
-    bpy.context.view_layer.objects.active = ALL_PARTS[0]
-    bpy.ops.object.join()
-    obj = bpy.context.object
-    obj.name = name + ("_lod" if lod else "_hd")
-    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-    # snap the lowest sole vertex to z=0 while keeping x/y centred
-    min_z = min(v.co.z for v in obj.data.vertices)
-    for v in obj.data.vertices:
-        v.co.z -= min_z
-    obj.location = (0.0, 0.0, 0.0)
-    obj.rotation_euler = (0.0, 0.0, 0.0)
-    obj.scale = (1.0, 1.0, 1.0)
-    for p in obj.data.polygons:
-        p.use_smooth = True
-    return obj
+        tag = obj.get("romulan_part")
+        if tag not in PART_PIVOTS:
+            raise RuntimeError(f"{obj.name} has invalid romulan_part {tag!r}")
+        groups.setdefault(tag, []).append(obj)
+    parts = []
+    for tag in CANONICAL_PART_ORDER:
+        objs = groups.get(tag)
+        if not objs:
+            continue
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in objs:
+            o.select_set(True)
+        active = objs[0]
+        bpy.context.view_layer.objects.active = active
+        if len(objs) > 1:
+            bpy.ops.object.join()
+            obj = bpy.context.object
+        else:
+            obj = active
+        obj.name = tag
+        obj.data.name = tag
+        bpy.ops.object.transform_apply(location=True, rotation=True,
+                                       scale=True)
+        obj.select_set(False)
+        parts.append(obj)
+
+    # snap the global lowest vertex to z=0; subtract the same offset from
+    # every part so the assembled model and all pivots stay aligned.
+    min_z = min(v.co.z for obj in parts for v in obj.data.vertices)
+    for obj in parts:
+        for v in obj.data.vertices:
+            v.co.z -= min_z
+        obj.location = (0.0, 0.0, 0.0)
+        obj.rotation_euler = (0.0, 0.0, 0.0)
+        obj.scale = (1.0, 1.0, 1.0)
+        for p in obj.data.polygons:
+            p.use_smooth = True
+    return parts
+
+
+def game_bbox(obj):
+    """Return (x0,x1, y0,y1, z0,z1) in game axes from Blender model space."""
+    xs = [v.co.x for v in obj.data.vertices]
+    ys = [v.co.z for v in obj.data.vertices]
+    zs = [-v.co.y for v in obj.data.vertices]
+    return (min(xs), max(xs), min(ys), max(ys), min(zs), max(zs))
+
+
+def verify_parts(stem, parts):
+    expected_count = EXPECTED_PART_COUNTS[stem]
+    names = [p.name for p in parts]
+    assert len(parts) == expected_count, \
+        f"{stem}: expected {expected_count} parts, got {len(parts)}"
+    assert len(set(names)) == len(names), f"{stem}: duplicate part names {names}"
+    missing = [n for n in names if n not in PART_PIVOTS]
+    assert not missing, f"{stem}: unexpected part names {missing}"
+
+    lines = [f"=== {stem} ===",
+             f"{'part':<14} {'tris':>7} {'verts':>7}  "
+             f"{'bbox game x/y/z (min..max)':<58} {'pivot':<26} ok"]
+    total_tris = 0
+    total_verts = 0
+    whole = [float("inf"), float("-inf"), float("inf"), float("-inf"),
+             float("inf"), float("-inf")]
+    failed = []
+    for part in parts:
+        bb = game_bbox(part)
+        tris = sum(max(0, len(p.vertices) - 2) for p in part.data.polygons)
+        verts = len(part.data.vertices)
+        total_tris += tris
+        total_verts += verts
+        for i in range(0, 6, 2):
+            whole[i] = min(whole[i], bb[i])
+            whole[i + 1] = max(whole[i + 1], bb[i + 1])
+        pivot = PART_PIVOTS[part.name]
+        ok = all(bb[i] - 0.03 <= pivot[i // 2] <= bb[i + 1] + 0.03
+                 for i in range(0, 6, 2))
+        if not ok:
+            failed.append(part.name)
+        lines.append(
+            f"{part.name:<14} {tris:>7} {verts:>7}  "
+            f"x {bb[0]:+.3f}..{bb[1]:+.3f}  "
+            f"y {bb[2]:+.3f}..{bb[3]:+.3f}  "
+            f"z {bb[4]:+.3f}..{bb[5]:+.3f}  "
+            f"({pivot[0]:+.3f},{pivot[1]:+.3f},{pivot[2]:+.3f})  "
+            f"{'ok' if ok else 'FAIL'}")
+    lines.append(f"parts: {len(parts)}  tris: {total_tris}  verts: {total_verts}")
+    lines.append(f"bbox x {whole[0]:+.4f}..{whole[1]:+.4f}  "
+                 f"y {whole[2]:+.4f}..{whole[3]:+.4f}  "
+                 f"z {whole[4]:+.4f}..{whole[5]:+.4f}")
+    lines.append(f"pivot check: {'PASS' if not failed else 'FAIL ' + ','.join(failed)}")
+    lines.append("")
+
+    for line in lines:
+        print(line)
+    PART_REPORT_LINES.extend(lines)
+    write_parts_report()
+
+    if failed:
+        raise RuntimeError(f"{stem}: pivots outside part bbox: {failed}")
+
+    baseline = EXPECTED_TRIS[stem]
+    delta = abs(total_tris - baseline) / baseline
+    assert delta <= 0.05, \
+        f"{stem}: {total_tris} tris is {delta * 100:.1f}% from baseline {baseline}"
+    if abs(whole[2]) > 1e-4:
+        raise RuntimeError(f"{stem}: min y is {whole[2]:.6f}, expected 0")
+    height = whole[3] - whole[2]
+    assert 1.80 <= height <= 1.88, f"{stem}: height {height:.3f} out of range"
+    assert -0.40 <= whole[0] and whole[1] <= 0.40, \
+        f"{stem}: bbox x {whole[0]:.3f}..{whole[1]:.3f} out of range"
+    assert -0.27 <= whole[4] and whole[5] <= 0.63, \
+        f"{stem}: bbox z {whole[4]:.3f}..{whole[5]:.3f} out of range"
 
 
 def write_canonical_mtl(path, title):
@@ -1281,12 +1490,22 @@ def obj_stats(path):
     return len(verts), tris, mn, mx, mtls
 
 
-def export_model(obj, stem, title):
+def obj_object_names(path):
+    names = []
+    with open(path) as f:
+        for line in f:
+            if line.startswith("o "):
+                names.append(line.split(maxsplit=1)[1].strip())
+    return names
+
+
+def export_model(parts, stem, title):
     out_obj = os.path.join(ASSET_DIR, stem + ".obj")
     out_mtl = os.path.join(ASSET_DIR, stem + ".mtl")
     bpy.ops.object.select_all(action="DESELECT")
-    obj.select_set(True)
-    bpy.context.view_layer.objects.active = obj
+    for obj in parts:
+        obj.select_set(True)
+    bpy.context.view_layer.objects.active = parts[0]
     bpy.ops.wm.obj_export(
         filepath=out_obj,
         export_selected_objects=True,
@@ -1299,15 +1518,31 @@ def export_model(obj, stem, title):
         export_uv=False,
         export_colors=False,
         export_materials=True,
+        # False writes one `o <object>` block per part; True emits `g` lines
+        # and collapses the object separation, which the game cannot use.
         export_object_groups=False,
         export_material_groups=True,
         path_mode="AUTO",
     )
     write_canonical_mtl(out_mtl, title)
+
+    expected_names = [p.name for p in parts]
+    obj_names = obj_object_names(out_obj)
+    if len(obj_names) != len(expected_names):
+        raise RuntimeError(f"{stem}: exported {len(obj_names)} objects, "
+                           f"expected {len(expected_names)}: {obj_names}")
+    if sorted(obj_names) != sorted(expected_names):
+        raise RuntimeError(f"{stem}: exported object names {obj_names} do not "
+                           f"match parts {expected_names}")
+    if any(n.endswith(tuple(f".{i:03d}" for i in range(1, 10)))
+           for n in obj_names):
+        raise RuntimeError(f"{stem}: exported object name has a suffix: {obj_names}")
+
     nv, nt, mn, mx, mtls = obj_stats(out_obj)
     print(f"\n=== {title} REPORT ===")
     print(f"OBJ: {out_obj}")
     print(f"MTL: {out_mtl}")
+    print(f"objects ({len(obj_names)}): {', '.join(obj_names)}")
     print(f"exported vertices: {nv}")
     print(f"exported triangles: {nt}")
     print("bbox (game axes, x right / y up / z forward):")
@@ -1453,19 +1688,23 @@ def main():
 
     renders = []
     if "scout_hd" in wanted:
-        obj = build_model(commander=False, lod=False)
-        export_model(obj, "romulan_scout_hd", "ROMULAN SCOUT HD")
+        parts = build_model(commander=False, lod=False)
+        verify_parts("romulan_scout_hd", parts)
+        export_model(parts, "romulan_scout_hd", "ROMULAN SCOUT HD")
         renders.append((False, False))
     if "scout_lod" in wanted:
-        obj = build_model(commander=False, lod=True)
-        export_model(obj, "romulan_scout_lod", "ROMULAN SCOUT LOD")
+        parts = build_model(commander=False, lod=True)
+        verify_parts("romulan_scout_lod", parts)
+        export_model(parts, "romulan_scout_lod", "ROMULAN SCOUT LOD")
     if "commander_hd" in wanted:
-        obj = build_model(commander=True, lod=False)
-        export_model(obj, "romulan_commander_hd", "ROMULAN COMMANDER HD")
+        parts = build_model(commander=True, lod=False)
+        verify_parts("romulan_commander_hd", parts)
+        export_model(parts, "romulan_commander_hd", "ROMULAN COMMANDER HD")
         renders.append((True, False))
     if "commander_lod" in wanted:
-        obj = build_model(commander=True, lod=True)
-        export_model(obj, "romulan_commander_lod", "ROMULAN COMMANDER LOD")
+        parts = build_model(commander=True, lod=True)
+        verify_parts("romulan_commander_lod", parts)
+        export_model(parts, "romulan_commander_lod", "ROMULAN COMMANDER LOD")
 
     if no_render or not renders:
         print("skipping preview renders")
