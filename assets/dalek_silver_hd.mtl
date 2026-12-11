@@ -1,0 +1,59 @@
+# DALEK SILVER HD - canonical palette for Red Dwarf Daleks
+# Kd values are the sRGB palette bytes / 255; no textures are used.
+
+newmtl dalek_silver_body
+Ka 0.000 0.000 0.000
+Kd 0.592157 0.639216 0.686275
+Ks 0.280 0.280 0.280
+Ns 144.0
+d 1.000000
+illum 1
+
+newmtl dalek_silver_body_light
+Ka 0.000 0.000 0.000
+Kd 0.768627 0.803922 0.839216
+Ks 0.280 0.280 0.280
+Ns 163.2
+d 1.000000
+illum 1
+
+newmtl dalek_silver_dark
+Ka 0.000 0.000 0.000
+Kd 0.207843 0.231373 0.266667
+Ks 0.280 0.280 0.280
+Ns 134.4
+d 1.000000
+illum 1
+
+newmtl dalek_silver_shoulder
+Ka 0.000 0.000 0.000
+Kd 0.807843 0.843137 0.878431
+Ks 0.280 0.280 0.280
+Ns 153.6
+d 1.000000
+illum 1
+
+newmtl dalek_silver_shoulder_dark
+Ka 0.000 0.000 0.000
+Kd 0.396078 0.439216 0.490196
+Ks 0.280 0.280 0.280
+Ns 144.0
+d 1.000000
+illum 1
+
+newmtl dalek_silver_eye
+Ka 0.000 0.000 0.000
+Kd 0.321569 0.717647 1.000000
+Ks 0.100 0.100 0.100
+Ns 196.8
+d 1.000000
+illum 1
+Ke 0.241176 0.538235 0.750000
+
+newmtl dalek_silver_gun
+Ka 0.000 0.000 0.000
+Kd 0.176471 0.192157 0.227451
+Ks 0.550 0.550 0.550
+Ns 158.4
+d 1.000000
+illum 2

@@ -1,5 +1,7 @@
 use macroquad::prelude::Mesh;
 
+use crate::dalek;
+use crate::humanoid;
 use crate::models::{self, EnemyKind};
 use crate::romulan;
 use crate::textures::Textures;
@@ -8,13 +10,16 @@ pub struct Assets {
     pub tex: Textures,
     pub enemies: [Mesh; 12],
     pub enemy_lod: [Mesh; 12],
+    pub daleks_hd: [dalek::Model; 8],
+    pub klingon_hd: humanoid::Model,
+    pub klingon_lod: humanoid::Model,
+    pub gorn_hd: humanoid::Model,
+    pub gorn_lod: humanoid::Model,
     pub romulan_hd: [romulan::Model; 2],
     pub romulan_lod: [romulan::Model; 2],
     pub phaser: Mesh,
     pub medkit: Mesh,
     pub rimmer_decoy: Mesh,
-    #[allow(dead_code)]
-    pub gorn_warrior: Mesh,
     #[allow(dead_code)]
     pub kryten_drone: Mesh,
     #[allow(dead_code)]
@@ -36,6 +41,50 @@ impl Assets {
             tex,
             enemies,
             enemy_lod,
+            daleks_hd: [
+                dalek::load_model(
+                    include_str!("../assets/dalek_drone_hd.obj"),
+                    dalek::SPECS[0],
+                ),
+                dalek::load_model(
+                    include_str!("../assets/dalek_silver_hd.obj"),
+                    dalek::SPECS[1],
+                ),
+                dalek::load_model(
+                    include_str!("../assets/dalek_special_hd.obj"),
+                    dalek::SPECS[2],
+                ),
+                dalek::load_model(
+                    include_str!("../assets/dalek_supreme_hd.obj"),
+                    dalek::SPECS[3],
+                ),
+                dalek::load_model(
+                    include_str!("../assets/dalek_recon_hd.obj"),
+                    dalek::SPECS[4],
+                ),
+                dalek::load_model(
+                    include_str!("../assets/dalek_heavy_hd.obj"),
+                    dalek::SPECS[5],
+                ),
+                dalek::load_model(
+                    include_str!("../assets/dalek_sentinel_hd.obj"),
+                    dalek::SPECS[6],
+                ),
+                dalek::load_model(
+                    include_str!("../assets/dalek_marksman_hd.obj"),
+                    dalek::SPECS[7],
+                ),
+            ],
+            gorn_hd: humanoid::load_model(include_str!("../assets/gorn_hd.obj"), humanoid::GORN),
+            gorn_lod: humanoid::load_model(include_str!("../assets/gorn_lod.obj"), humanoid::GORN),
+            klingon_hd: humanoid::load_model(
+                include_str!("../assets/klingon_hd.obj"),
+                humanoid::KLINGON,
+            ),
+            klingon_lod: humanoid::load_model(
+                include_str!("../assets/klingon_lod.obj"),
+                humanoid::KLINGON,
+            ),
             romulan_hd: [
                 romulan::load_model(include_str!("../assets/romulan_scout_hd.obj")),
                 romulan::load_model(include_str!("../assets/romulan_commander_hd.obj")),
@@ -45,13 +94,12 @@ impl Assets {
                 romulan::load_model(include_str!("../assets/romulan_commander_lod.obj")),
             ],
             phaser: crate::obj::load_obj(include_str!("../assets/phaser_hd.obj")),
-            medkit: models::build_medkit(),
-            rimmer_decoy: models::build_rimmer_decoy(),
-            gorn_warrior: models::build_gorn_warrior(),
-            kryten_drone: models::build_kryten_drone(),
-            escort_drone: models::build_escort_drone(),
-            canary: models::build_canary(),
-            salvage: models::build_salvage_crate(),
+            medkit: crate::obj::load_obj(include_str!("../assets/medkit_hd.obj")),
+            rimmer_decoy: crate::obj::load_obj(include_str!("../assets/rimmer_decoy_hd.obj")),
+            kryten_drone: crate::obj::load_obj(include_str!("../assets/kryten_drone_hd.obj")),
+            escort_drone: crate::obj::load_obj(include_str!("../assets/escort_drone_hd.obj")),
+            canary: crate::obj::load_obj(include_str!("../assets/canary_hd.obj")),
+            salvage: crate::obj::load_obj(include_str!("../assets/salvage_crate_hd.obj")),
             crates_hd: [
                 crate::gfx::bake_model(&crate::obj::load_obj(include_str!(
                     "../assets/crate_a_hd.obj"

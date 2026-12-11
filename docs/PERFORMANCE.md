@@ -98,47 +98,55 @@ autoplay, seed `1234`, 1920×1080 on the 940MX:
 At 1280×720 with vsync off the same scene runs at a 93 FPS median (71–135).
 That is a modest cost over the phaser-only scene and stays at the 60 Hz cap.
 
-## High-detail Romulan patrols
+## Rigged faction roster
 
-The Romulan scout and commander are Blender-authored OBJs split into rigid
-animation parts. The HD meshes are 49,907 and 56,091 game triangles (25,670 /
-28,860 imported vertices) across 12 and 15 parts; the LODs are 8,014 and 9,426
-triangles across 12 and 13 parts. HD is used within 7.5 m and the LOD beyond.
+All twelve enemy kinds now use Blender-authored HD geometry and a rigid part
+rig. The eight Daleks are five-part meshes (23.4k triangles for the common
+variants, 20.4k–31.4k for the specialists) with procedural low-detail meshes
+used at range. The Klingon is 33.9k triangles / 18.0k imported vertices on HD
+and 4.9k / 2.9k on LOD; the Gorn is 25.7k / 27.2k on HD and 4.9k / 5.1k on LOD.
+The Romulan figures remain 49.9k / 56.1k triangles on HD and 8.0k / 9.4k on LOD.
 
-The game rotates the parts around their joint pivots on the CPU, then merges
-all transformed parts of a Romulan into one batched mesh and one draw call. A
-distance-driven walk cycle, aimed disruptor fire, recoil, hit flinches, head
-tracking and a three-band cape sway run on top of that path.
+Each model's parts are transformed on the CPU, then merged into one batched
+mesh and one draw call. The rigs drive distance-based walk cycles, dome and
+eyestalk tracking, gun/claw aim, recoil, hit flinches, head tracking, the
+Romulan cape and the Gorn tail.
 
-Developer showcase (`RD_ROMULAN_TEST=1`, three HD Romulans, 940MX via
-PRIME/XWayland):
+Gameplay autoplay (`RD_FACTION_PRESENCE=full`, 1280×720 windowed, 940MX via
+PRIME/XWayland, vsync off, 20–30 s runs):
 
-| Arena | Vsync | Resolution | FPS |
-| --- | --- | --- | --- |
-| Observation Deck | off | 1280×720 windowed | 69–80, median 74 |
-| Cargo Bay | off | 1280×720 windowed | 39–63, median 57 |
-| Observation Deck, no Romulans | off | 1280×720 windowed | 74–94, median 78 |
-| Observation Deck | on | 1920×1080 fullscreen | 48–60, median 56 |
+| Arena | FPS |
+| --- | --- |
+| Observation Deck | 55–78, median 69 |
+| Cargo Bay | 50–70, median 60 |
 
-The three-model patrol costs about 5% against the same scene without Romulans
-at 720p, so the rig and its extra draw calls are effectively free at this
-budget. A bare-scene run without Romulans also measures a 56 FPS median with
-vsync on in the current Hyprland/XWayland session, so the vsync-on row is
-limited by the session's frame pacing rather than the patrol. The uncapped rows
-are the useful comparison. The previous static Romulan build measured 58 FPS
-uncapped and 38 FPS windowed-vsynced under the same conditions, so the rigged,
-batched path is faster as well as animated.
+Shorter default-cameo runs measured a 53 FPS median in the Drive Room and 51 in
+the Engine Room.
+
+Developer model stress test (`RD_MODEL_TEST=1`, eight HD Daleks + Klingon +
+Gorn in one frame) measures 38–47 FPS at the same resolution uncapped. That is
+a deliberately extreme all-HD lineup, not a gameplay load. The three-Romulan
+showcase (`RD_ROMULAN_TEST=1`) still measures 69–80 FPS, median 74.
+
+Vsync-on frame pacing in the current Hyprland/XWayland session caps even a bare
+scene at roughly a 56 FPS median, so the uncapped rows are the useful GPU
+comparison. The previous static Romulan build measured 58 FPS uncapped and 38
+FPS windowed-vsynced under the same conditions, so the rigged, batched path is
+faster as well as animated.
 
 ## What the renderer does to keep up
 
 - **Automatic model LOD.** Daleks beyond 9.5–12 m (further for the Supreme) use a
-  low-detail silhouette mesh; close enemies keep the full high-detail model.
-  The LOD set is about 9,500 triangles for all eight Dalek variants, versus
-  roughly 126,000 for the full set.
+  low-detail silhouette mesh; close enemies keep the full Blender-authored
+  model. The LOD set is about 9,500 triangles for all eight Dalek variants.
+- **Humanoid faction LODs** for the Klingon and Gorn, plus the Romulan HD/LOD
+  handoff at 7.5 m.
+- **Batched part draws.** Every rigged model's parts are merged into one mesh
+  and one draw call per frame.
 - **Tribble LODs** (high/mid/low) with a 10-tribble population cap.
 - **Crate LODs** and pre-baked static shading.
-- **Romulan HD/LOD handoff at 7.5 m**, with pointed ears preserved in both and
-  each animated patrol member merged into a single batched draw.
+- **Arena dressing** is appended to the existing static floor/wall/detail/
+  emissive meshes; the decal atlas adds one static textured mesh per arena.
 - **Behind-camera culling** for enemy models.
 - **Render scale** for the integrated GPU.
 

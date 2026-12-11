@@ -1,0 +1,35 @@
+# MEDKIT HD - canonical palette for Red Dwarf Daleks
+# Kd values are the sRGB palette bytes / 255.
+
+newmtl medkit_shell
+Ka 0.000 0.000 0.000
+Kd 0.690196 0.745098 0.678431
+Ks 0.100 0.100 0.100
+Ns 108.0
+d 1.000000
+illum 1
+
+newmtl medkit_dark
+Ka 0.000 0.000 0.000
+Kd 0.274510 0.329412 0.290196
+Ks 0.100 0.100 0.100
+Ns 132.0
+d 1.000000
+illum 1
+
+newmtl medkit_red
+Ka 0.000 0.000 0.000
+Kd 0.768627 0.141176 0.109804
+Ks 0.100 0.100 0.100
+Ns 132.0
+d 1.000000
+illum 1
+
+newmtl medkit_glow
+Ka 0.000 0.000 0.000
+Kd 0.235294 1.000000 0.470588
+Ks 0.100 0.100 0.100
+Ns 187.2
+d 1.000000
+illum 1
+Ke 0.138824 0.590000 0.277647

@@ -19,8 +19,186 @@ struct Corner {
     vn: Option<usize>,
 }
 
+fn rgb8(t: (u8, u8, u8)) -> Color {
+    Color::new(
+        t.0 as f32 / 255.0,
+        t.1 as f32 / 255.0,
+        t.2 as f32 / 255.0,
+        1.0,
+    )
+}
+
+/// Map `dalek_<variant>_<role>` material names onto the Blender palette.
+fn dalek_material(name: &str) -> Option<(Color, bool)> {
+    let (variant, role) = name.strip_prefix("dalek_")?.split_once('_')?;
+    let (body, light, dark, shoulder, shoulder_dark, eye, gun) = match variant {
+        "drone" => (
+            (151, 96, 47),
+            (184, 128, 68),
+            (48, 40, 34),
+            (194, 151, 71),
+            (116, 85, 35),
+            (96, 213, 255),
+            (60, 52, 44),
+        ),
+        "silver" => (
+            (151, 163, 175),
+            (196, 205, 214),
+            (53, 59, 68),
+            (206, 215, 224),
+            (101, 112, 125),
+            (82, 183, 255),
+            (45, 49, 58),
+        ),
+        "special" => (
+            (137, 34, 29),
+            (176, 60, 43),
+            (46, 20, 18),
+            (188, 76, 45),
+            (95, 28, 17),
+            (255, 122, 51),
+            (44, 34, 30),
+        ),
+        "supreme" => (
+            (52, 46, 38),
+            (79, 69, 52),
+            (26, 25, 22),
+            (201, 162, 65),
+            (113, 86, 30),
+            (82, 255, 122),
+            (30, 29, 25),
+        ),
+        "recon" => (
+            (54, 58, 62),
+            (86, 92, 98),
+            (22, 24, 28),
+            (102, 108, 116),
+            (52, 56, 62),
+            (255, 96, 40),
+            (30, 32, 36),
+        ),
+        "heavy" => (
+            (120, 104, 54),
+            (158, 138, 74),
+            (42, 38, 28),
+            (146, 122, 52),
+            (88, 72, 30),
+            (255, 60, 40),
+            (52, 46, 34),
+        ),
+        "sentinel" => (
+            (28, 34, 54),
+            (58, 70, 104),
+            (10, 12, 20),
+            (46, 56, 88),
+            (24, 30, 48),
+            (90, 205, 255),
+            (20, 24, 36),
+        ),
+        "marksman" => (
+            (64, 98, 92),
+            (104, 138, 112),
+            (28, 36, 34),
+            (86, 118, 96),
+            (48, 66, 56),
+            (255, 170, 60),
+            (40, 48, 42),
+        ),
+        _ => return None,
+    };
+    Some(match role {
+        "body" => (rgb8(body), false),
+        "body_light" => (rgb8(light), false),
+        "dark" => (rgb8(dark), false),
+        "shoulder" => (rgb8(shoulder), false),
+        "shoulder_dark" => (rgb8(shoulder_dark), false),
+        "eye" => (rgb8(eye), true),
+        "gun" => (rgb8(gun), false),
+        _ => return None,
+    })
+}
+
+fn klingon_material(name: &str) -> Option<(Color, bool)> {
+    let (color, emissive) = match name {
+        "klingon_armour" => ((48, 43, 38), false),
+        "klingon_armour_light" => ((78, 71, 60), false),
+        "klingon_armour_dark" => ((25, 22, 20), false),
+        "klingon_bronze" => ((178, 121, 56), false),
+        "klingon_bronze_dark" => ((110, 70, 31), false),
+        "klingon_sash" => ((98, 61, 34), false),
+        "klingon_leather" => ((39, 31, 26), false),
+        "klingon_skin" => ((124, 89, 63), false),
+        "klingon_skin_dark" => ((88, 58, 39), false),
+        "klingon_hair" => ((23, 19, 17), false),
+        "klingon_blade" => ((150, 155, 160), false),
+        "klingon_blade_dark" => ((86, 91, 97), false),
+        "klingon_eye" => ((242, 173, 82), true),
+        "klingon_energy" => ((255, 112, 33), true),
+        _ => return None,
+    };
+    Some((rgb8(color), emissive))
+}
+
+fn gorn_material(name: &str) -> Option<(Color, bool)> {
+    let (color, emissive) = match name {
+        "gorn_scale" => ((88, 112, 66), false),
+        "gorn_scale_light" => ((104, 128, 78), false),
+        "gorn_scale_dark" => ((44, 60, 38), false),
+        "gorn_belly" => ((120, 124, 88), false),
+        "gorn_leather" => ((52, 40, 28), false),
+        "gorn_leather_dark" => ((52, 40, 28), false),
+        "gorn_metal" => ((140, 112, 60), false),
+        "gorn_metal_dark" => ((140, 112, 60), false),
+        "gorn_claw" => ((214, 206, 176), false),
+        "gorn_eye" => ((255, 184, 56), true),
+        "gorn_mouth" => ((46, 15, 13), false),
+        "gorn_energy" => ((255, 184, 56), true),
+        _ => return None,
+    };
+    Some((rgb8(color), emissive))
+}
+
+fn prop_material(name: &str) -> Option<(Color, bool)> {
+    let (color, emissive) = match name {
+        "medkit_shell" => ((176, 190, 173), false),
+        "medkit_dark" => ((70, 84, 74), false),
+        "medkit_red" => ((196, 36, 28), false),
+        "medkit_glow" => ((60, 255, 120), true),
+        "salvage_gold" => ((198, 152, 48), false),
+        "salvage_dark" => ((72, 56, 24), false),
+        "salvage_white" => ((226, 226, 214), false),
+        "salvage_glow" => ((255, 196, 70), true),
+        "canary_yellow" => ((206, 158, 42), false),
+        "canary_yellow_dark" => ((140, 98, 22), false),
+        "canary_skin" => ((196, 154, 116), false),
+        "canary_dark" => ((48, 40, 32), false),
+        "canary_badge" => ((40, 90, 190), false),
+        "canary_white" => ((235, 238, 232), false),
+        "rimmer_holo" => ((70, 170, 235), true),
+        "rimmer_holo_light" => ((180, 240, 255), true),
+        "rimmer_holo_dark" => ((25, 80, 150), true),
+        "kryten_shell" => ((208, 214, 202), false),
+        "kryten_shell_light" => ((238, 242, 232), false),
+        "kryten_dark" => ((66, 76, 74), false),
+        "kryten_glow" => ((70, 240, 220), true),
+        "escort_shell" => ((205, 145, 42), false),
+        "escort_shell_dark" => ((130, 88, 28), false),
+        "escort_dark" => ((52, 50, 48), false),
+        "escort_glow" => ((255, 180, 50), true),
+        _ => return None,
+    };
+    Some((rgb8(color), emissive))
+}
+
 fn material_style(name: &str) -> (Color, bool) {
     let n = name.split('.').next().unwrap_or(name).to_ascii_lowercase();
+    if let Some(style) = dalek_material(&n)
+        .or_else(|| klingon_material(&n))
+        .or_else(|| gorn_material(&n))
+        .or_else(|| prop_material(&n))
+    {
+        return style;
+    }
     match n.as_str() {
         "body" => (
             Color::new(72.0 / 255.0, 78.0 / 255.0, 84.0 / 255.0, 1.0),
@@ -661,5 +839,110 @@ f 1 2 3
                 .collect::<Vec<_>>(),
             mesh.vertices.iter().map(|v| v.position).collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn embedded_props_fit_budget_and_bounds() {
+        struct Case {
+            name: &'static str,
+            source: &'static str,
+            tris: std::ops::RangeInclusive<usize>,
+            min: Vec3,
+            max: Vec3,
+            emissive: bool,
+        }
+        let cases = [
+            Case {
+                name: "MEDKIT",
+                source: include_str!("../assets/medkit_hd.obj"),
+                tris: 1_200..=2_000,
+                min: vec3(-0.20, 0.0, -0.16),
+                max: vec3(0.20, 0.36, 0.16),
+                emissive: true,
+            },
+            Case {
+                name: "SALVAGE",
+                source: include_str!("../assets/salvage_crate_hd.obj"),
+                tris: 1_700..=2_600,
+                min: vec3(-0.26, 0.0, -0.22),
+                max: vec3(0.26, 0.44, 0.22),
+                emissive: true,
+            },
+            Case {
+                name: "CANARY",
+                source: include_str!("../assets/canary_hd.obj"),
+                tris: 4_700..=7_000,
+                min: vec3(-0.36, 0.0, -0.20),
+                max: vec3(0.36, 1.90, 0.24),
+                emissive: false,
+            },
+            Case {
+                name: "RIMMER",
+                source: include_str!("../assets/rimmer_decoy_hd.obj"),
+                tris: 4_000..=6_000,
+                min: vec3(-0.34, 0.0, -0.32),
+                max: vec3(0.34, 1.84, 0.32),
+                emissive: true,
+            },
+            Case {
+                name: "KRYTEN",
+                source: include_str!("../assets/kryten_drone_hd.obj"),
+                tris: 3_200..=4_800,
+                min: vec3(-0.30, 0.15, -0.30),
+                max: vec3(0.30, 0.90, 0.30),
+                emissive: true,
+            },
+            Case {
+                name: "ESCORT",
+                source: include_str!("../assets/escort_drone_hd.obj"),
+                tris: 2_200..=3_400,
+                min: vec3(-0.36, 0.07, -0.35),
+                max: vec3(0.36, 0.89, 0.35),
+                emissive: true,
+            },
+        ];
+        for case in cases {
+            let mesh = load_obj(case.source);
+            let tris = mesh.indices.len() / 3;
+            assert!(
+                case.tris.contains(&tris),
+                "{} has {tris} triangles, expected {:?}",
+                case.name,
+                case.tris
+            );
+            assert!(
+                mesh.vertices.len() <= u16::MAX as usize,
+                "{} exceeds u16",
+                case.name
+            );
+            let mut min = vec3(f32::INFINITY, f32::INFINITY, f32::INFINITY);
+            let mut max = vec3(f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+            for v in &mesh.vertices {
+                min = min.min(v.position);
+                max = max.max(v.position);
+            }
+            let slack = 0.02;
+            assert!(
+                (min - case.min).abs().max_element() < slack
+                    && (max - case.max).abs().max_element() < slack,
+                "{} bounds {min:?}..{max:?}, expected {:?}..{:?}",
+                case.name,
+                case.min,
+                case.max
+            );
+            if case.emissive {
+                assert!(
+                    mesh.vertices.iter().any(|v| v.normal.w > 0.5),
+                    "{} lost its emissive material",
+                    case.name
+                );
+            }
+            println!(
+                "{}: {} verts, {} tris, bounds {min:?}..{max:?}",
+                case.name,
+                mesh.vertices.len(),
+                tris
+            );
+        }
     }
 }

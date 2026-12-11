@@ -1,60 +1,137 @@
-# Blender weapon asset
+# Blender-authored assets
 
-`phaser_hd.obj` / `phaser_hd.mtl` are the optional high-detail first-person
-phaser. They are the only external model files in the project; everything else
-is built procedurally in `src/models.rs`.
+Every character, prop and weapon mesh in the game is authored in Blender and
+embedded into the binary with `include_str!`. There are no runtime model files.
+The procedural arena geometry and effects remain in code.
 
-The mesh is embedded into the binary with `include_str!` and parsed by
-`src/obj.rs`. It should be triangulated, have normals, and use material names
-that map onto the game palette (`body`, `body_dark`, `silver`, `grip`, `tip`,
-`amber`, `energy`). Keep the vertex count below 65,535 because macroquad meshes
-use `u16` indices.
+All meshes are triangulated, have normals and no UVs. Material names map onto
+the game palette in `src/obj.rs`; vertices use macroquad's `u16` indices, so
+every imported mesh must stay below 65,535 vertices.
 
-Current asset: 36,636 triangles, 19,004 exported vertices, 30,296 imported
-vertices after normal/material splitting, and 3,162 emissive vertices. The
-front-ring center is local `(0.0, 0.058, -0.352)`, matching the game's muzzle
-flash anchor. The source OBJ is 2.1 MB; the importer adds about 40-100 ms of
-startup parse time.
+## Phaser
 
-Regenerate with Blender 5.3+:
+`phaser_hd.obj` / `phaser_hd.mtl` are the first-person Type-II phaser. It is
+36,636 triangles and 19,004 exported vertices (30,296 after normal/material
+splitting), with 3,162 emissive vertices. The front-ring centre is local
+`(0.0, 0.058, -0.352)`, matching the game's muzzle anchor.
+
+Regenerate with `blender --background --python tools/build_phaser.py`.
+
+## Tribbles
+
+`tools/build_tribble.py` generates a furry ball with layered hair, eyes and a
+nose:
+
+| Asset | Triangles | Imported vertices | Use |
+|---|---:|---:|---|
+| `tribble_hd.obj` | 15,947 | 30,683 | nearest tribble |
+| `tribble_mid.obj` | 4,340 | 7,862 | next four |
+| `tribble_lod.obj` | 1,495 | 2,087 | distant |
+
+## Crates
+
+`tools/build_crates.py` generates three unit-sized crate variants. Each has a
+high and a low mesh:
+
+| Variant | HD triangles | LOD triangles |
+|---|---:|---:|
+| Armored cargo pod | 13,016 | 1,220 |
+| Server/tech crate | 14,712 | 1,444 |
+| Hazmat crate | 13,876 | 1,440 |
+
+## Romulan patrol
+
+`tools/build_romulan.py` generates the helmeted scout and caped commander with
+large pointed ears. The game rotates the named parts around joint pivots and
+batches them into one draw per Romulan.
+
+| Asset | Parts | Game triangles | Imported vertices |
+|---|---:|---:|---:|
+| `romulan_scout_hd.obj` | 12 | 49,907 | 25,670 |
+| `romulan_scout_lod.obj` | 12 | 8,014 | 4,234 |
+| `romulan_commander_hd.obj` | 15 | 56,091 | 28,860 |
+| `romulan_commander_lod.obj` | 13 | 9,426 | 4,956 |
+
+## Dalek variants
+
+`tools/build_daleks.py` generates the eight HD Dalek variants. Each OBJ has
+five named parts: `body`, `dome`, `eyestalk`, `arm_gun`, `arm_plunger`. The
+game keeps the small procedural LOD meshes for distant Daleks.
+
+| Asset | Triangles | Imported vertices | Variant tell |
+|---|---:|---:|---|
+| `dalek_drone_hd.obj` | 23,364 | 19,227 | bronze/gold standard |
+| `dalek_silver_hd.obj` | 23,364 | 19,227 | silver, blue eye |
+| `dalek_special_hd.obj` | 23,364 | 19,227 | red, orange eye |
+| `dalek_supreme_hd.obj` | 23,364 | 19,227 | black/gold, green eye |
+| `dalek_recon_hd.obj` | 20,652 | 17,488 | smaller, antenna |
+| `dalek_heavy_hd.obj` | 30,472 | 25,633 | heavy armour, twin cannon |
+| `dalek_sentinel_hd.obj` | 31,436 | 26,517 | heavy armour, shield |
+| `dalek_marksman_hd.obj` | 20,432 | 17,371 | long barrel, scope |
+
+Pivots are in game axes (+Y up, +Z forward), origin at the base:
+
+| Part | Pivot |
+|---|---|
+| `body` | `(0, 0, 0)` |
+| `dome` | `(0, 1.300, 0)` |
+| `eyestalk` | `(0, 1.400, 0.070)` |
+| `arm_gun` | `(0.245 × girth, 1.020, 0.110)` |
+| `arm_plunger` | `(-0.245 × girth, 1.020, 0.110)` |
+
+## Klingon and Gorn
+
+`tools/build_klingon.py` and `tools/build_gorn.py` generate HD and LOD part
+meshes for the TOS faction warriors.
+
+| Asset | Parts | Triangles | Imported vertices | Height |
+|---|---:|---:|---:|---:|
+| `klingon_hd.obj` | 12 | 33,949 | 18,001 | 1.789 m |
+| `klingon_lod.obj` | 12 | 4,895 | 2,914 | 1.788 m |
+| `gorn_hd.obj` | 13 | 25,680 | 27,150 | 2.126 m |
+| `gorn_lod.obj` | 13 | 4,924 | 5,134 | 2.122 m |
+
+The Klingon holds a disruptor in the right hand and carries a bat'leth on its
+back; the Gorn has a two-part tail. Both share the humanoid rig in
+`src/humanoid.rs` for walking, aiming, recoil, hit flinches and head tracking.
+
+## Props
+
+`tools/build_props.py` generates six static props. Draw origins and heights are
+kept compatible with the existing pickups:
+
+| Asset | Triangles | Imported vertices | Bounds / origin |
+|---|---:|---:|---|
+| `medkit_hd.obj` | 1,580 | 1,440 | x ±0.20, y 0..0.36, z ±0.16 |
+| `salvage_crate_hd.obj` | 2,136 | 1,832 | x ±0.26, y 0..0.44, z ±0.22 |
+| `canary_hd.obj` | 5,880 | 3,978 | feet origin, 1.895 m |
+| `rimmer_decoy_hd.obj` | 5,080 | 3,288 | feet origin, 1.836 m |
+| `kryten_drone_hd.obj` | 4,040 | 2,214 | y 0.15..0.90, x/z ±0.30 |
+| `escort_drone_hd.obj` | 2,840 | 1,840 | y 0.07..0.89, x/z ±0.35 |
+
+## Regenerate
 
 ```bash
 blender --background --python tools/build_phaser.py
+blender --background --python tools/build_tribble.py
+blender --background --python tools/build_crates.py
+blender --background --python tools/build_romulan.py
+DALEKS_NO_RENDER=1 blender --background --python tools/build_daleks.py
+KLINGON_NO_RENDER=1 blender --background --python tools/build_klingon.py
+GORN_NO_RENDER=1 blender --background --python tools/build_gorn.py
+PROPS_NO_RENDER=1 blender --background --python tools/build_props.py
 ```
 
-The script exports the mesh and material file into this directory. No runtime
-asset path is needed: `src/assets.rs` reads the OBJ at compile time.
+The scripts write OBJ/MTL pairs into `assets/` and previews/reports into
+`target/*_preview/`. Every generator validates part names, triangle budgets,
+feet-at-zero origins and that each joint pivot lies inside its part bbox.
 
+## Validation
 
-## Tribble LODs
+```bash
+cargo test dalek:: humanoid:: obj:: romulan::
+```
 
-The fuzzy tribble is generated by `tools/build_tribble.py` and embedded as
-`tribble_hd.obj` (15,947 tris), `tribble_mid.obj` (4,340 tris) and
-`tribble_lod.obj` (1,495 tris). The game draws the nearest tribble with the high
-mesh, the next four with the mid mesh, and the rest with the low mesh. Fur is
-near-white geometry so the per-tribble cream/brown/gray tint colors it.
-
-## High-tech crates
-
-`tools/build_crates.py` generates three unit-sized (1x1x1, bottom-origin) crate
-variants: armored cargo pod, server/tech crate and hazmat crate. Each has a
-high mesh (13.0k-14.7k tris) and a low mesh (1.2k-1.4k tris). The cargo bay and
-the fixed arena crates use `World.crate_instances`; the high meshes are
-pre-shaded and drawn through a model matrix, with the low meshes used at range.
-
-
-## Romulan patrols
-
-`tools/build_romulan.py` generates the TOS Romulan scout and commander. Both
-have a helmeted head with large, angled pointed ears, a bronze-trimmed olive
-uniform and a disruptor; the commander adds a cape, mantle and helmet gem.
-
-| Asset | Game triangles | Imported vertices |
-|---|---:|---:|
-| `romulan_scout_hd.obj` | 49,907 | 25,670 |
-| `romulan_scout_lod.obj` | 8,292 | 4,432 |
-| `romulan_commander_hd.obj` | 54,763 | 28,108 |
-| `romulan_commander_lod.obj` | 9,396 | 4,978 |
-
-The HD meshes are used within 7.5 m and the LODs beyond that. The ears are
-explicit tapered geometry on both LODs, not a texture or a helmet fin.
+The tests enforce the part sets, HD/LOD triangle budgets, the `u16` vertex
+limit, origins and heights, pivot containment, the grouped-OBJ parser, and the
+pointed-ear/emissive geometry checks.

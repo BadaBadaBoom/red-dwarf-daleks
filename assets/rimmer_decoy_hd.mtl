@@ -1,0 +1,29 @@
+# RIMMER DECOY HD - canonical palette for Red Dwarf Daleks
+# Kd values are the sRGB palette bytes / 255.
+
+newmtl rimmer_holo
+Ka 0.000 0.000 0.000
+Kd 0.274510 0.666667 0.921569
+Ks 0.100 0.100 0.100
+Ns 156.0
+d 1.000000
+illum 1
+Ke 0.118039 0.286667 0.396275
+
+newmtl rimmer_holo_light
+Ka 0.000 0.000 0.000
+Kd 0.705882 0.941176 1.000000
+Ks 0.100 0.100 0.100
+Ns 180.0
+d 1.000000
+illum 1
+Ke 0.345882 0.461176 0.490000
+
+newmtl rimmer_holo_dark
+Ka 0.000 0.000 0.000
+Kd 0.098039 0.313725 0.588235
+Ks 0.100 0.100 0.100
+Ns 144.0
+d 1.000000
+illum 1
+Ke 0.039216 0.125490 0.235294

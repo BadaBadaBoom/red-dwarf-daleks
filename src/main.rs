@@ -1,9 +1,11 @@
 mod assets;
 mod audio;
 mod campaign;
+mod dalek;
 mod font;
 mod game;
 mod gfx;
+mod humanoid;
 mod models;
 mod obj;
 mod rng;
@@ -323,6 +325,18 @@ impl App {
         self.game.set_objective_anchor(self.world.nav_console);
         self.game
             .set_faction_presence(self.settings.faction_presence);
+        if let Ok(spec) = std::env::var("RD_CAMERA_AT") {
+            let v: Vec<f32> = spec
+                .split(|c: char| c == ',' || c.is_whitespace())
+                .filter_map(|s| s.parse().ok())
+                .collect();
+            if v.len() >= 5 {
+                self.game.player.pos = vec3(v[0], v[1], v[2]);
+                self.game.player.yaw = v[3];
+                self.game.player.pitch = v[4];
+                self.game.player.on_ground = true;
+            }
+        }
         if std::env::var("RD_TRIBBLE_TEST").is_ok() {
             for i in 0..10 {
                 let a = i as f32 / 10.0 * std::f32::consts::TAU;
@@ -332,6 +346,9 @@ impl App {
         }
         if std::env::var("RD_ROMULAN_TEST").is_ok() {
             self.game.setup_romulan_showcase(&self.world);
+        }
+        if std::env::var("RD_MODEL_TEST").is_ok() {
+            self.game.setup_model_showcase(&self.world);
         }
         self.last_stats = RunStats::default();
         self.new_high_score = false;
@@ -1589,7 +1606,9 @@ impl App {
                 // `start_new_run` installs the Romulan patrol when
                 // RD_ROMULAN_TEST is set; don't overwrite it with the Dalek
                 // showcase in that case.
-                if std::env::var("RD_ROMULAN_TEST").is_err() {
+                let custom_showcase = std::env::var("RD_ROMULAN_TEST").is_ok()
+                    || std::env::var("RD_MODEL_TEST").is_ok();
+                if !custom_showcase {
                     self.game.setup_showcase(&self.world);
                 }
                 self.screen = Screen::Playing;
@@ -1722,15 +1741,19 @@ impl App {
         let model = Mat4::from_translation(vec3(2.4, 0.0, 0.5))
             * Mat4::from_rotation_y(t * 0.22 + 0.7)
             * Mat4::from_scale(Vec3::splat(1.22));
-        gfx::draw_model(&self.assets.enemies[EnemyKind::Drone.index()], model, WHITE);
+        let drone = &self.assets.daleks_hd[EnemyKind::Drone.index()];
+        let draws: Vec<(&Mesh, Mat4)> = drone.parts.iter().map(|(_, mesh)| (mesh, model)).collect();
+        gfx::draw_model_parts(&draws, WHITE);
         let model2 = Mat4::from_translation(vec3(-0.6, 0.0, -3.4))
             * Mat4::from_rotation_y(0.9 + (t * 0.1).sin() * 0.1)
             * Mat4::from_scale(Vec3::splat(1.0));
-        gfx::draw_model(
-            &self.assets.enemies[EnemyKind::Silver.index()],
-            model2,
-            WHITE,
-        );
+        let silver = &self.assets.daleks_hd[EnemyKind::Silver.index()];
+        let draws2: Vec<(&Mesh, Mat4)> = silver
+            .parts
+            .iter()
+            .map(|(_, mesh)| (mesh, model2))
+            .collect();
+        gfx::draw_model_parts(&draws2, WHITE);
 
         let mut items = self.world.glow_billboards(t);
         let eye_local = vec3(0.0, 1.42, 0.33) * 1.22;
@@ -1762,7 +1785,7 @@ impl App {
             with_alpha(pal::AMBER, 0.7),
         );
         font::stencil_text(
-            "PROCEDURAL ASSET BUILD 01",
+            "BLENDER ASSET BUILD 02",
             w - 370.0,
             h * 0.055,
             1.6,
@@ -1830,7 +1853,7 @@ impl App {
             with_alpha(pal::AMBER, 0.65),
         );
         font::stencil_text(
-            "A FAN TRIBUTE // ALL ASSETS GENERATED IN CODE",
+            "A FAN TRIBUTE // BLENDER + CODE-GENERATED ASSETS",
             w - 500.0,
             h - 30.0,
             1.3,

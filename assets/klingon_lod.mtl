@@ -1,0 +1,115 @@
+# KLINGON WARRIOR LOD - canonical palette for Red Dwarf Daleks
+# Kd values are the sRGB palette bytes / 255.
+
+newmtl klingon_armour
+Ka 0.000 0.000 0.000
+Kd 0.188235 0.168627 0.149020
+Ks 0.100 0.100 0.100
+Ns 52.8
+d 1.000000
+illum 1
+
+newmtl klingon_armour_light
+Ka 0.000 0.000 0.000
+Kd 0.305882 0.278431 0.235294
+Ks 0.100 0.100 0.100
+Ns 67.2
+d 1.000000
+illum 1
+
+newmtl klingon_armour_dark
+Ka 0.000 0.000 0.000
+Kd 0.098039 0.086275 0.078431
+Ks 0.100 0.100 0.100
+Ns 38.4
+d 1.000000
+illum 1
+
+newmtl klingon_bronze
+Ka 0.000 0.000 0.000
+Kd 0.698039 0.474510 0.219608
+Ks 0.550 0.550 0.550
+Ns 168.0
+d 1.000000
+illum 2
+
+newmtl klingon_bronze_dark
+Ka 0.000 0.000 0.000
+Kd 0.431373 0.274510 0.121569
+Ks 0.280 0.280 0.280
+Ns 148.8
+d 1.000000
+illum 1
+
+newmtl klingon_sash
+Ka 0.000 0.000 0.000
+Kd 0.384314 0.239216 0.133333
+Ks 0.100 0.100 0.100
+Ns 38.4
+d 1.000000
+illum 1
+
+newmtl klingon_leather
+Ka 0.000 0.000 0.000
+Kd 0.152941 0.121569 0.101961
+Ks 0.100 0.100 0.100
+Ns 28.8
+d 1.000000
+illum 1
+
+newmtl klingon_skin
+Ka 0.000 0.000 0.000
+Kd 0.486275 0.349020 0.247059
+Ks 0.100 0.100 0.100
+Ns 105.6
+d 1.000000
+illum 1
+
+newmtl klingon_skin_dark
+Ka 0.000 0.000 0.000
+Kd 0.345098 0.227451 0.152941
+Ks 0.100 0.100 0.100
+Ns 86.4
+d 1.000000
+illum 1
+
+newmtl klingon_hair
+Ka 0.000 0.000 0.000
+Kd 0.090196 0.074510 0.066667
+Ks 0.100 0.100 0.100
+Ns 67.2
+d 1.000000
+illum 1
+
+newmtl klingon_blade
+Ka 0.000 0.000 0.000
+Kd 0.588235 0.607843 0.627451
+Ks 0.550 0.550 0.550
+Ns 182.4
+d 1.000000
+illum 2
+
+newmtl klingon_blade_dark
+Ka 0.000 0.000 0.000
+Kd 0.337255 0.356863 0.380392
+Ks 0.550 0.550 0.550
+Ns 158.4
+d 1.000000
+illum 2
+
+newmtl klingon_eye
+Ka 0.000 0.000 0.000
+Kd 0.949020 0.678431 0.321569
+Ks 0.100 0.100 0.100
+Ns 180.0
+d 1.000000
+illum 1
+
+newmtl klingon_energy
+Ka 0.000 0.000 0.000
+Kd 1.000000 0.439216 0.129412
+Ks 0.100 0.100 0.100
+Ns 168.0
+d 1.000000
+illum 1
+Ke 0.590000 0.259137 0.076353

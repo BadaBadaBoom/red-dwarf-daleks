@@ -971,6 +971,114 @@ fn build_reactor_warning() -> Texture2D {
     image_texture(&image)
 }
 
+/// A 4x4 sheet of little painted stencils and maintenance decals. Each cell is
+/// a separate label so arenas can stamp obscure in-jokes onto lockers, bays and
+/// corridor walls without adding a texture per label.
+fn build_decals() -> Texture2D {
+    const CELL: u32 = 256;
+    let w = 1024;
+    let h = 1024;
+    let mut image = make_image(w, h, |x, y| {
+        let cell_x = x % CELL;
+        let cell_y = y % CELL;
+        let idx = (y / CELL) * 4 + (x / CELL);
+        let mut c = match idx % 4 {
+            0 => rgba(21, 27, 29, 255),
+            1 => rgba(30, 26, 20, 255),
+            2 => rgba(17, 24, 31, 255),
+            _ => rgba(31, 22, 19, 255),
+        };
+        c = scale(c, 0.80 + noise(x, y, 913 + idx * 37) * 0.35);
+        // Heavy painted frame and inner keyline.
+        if cell_x < 6 || cell_y < 6 || cell_x >= CELL - 6 || cell_y >= CELL - 6 {
+            c = rgba(112, 106, 86, 255);
+        }
+        if cell_x < 11 || cell_y < 11 || cell_x >= CELL - 11 || cell_y >= CELL - 11 {
+            c = scale(c, 0.58);
+        }
+        // Faint panel seam through the middle of the sticker.
+        if (cell_x as i32 - 128).abs() < 2 || (cell_y as i32 - 128).abs() < 2 {
+            c = scale(c, 0.72);
+        }
+        // Corner rivets.
+        for (rx, ry) in [(22u32, 22u32), (234, 22), (22, 234), (234, 234)] {
+            let dx = cell_x as i32 - rx as i32;
+            let dy = cell_y as i32 - ry as i32;
+            let d = ((dx * dx + dy * dy) as f32).sqrt();
+            if d < 4.0 {
+                c = if d < 2.0 {
+                    rgba(154, 142, 112, 255)
+                } else {
+                    rgba(11, 13, 14, 255)
+                };
+            }
+        }
+        // Coloured status band across the top of each cell.
+        if cell_y > 17 && cell_y < 25 {
+            c = match idx % 3 {
+                0 => rgba(146, 62, 24, 255),
+                1 => rgba(30, 94, 110, 255),
+                _ => rgba(126, 118, 32, 255),
+            };
+        }
+        // Scuffs and grime.
+        if noise(x / 3, y / 3, 77 + idx) > 0.90 {
+            c = scale(c, 0.70);
+        }
+        if hash(x / 2, y / 2, 611 + idx) > 4_293_000_000 {
+            c = scale(c, 0.82);
+        }
+        c
+    });
+
+    let labels: [(&str, i32); 16] = [
+        ("SMEG", 10),
+        ("STARBUG", 6),
+        ("HOLLY", 8),
+        ("SELF-SEALING", 3),
+        ("JEFFERIES TUBE", 3),
+        ("KOBAYASHI MARU", 2),
+        ("TEA. EARL GREY.", 2),
+        ("RURA PENTHE", 3),
+        ("TARDIS", 7),
+        ("GALLIFREY", 4),
+        ("JELLY BABY", 4),
+        ("42", 18),
+        ("HAL 9000", 5),
+        ("NOSTROMO", 5),
+        ("SERENITY", 5),
+        ("FHLOSTON", 4),
+    ];
+    for (i, (text, px)) in labels.iter().enumerate() {
+        let col = (i % 4) as u32;
+        let row = (i / 4) as u32;
+        let ox = col * CELL;
+        let oy = row * CELL;
+        let tw = font::stencil_width(text, *px as f32);
+        let x = ox as i32 + ((CELL as f32 - tw) * 0.5) as i32;
+        let y = oy as i32 + if i == 3 || i == 6 || i == 15 { 88 } else { 106 };
+        let color = match i % 3 {
+            0 => [216, 204, 166, 255],
+            1 => [178, 214, 220, 255],
+            _ => [224, 170, 94, 255],
+        };
+        font::stamp_bytes(&mut image.bytes, w, h, text, x, y, *px, color);
+        // A few labels need a second line to stay legible in a 256 px cell.
+        let second = match i {
+            3 => Some(("STEM BOLT", 3, oy as i32 + 142)),
+            6 => Some(("HOT.", 5, oy as i32 + 146)),
+            15 => Some(("PARADISE", 4, oy as i32 + 146)),
+            _ => None,
+        };
+        if let Some((line, px2, y2)) = second {
+            let w2 = font::stencil_width(line, px2 as f32);
+            let x2 = ox as i32 + ((CELL as f32 - w2) * 0.5) as i32;
+            font::stamp_bytes(&mut image.bytes, w, h, line, x2, y2, px2, color);
+        }
+    }
+    image_texture(&image)
+}
+
 fn build_glow() -> Texture2D {
     make_texture(64, 64, |x, y| {
         let dx = (x as f32 - 31.5) / 31.5;
@@ -1011,6 +1119,7 @@ pub struct Textures {
     pub engine_pipe: Texture2D,
     pub engine_sign: Texture2D,
     pub reactor_warning: Texture2D,
+    pub decals: Texture2D,
     pub glow: Texture2D,
     pub vignette: Texture2D,
 }
@@ -1035,6 +1144,7 @@ impl Textures {
             engine_pipe: build_engine_pipe(),
             engine_sign: build_engine_sign(),
             reactor_warning: build_reactor_warning(),
+            decals: build_decals(),
             glow: build_glow(),
             vignette: build_vignette(),
         }

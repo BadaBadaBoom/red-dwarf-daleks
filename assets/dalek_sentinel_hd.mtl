@@ -1,0 +1,59 @@
+# DALEK SENTINEL HD - canonical palette for Red Dwarf Daleks
+# Kd values are the sRGB palette bytes / 255; no textures are used.
+
+newmtl dalek_sentinel_body
+Ka 0.000 0.000 0.000
+Kd 0.109804 0.133333 0.211765
+Ks 0.280 0.280 0.280
+Ns 144.0
+d 1.000000
+illum 1
+
+newmtl dalek_sentinel_body_light
+Ka 0.000 0.000 0.000
+Kd 0.227451 0.274510 0.407843
+Ks 0.280 0.280 0.280
+Ns 163.2
+d 1.000000
+illum 1
+
+newmtl dalek_sentinel_dark
+Ka 0.000 0.000 0.000
+Kd 0.039216 0.047059 0.078431
+Ks 0.280 0.280 0.280
+Ns 134.4
+d 1.000000
+illum 1
+
+newmtl dalek_sentinel_shoulder
+Ka 0.000 0.000 0.000
+Kd 0.180392 0.219608 0.345098
+Ks 0.280 0.280 0.280
+Ns 153.6
+d 1.000000
+illum 1
+
+newmtl dalek_sentinel_shoulder_dark
+Ka 0.000 0.000 0.000
+Kd 0.094118 0.117647 0.188235
+Ks 0.280 0.280 0.280
+Ns 144.0
+d 1.000000
+illum 1
+
+newmtl dalek_sentinel_eye
+Ka 0.000 0.000 0.000
+Kd 0.352941 0.803922 1.000000
+Ks 0.100 0.100 0.100
+Ns 196.8
+d 1.000000
+illum 1
+Ke 0.264706 0.602941 0.750000
+
+newmtl dalek_sentinel_gun
+Ka 0.000 0.000 0.000
+Kd 0.078431 0.094118 0.141176
+Ks 0.550 0.550 0.550
+Ns 158.4
+d 1.000000
+illum 2

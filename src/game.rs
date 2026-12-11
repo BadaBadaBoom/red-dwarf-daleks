@@ -4,7 +4,9 @@ use macroquad::prelude::*;
 use crate::assets::Assets;
 use crate::audio::{Audio, Sfx};
 use crate::campaign::{Crew, MissionKind};
+use crate::dalek;
 use crate::gfx::{self, Billboard, MeshBuilder, with_alpha};
+use crate::humanoid;
 use crate::models::{EnemyKind, Faction};
 use crate::rng::Rng;
 use crate::romulan;
@@ -1376,13 +1378,16 @@ impl Game {
             }
             self.update_spawning(dt, world, audio);
         } else {
+            let freeze_all = std::env::var("RD_MODEL_TEST").is_ok();
             for e in &mut self.enemies {
                 e.spawn_t = (e.spawn_t + dt).min(2.0);
-                // The Romulan demo holds the pose set up by the showcase.
-                if !matches!(
-                    e.kind,
-                    EnemyKind::RomulanScout | EnemyKind::RomulanCommander
-                ) {
+                // The rigged demo patrols hold the pose set up by the showcase.
+                if !freeze_all
+                    && !matches!(
+                        e.kind,
+                        EnemyKind::RomulanScout | EnemyKind::RomulanCommander
+                    )
+                {
                     e.yaw += dt * 0.25;
                 }
             }
@@ -2436,21 +2441,22 @@ impl Game {
         }
     }
 
+    fn enemy_muzzle(&self, e: &Enemy) -> Vec3 {
+        match e.kind {
+            EnemyKind::RomulanScout | EnemyKind::RomulanCommander => self.romulan_muzzle(e),
+            EnemyKind::Klingon | EnemyKind::GornWarrior => self.humanoid_muzzle(e),
+            _ => self.dalek_muzzle(e),
+        }
+    }
+
     fn fire_bolt(&mut self, enemy_idx: usize, audio: &Audio) {
-        let (kind, pos, yaw, scale) = {
+        let (kind, pos) = {
             let e = &self.enemies[enemy_idx];
-            (e.kind, e.pos, e.yaw, e.scale)
+            (e.kind, e.pos)
         };
         let stats = kind_stats(kind);
-        let rot = Mat4::from_rotation_y(yaw);
-        let muzzle = if matches!(kind, EnemyKind::RomulanScout | EnemyKind::RomulanCommander) {
-            self.romulan_muzzle(&self.enemies[enemy_idx])
-        } else {
-            pos + rot.transform_vector3(vec3(0.31 * scale, 1.06 * scale, 0.47 * scale))
-        };
-        if matches!(kind, EnemyKind::RomulanScout | EnemyKind::RomulanCommander) {
-            self.enemies[enemy_idx].recoil = 1.0;
-        }
+        let muzzle = self.enemy_muzzle(&self.enemies[enemy_idx]);
+        self.enemies[enemy_idx].recoil = 1.0;
         let dist = (pos - self.player.pos).length();
         let decoy_target = self
             .decoy
@@ -2485,7 +2491,7 @@ impl Game {
             // Fast, accurate sniper bolt; the telegraph has already shown the
             // line and the lead, so the player can step out of it.
             let e = &self.enemies[enemy_idx];
-            let muzzle = marksman_muzzle(e);
+            let muzzle = self.dalek_muzzle(e);
             let target = self.marksman_target(e);
             let dir = (target - muzzle).normalize_or_zero();
             self.bolts.push(Bolt {
@@ -2542,20 +2548,10 @@ impl Game {
         if enemy_idx >= self.enemies.len() || target_idx >= self.enemies.len() {
             return;
         }
-        let (kind, pos, yaw, scale) = {
-            let e = &self.enemies[enemy_idx];
-            (e.kind, e.pos, e.yaw, e.scale)
-        };
+        let kind = self.enemies[enemy_idx].kind;
         let stats = kind_stats(kind);
-        let rot = Mat4::from_rotation_y(yaw);
-        let muzzle = if matches!(kind, EnemyKind::RomulanScout | EnemyKind::RomulanCommander) {
-            self.romulan_muzzle(&self.enemies[enemy_idx])
-        } else {
-            pos + rot.transform_vector3(vec3(0.31 * scale, 1.06 * scale, 0.47 * scale))
-        };
-        if matches!(kind, EnemyKind::RomulanScout | EnemyKind::RomulanCommander) {
-            self.enemies[enemy_idx].recoil = 1.0;
-        }
+        let muzzle = self.enemy_muzzle(&self.enemies[enemy_idx]);
+        self.enemies[enemy_idx].recoil = 1.0;
         let target =
             self.enemies[target_idx].pos + vec3(0.0, 0.9 * self.enemies[target_idx].scale, 0.0);
         let d = target - muzzle;
@@ -3246,11 +3242,16 @@ impl Game {
             .transform_point3(vec3(0.0, 0.058, -0.352))
     }
 
-    fn romulan_anim(&self, e: &Enemy) -> romulan::Anim {
-        let head = e.pos + vec3(0.0, 1.55 * e.scale, 0.0);
+    fn look_at_player(&self, e: &Enemy, eye_height: f32) -> (f32, f32) {
+        let head = e.pos + vec3(0.0, eye_height * e.scale, 0.0);
         let to = self.player.eye() - head;
-        let look_yaw = wrap_angle(to.x.atan2(to.z) - e.yaw);
-        let look_pitch = (to.y / to.length().max(0.001)).atan();
+        let yaw = wrap_angle(to.x.atan2(to.z) - e.yaw);
+        let pitch = (to.y / to.length().max(0.001)).atan();
+        (yaw, pitch)
+    }
+
+    fn romulan_anim(&self, e: &Enemy) -> romulan::Anim {
+        let (look_yaw, look_pitch) = self.look_at_player(e, 1.55);
         romulan::Anim {
             walk_phase: e.walk_phase,
             move_amt: e.move_amt,
@@ -3280,6 +3281,98 @@ impl Game {
 
     fn romulan_muzzle(&self, e: &Enemy) -> Vec3 {
         self.romulan_rig(e).muzzle()
+    }
+
+    fn dalek_spec(e: &Enemy) -> dalek::Spec {
+        match e.kind {
+            EnemyKind::Drone
+            | EnemyKind::Silver
+            | EnemyKind::Special
+            | EnemyKind::Supreme
+            | EnemyKind::Recon
+            | EnemyKind::Heavy
+            | EnemyKind::Sentinel
+            | EnemyKind::Marksman => dalek::SPECS[e.kind.index()],
+            _ => dalek::SPECS[0],
+        }
+    }
+
+    fn dalek_anim(&self, e: &Enemy) -> dalek::Anim {
+        let (look_yaw, look_pitch) = self.look_at_player(e, 1.42);
+        dalek::Anim {
+            walk_phase: e.walk_phase,
+            move_amt: e.move_amt,
+            aim: e.aim_amt,
+            recoil: e.recoil,
+            hit: e.hit_flash.min(1.0),
+            lean: e.lean,
+            look_yaw,
+            look_pitch,
+            time: self.time,
+            phase: e.phase,
+        }
+    }
+
+    fn dalek_hover(&self, e: &Enemy) -> f32 {
+        let idle = (self.time * 2.1 + e.phase).sin() * 0.010;
+        let stride = (e.walk_phase * 2.0).sin().abs() * 0.012 * e.move_amt;
+        0.006 + idle + stride
+    }
+
+    fn dalek_rig(&self, e: &Enemy) -> dalek::Rig {
+        let scale_anim = smoothstep(0.0, 0.65, e.spawn_t);
+        let root = dalek::base(e.pos, e.yaw, e.scale * scale_anim, self.dalek_hover(e));
+        dalek::Rig::new(root, &dalek::pose(&self.dalek_anim(e)), Self::dalek_spec(e))
+    }
+
+    fn dalek_muzzle(&self, e: &Enemy) -> Vec3 {
+        self.dalek_rig(e).muzzle()
+    }
+
+    fn humanoid_spec(kind: EnemyKind) -> humanoid::Spec {
+        match kind {
+            EnemyKind::Klingon => humanoid::KLINGON,
+            EnemyKind::GornWarrior => humanoid::GORN,
+            _ => humanoid::GORN,
+        }
+    }
+
+    fn humanoid_anim(&self, e: &Enemy) -> humanoid::Anim {
+        let eye = if e.kind == EnemyKind::GornWarrior {
+            1.88
+        } else {
+            1.58
+        };
+        let (look_yaw, look_pitch) = self.look_at_player(e, eye);
+        humanoid::Anim {
+            walk_phase: e.walk_phase,
+            move_amt: e.move_amt,
+            aim: e.aim_amt,
+            recoil: e.recoil,
+            hit: e.hit_flash.min(1.0),
+            lean: e.lean,
+            look_yaw,
+            look_pitch,
+            time: self.time,
+            phase: e.phase,
+        }
+    }
+
+    fn humanoid_bob(&self, e: &Enemy) -> f32 {
+        let stride = (e.walk_phase * 2.0).sin().abs() * 0.022 * e.move_amt * e.scale;
+        let idle = (self.time * 2.2 + e.phase).sin() * 0.012 * e.scale * (1.0 - 0.5 * e.move_amt);
+        idle + stride
+    }
+
+    fn humanoid_rig(&self, e: &Enemy) -> humanoid::Rig {
+        let scale_anim = smoothstep(0.0, 0.65, e.spawn_t);
+        let root = humanoid::base(e.pos, e.yaw, e.scale * scale_anim, self.humanoid_bob(e));
+        let pose = humanoid::pose(&self.humanoid_anim(e));
+        humanoid::Rig::new(root, &pose, Self::humanoid_spec(e.kind))
+    }
+
+    fn humanoid_muzzle(&self, e: &Enemy) -> Vec3 {
+        self.humanoid_rig(e).muzzle()
     }
 
     pub fn draw_world(&self, assets: &Assets, world: &World) {
@@ -3316,6 +3409,63 @@ impl Game {
                 let model = match e.kind {
                     EnemyKind::RomulanCommander => &parts[1],
                     _ => &parts[0],
+                };
+                let draws: Vec<(&Mesh, Mat4)> = model
+                    .parts
+                    .iter()
+                    .map(|(part, mesh)| (mesh, rig.part(*part)))
+                    .collect();
+                gfx::draw_model_parts(&draws, tint);
+                continue;
+            }
+            if e.kind.faction() == Faction::Dalek {
+                let idx = e.kind.index();
+                let near = match e.kind {
+                    EnemyKind::Supreme => 26.0,
+                    EnemyKind::Heavy | EnemyKind::Sentinel => 12.0,
+                    _ => 9.5,
+                };
+                if self.showcase || cam_dist <= near {
+                    let rig = self.dalek_rig(e);
+                    let model = &assets.daleks_hd[idx];
+                    let draws: Vec<(&Mesh, Mat4)> = model
+                        .parts
+                        .iter()
+                        .map(|(part, mesh)| (mesh, rig.part(*part)))
+                        .collect();
+                    gfx::draw_model_parts(&draws, tint);
+                } else {
+                    let bob = (self.time * 2.3 + e.phase).sin() * 0.012;
+                    let model = Mat4::from_translation(e.pos + vec3(0.0, bob, 0.0))
+                        * Mat4::from_rotation_y(e.yaw)
+                        * Mat4::from_scale(Vec3::splat(e.scale * scale_anim));
+                    gfx::draw_model(&assets.enemy_lod[idx], model, tint);
+                }
+                continue;
+            }
+            if matches!(e.kind, EnemyKind::Klingon | EnemyKind::GornWarrior) {
+                let rig = self.humanoid_rig(e);
+                let near = if e.kind == EnemyKind::GornWarrior {
+                    12.0
+                } else {
+                    9.5
+                };
+                let hd = self.showcase || cam_dist <= near;
+                let model = match e.kind {
+                    EnemyKind::Klingon => {
+                        if hd {
+                            &assets.klingon_hd
+                        } else {
+                            &assets.klingon_lod
+                        }
+                    }
+                    _ => {
+                        if hd {
+                            &assets.gorn_hd
+                        } else {
+                            &assets.gorn_lod
+                        }
+                    }
                 };
                 let draws: Vec<(&Mesh, Mat4)> = model
                     .parts
@@ -3366,7 +3516,7 @@ impl Game {
                 continue;
             }
             let target = self.marksman_target(e);
-            let muzzle = marksman_muzzle(e);
+            let muzzle = self.dalek_muzzle(e);
             let pulse = 0.55 + 0.35 * (self.time * 22.0).sin().abs();
             let mut mb = MeshBuilder::new();
             mb.cylinder_between(
@@ -4372,6 +4522,117 @@ impl Game {
         }
     }
 
+    /// Developer hook for screenshots: all eight Dalek variants plus the
+    /// Klingon and Gorn warriors in two rows, facing the camera. `RD_MODEL_POSE`
+    /// can be `walk` or `aim` to force a readable animation pose.
+    pub fn setup_model_showcase(&mut self, world: &World) {
+        self.showcase = true;
+        self.wave = 5;
+        self.wave_active = false;
+        self.spawn_queue.clear();
+        self.enemies.clear();
+        self.player.health = 100.0;
+        self.player.pitch = 0.0;
+        let pose_mode = std::env::var("RD_MODEL_POSE").unwrap_or_default();
+        let f = self.player.forward();
+        let r = f.cross(Vec3::Y).normalize_or_zero();
+        let base = self.player.pos;
+
+        let daleks = [
+            EnemyKind::Drone,
+            EnemyKind::Silver,
+            EnemyKind::Special,
+            EnemyKind::Supreme,
+            EnemyKind::Recon,
+            EnemyKind::Heavy,
+            EnemyKind::Sentinel,
+            EnemyKind::Marksman,
+        ];
+        for (i, kind) in daleks.into_iter().enumerate() {
+            let stats = kind_stats(kind);
+            let col = (i % 4) as f32 - 1.5;
+            let row = (i / 4) as f32;
+            let offset = r * (col * 3.5) + f * (8.2 - row * 2.6);
+            let mut pos = base + offset;
+            pos.y = 0.0;
+            world.collide(&mut pos, 0.5);
+            let (move_amt, aim_amt, recoil) = match pose_mode.as_str() {
+                "walk" => (1.0, 0.0, 0.0),
+                "aim" => (0.0, 1.0, if i % 3 == 2 { 1.0 } else { 0.0 }),
+                _ => (0.0, 0.0, 0.0),
+            };
+            let mut yaw = (self.player.pos.x - pos.x).atan2(self.player.pos.z - pos.z);
+            if pose_mode == "walk" {
+                yaw += 0.35;
+            } else if pose_mode == "aim" {
+                yaw += 0.25;
+            }
+            self.enemies.push(Enemy {
+                kind,
+                pos,
+                yaw,
+                hp: stats.hp,
+                max_hp: stats.hp,
+                fire_timer: 999.0,
+                windup: 0.0,
+                spawn_t: 2.0,
+                phase: i as f32 * 1.9,
+                hit_flash: 0.0,
+                shield_flash: 0.0,
+                scale: stats.scale,
+                strafe_dir: 1.0,
+                walk_phase: 0.5 + i as f32 * 1.3,
+                move_amt,
+                aim_amt,
+                recoil,
+                lean: 0.0,
+            });
+        }
+
+        for (i, kind) in [EnemyKind::GornWarrior, EnemyKind::Klingon]
+            .into_iter()
+            .enumerate()
+        {
+            let stats = kind_stats(kind);
+            let side = if i == 0 { -3.5 } else { 3.5 };
+            let offset = r * side + f * 3.4;
+            let mut pos = base + offset;
+            pos.y = 0.0;
+            world.collide(&mut pos, 0.5);
+            let (move_amt, aim_amt, recoil, walk_phase) = match pose_mode.as_str() {
+                "walk" => (1.0, 0.0, 0.0, if i == 0 { 4.55 } else { 1.62 }),
+                "aim" => (0.0, 1.0, if i == 0 { 1.0 } else { 0.0 }, 0.0),
+                _ => (0.0, 0.0, 0.0, 0.0),
+            };
+            let mut yaw = (self.player.pos.x - pos.x).atan2(self.player.pos.z - pos.z);
+            if pose_mode == "walk" {
+                yaw += 0.65;
+            } else if pose_mode == "aim" {
+                yaw += 0.35;
+            }
+            self.enemies.push(Enemy {
+                kind,
+                pos,
+                yaw,
+                hp: stats.hp,
+                max_hp: stats.hp,
+                fire_timer: 999.0,
+                windup: 0.0,
+                spawn_t: 2.0,
+                phase: i as f32 * 2.4 + 1.0,
+                hit_flash: 0.0,
+                shield_flash: 0.0,
+                scale: stats.scale,
+                strafe_dir: 1.0,
+                walk_phase,
+                move_amt,
+                aim_amt,
+                recoil,
+                lean: 0.0,
+            });
+        }
+    }
+
     /// Developer hook for screenshots: three high-detail Romulans in front of
     /// the player, facing the camera and holding fire. `RD_ROMULAN_POSE` can be
     /// `walk` or `aim` to force a readable animation pose for captures.
@@ -4639,11 +4900,6 @@ fn steer_around(world: &World, pos: Vec3, desired: Vec2, radius: f32) -> Vec2 {
         }
     }
     desired
-}
-
-fn marksman_muzzle(e: &Enemy) -> Vec3 {
-    let rot = Mat4::from_rotation_y(e.yaw);
-    e.pos + rot.transform_vector3(vec3(0.31 * e.scale, 1.06 * e.scale, 0.60 * e.scale))
 }
 
 /// The Sentinel's shield covers a 70-degree frontal cone (35 degrees either

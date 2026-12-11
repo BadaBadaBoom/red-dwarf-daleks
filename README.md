@@ -9,13 +9,13 @@ before the drive room can vent the incursion. In the Drive Room, the Daleks conv
 on the navigation console during the second wave — hold it for 32 seconds or lose the
 ship's guidance system.
 
-Almost everything is generated in code at startup: the cargo bay, the Drive Room,
-crates, wall textures, high-detail Dalek models, particle effects, the custom
-dot-matrix display typeface, the 1970s hard-rock soundtrack and all sound effects.
-The first-person phaser, the fuzzy tribbles, the three high-tech crate variants
-and the Romulan patrols are authored in Blender, exported to OBJ, and embedded
-into the binary at compile time. No runtime asset files are needed. (Paragraph body copy uses macroquad's
-embedded UI font.)
+Almost everything is generated in code at startup: the arena geometry, wall
+textures, particle effects, the custom dot-matrix display typeface, the 1970s
+hard-rock soundtrack and all sound effects. The first-person phaser, the fuzzy
+tribbles, the three high-tech crate variants, the Romulan patrols, all eight
+Daleks, the Klingon and Gorn warriors and the prop set are authored in Blender,
+exported to OBJ, and embedded into the binary at compile time. No runtime asset
+files are needed. (Paragraph body copy uses macroquad's embedded UI font.)
 
 ![Welcome screen](screenshots/welcome.jpg)
 
@@ -79,9 +79,19 @@ embedded UI font.)
   commanders with large pointed ears, bronze trim and disruptors, plus high/low
   LODs and a close-range detail budget. A rigid part rig drives a distance-based
   walk cycle, aimed disruptor fire, recoil, hit flinches and a trailing cape.
-- **High-detail procedural enemies**: smooth normal-shaded Dalek variants with skirt
-  hemispheres, panel seams, rivets, eyestalk lenses and variant silhouettes, all
-  built from code at launch. Distant Daleks switch to a low-detail LOD mesh.
+- **Blender-authored Dalek roster**: all eight Daleks — Drone, Silver, Special,
+  Supreme, Recon, Heavy, Sentinel and Marksman — now use five-part HD meshes
+  with rotating domes, tracking eyestalks, recoiling gun arms and the existing
+  procedural low-detail meshes at range.
+- **Blender-authored Klingon and Gorn**: HD/LOD warriors with a shared humanoid
+  rig for walking, disruptor aim, bat'leth carry, claws, tail sway and hit
+  reactions, replacing the old 2–3k-triangle procedural meshes.
+- **Blender-authored props**: detailed medkits, salvage crates, the Canary,
+  Rimmer's hologram, Kryten's drone and the escort drone.
+- **Living arenas**: partitioned side bays, short service runs, extra terminals,
+  lockers, barrels, cable runs, vents, extinguishers and painted maintenance
+  decals, with small references to Red Dwarf, Star Trek, Doctor Who and other
+  science-fiction shows.
 - **Performance controls**: an optional render scale (100/75/50%) for integrated
   GPUs, plus automatic behind-camera culling and a capped tribble population.
 - **Code-generated world and effects**: procedural arena geometry, pixel-painted
@@ -201,7 +211,9 @@ slows while they contest it.
 | ![Fuzzy tribble source](screenshots/tribble_blender.jpg) | ![Crate source](screenshots/crates_blender.jpg) |
 | ![Romulan source](screenshots/romulan_blender.jpg) | ![Pointed ears](screenshots/romulan_ears.jpg) |
 | ![Romulan commander](screenshots/romulan_commander.jpg) | ![Romulan walk cycle](screenshots/romulan_ingame.jpg) |
-| ![Romulan disruptor aim](screenshots/romulan_aim.jpg) | |
+| ![Romulan disruptor aim](screenshots/romulan_aim.jpg) | ![Faction lineup](screenshots/factions_lineup.jpg) |
+| ![Faction aim pose](screenshots/factions_aim.jpg) | ![Cargo Bay side bay](screenshots/arena_alcove.jpg) |
+| ![Observation Deck terminal](screenshots/arena_terminal.jpg) | ![Drive Room service run](screenshots/arena_corridor.jpg) |
 | ![Game over](screenshots/game_over.jpg) | |
 
 ## How it is put together
@@ -212,13 +224,20 @@ slows while they contest it.
 | `src/campaign.rs` | Mini-Season crew, deck-map route, mission definitions and checkpoint save |
 | `src/game.rs` | Player, enemy AI, projectiles, ricochets, waves, upgrades, objectives, crew abilities, scoring, HUD |
 | `src/upgrades.rs` | Field-upgrade definitions and card presentation data |
-| `src/world.rs` | Procedural arena layouts, crate instances, collision, raycasting, spawn markers |
-| `src/models.rs` | EnemyKind/Faction taxonomy, Dalek variants, Klingon/Gorn, drones, Rimmer decoy, medkit and fallback phaser meshes |
+| `src/world.rs` | Procedural arena layouts, side bays/corridors, crate instances, collision, raycasting, spawn markers |
+| `src/models.rs` | EnemyKind/Faction taxonomy, procedural Dalek LODs, Klingon/Gorn fallbacks and legacy prop builders |
 | `src/tribbles.rs` | Fuzzy tribble LOD system, spawning, petting, fluff and bolt absorption |
-| `src/obj.rs` | Dependency-free OBJ importer for the embedded phaser, tribbles, crates and Romulans |
+| `src/obj.rs` | Dependency-free grouped-OBJ importer and material palette for all embedded assets |
+| `src/dalek.rs` | Dalek rigid-part IDs, pivots, dome/eyestalk/arm pose math and muzzle transform |
+| `src/humanoid.rs` | Shared Klingon/Gorn part rig, walk/aim/recoil/tail pose math and muzzle transform |
 | `src/romulan.rs` | Romulan rigid-part IDs, joint pivots, walk/aim/recoil pose math and muzzle transform |
 | `assets/phaser_hd.obj` | Blender-authored high-detail phaser, embedded at compile time |
-| `assets/romulan_*_hd.obj` | Blender-authored Romulan scout/commander high and LOD meshes, split into named rig parts |
+| `assets/dalek_*_hd.obj` | Eight Blender-authored Dalek variants, five named parts each |
+| `assets/klingon_*.obj`, `assets/gorn_*.obj` | Blender-authored Klingon and Gorn HD/LOD part meshes |
+| `assets/*_hd.obj` | Blender-authored Romulan, tribble, crate and prop meshes |
+| `tools/build_daleks.py` | Blender 5.3 generator for the eight Dalek variants |
+| `tools/build_klingon.py`, `tools/build_gorn.py` | Blender 5.3 generators for the faction warriors |
+| `tools/build_props.py` | Blender 5.3 generator for the medkit, salvage crate, Canary, Rimmer decoy and drones |
 | `tools/build_phaser.py` | Blender 5.3 generator for the phaser asset |
 | `tools/build_romulan.py` | Blender 5.3 generator for the Romulan patrol models |
 | `src/gfx.rs` | Mesh builder, vertex lighting, transformed model drawing, baked static crates, billboards |
@@ -229,14 +248,18 @@ slows while they contest it.
 | `src/settings.rs` | Cross-platform config paths, persisted settings and score table |
 | `src/rng.rs` | Small deterministic PRNG used by every generator |
 
-The phaser, tribbles, crates and Romulan patrols are embedded Blender assets;
-all other geometry is built from boxes, frustums, cylinders, spheres and quads.
-All textures are painted pixel-by-pixel into `Image` buffers. The phaser pipeline
-is documented in [docs/PHASER.md](docs/PHASER.md), the tribble/crate assets in
-[docs/TRIBBLES_CRATES.md](docs/TRIBBLES_CRATES.md), and the Romulan models in
-[docs/ROMULAN.md](docs/ROMULAN.md). The music is synthesized sample-by-sample
-(two distorted guitar layers, bass, drums, organ stabs, lead with slapback delay), written
-into WAV bytes in memory and handed to macroquad's audio backend as a looping sound.
+The phaser, tribbles, crates, Romulan patrols, all eight Daleks, the Klingon
+and Gorn warriors, and the prop set are embedded Blender assets; the arena
+geometry remains procedural. All textures are painted pixel-by-pixel into
+`Image` buffers. The complete asset/pivot tables are in
+[assets/README.md](assets/README.md), the phaser pipeline in
+[docs/PHASER.md](docs/PHASER.md), the tribble/crate assets in
+[docs/TRIBBLES_CRATES.md](docs/TRIBBLES_CRATES.md), the Romulan models in
+[docs/ROMULAN.md](docs/ROMULAN.md), and the side bays/terminals/reference
+labels in [docs/ARENAS.md](docs/ARENAS.md). The music is synthesized
+sample-by-sample (two distorted guitar layers, bass, drums, organ stabs, lead
+with slapback delay), written into WAV bytes in memory and handed to
+macroquad's audio backend as a looping sound.
 
 The UI is drawn through a virtual 1920×1080 camera, so layout and input hit-testing stay
 consistent at every window size. The 3D world renders at the window's native resolution.
@@ -281,6 +304,14 @@ RD_ARENA=cargo RD_AUTOPLAY_IDLE=1 RD_TRIBBLE_TEST=1 cargo run --release
 RD_ROMULAN_TEST=1 RD_AUTOPLAY=1 RD_AUTOPLAY_IDLE=1 cargo run --release
 RD_ROMULAN_TEST=1 RD_ROMULAN_POSE=walk cargo run --release
 RD_ROMULAN_TEST=1 RD_ROMULAN_POSE=aim cargo run --release
+
+# Show all eight Daleks plus the Klingon and Gorn, optionally posed.
+RD_MODEL_TEST=1 RD_AUTOPLAY=1 RD_AUTOPLAY_IDLE=1 cargo run --release
+RD_MODEL_TEST=1 RD_MODEL_POSE=walk cargo run --release
+RD_MODEL_TEST=1 RD_MODEL_POSE=aim cargo run --release
+
+# Place the first-person camera for arena screenshots: x,y,z,yaw,pitch.
+RD_ARENA=observation RD_CAMERA_AT="14.5,0,3.0,1.5708,0" cargo run --release
 
 # Mute only the game's audio; other system audio is unaffected.
 RD_MUTE_AUDIO=1 cargo run --release

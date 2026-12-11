@@ -1,7 +1,8 @@
 # Fuzzy tribbles and high-tech crates
 
 These are Blender-authored assets embedded at compile time, like the phaser.
-The rest of the game remains procedural.
+The rest of the character and prop set is also Blender-authored; the arena
+geometry remains procedural.
 
 ## Tribble LODs
 

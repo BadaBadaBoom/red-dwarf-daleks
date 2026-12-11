@@ -12,9 +12,11 @@ Current version: **0.9.0** (pre-1.0).
       60 FPS with vsync on (75 FPS uncapped on the 940MX at 1080p).
 - [ ] Fuzzy tribble high/mid/low LODs and all three high-tech crate variants
       load, render and hold 60 FPS with vsync on.
-- [ ] Romulan scout/commander HD and LOD meshes load, the pointed ears and the
-      walk/aim/cape rig read in game, and a full patrol holds 60 FPS with vsync
-      on.
+- [ ] All eight Blender Daleks, the Klingon/Gorn warriors, Romulan patrols and
+      props load; domes, eyestalks, arms, walk cycles, cape and tail animate;
+      HD/LOD handoffs hold the target frame rate with vsync on.
+- [ ] Arena side bays, service runs, terminals and decals render without
+      blocking spawns, routes or objectives.
 - [ ] Stealth run verified: successful data-core slice and alarm/fail-forward path.
 - [ ] Faction presence Off / Cameo / Full all boot and complete a run.
 - [ ] Settings, scores and campaign save tested with a clean and an existing config.

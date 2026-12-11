@@ -3,7 +3,8 @@
 The first-person Type-II phaser is the one external model in the project. It is
 authored in Blender 5.3 by `tools/build_phaser.py`, exported to
 `assets/phaser_hd.obj` + `.mtl`, and embedded into the game with `include_str!`.
-Everything else is still procedural.
+The other character and prop meshes are also Blender-authored; arena geometry
+remains procedural.
 
 ## Asset budget
 

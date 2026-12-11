@@ -1,0 +1,35 @@
+# KRYTEN DRONE HD - canonical palette for Red Dwarf Daleks
+# Kd values are the sRGB palette bytes / 255.
+
+newmtl kryten_shell
+Ka 0.000 0.000 0.000
+Kd 0.815686 0.839216 0.792157
+Ks 0.100 0.100 0.100
+Ns 144.0
+d 1.000000
+illum 1
+
+newmtl kryten_shell_light
+Ka 0.000 0.000 0.000
+Kd 0.933333 0.949020 0.909804
+Ks 0.100 0.100 0.100
+Ns 156.0
+d 1.000000
+illum 1
+
+newmtl kryten_dark
+Ka 0.000 0.000 0.000
+Kd 0.258824 0.298039 0.290196
+Ks 0.280 0.280 0.280
+Ns 144.0
+d 1.000000
+illum 1
+
+newmtl kryten_glow
+Ka 0.000 0.000 0.000
+Kd 0.274510 0.941176 0.862745
+Ks 0.100 0.100 0.100
+Ns 180.0
+d 1.000000
+illum 1
+Ke 0.161961 0.555294 0.509020

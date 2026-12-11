@@ -1,0 +1,59 @@
+# DALEK RECON HD - canonical palette for Red Dwarf Daleks
+# Kd values are the sRGB palette bytes / 255; no textures are used.
+
+newmtl dalek_recon_body
+Ka 0.000 0.000 0.000
+Kd 0.211765 0.227451 0.243137
+Ks 0.280 0.280 0.280
+Ns 144.0
+d 1.000000
+illum 1
+
+newmtl dalek_recon_body_light
+Ka 0.000 0.000 0.000
+Kd 0.337255 0.360784 0.384314
+Ks 0.280 0.280 0.280
+Ns 163.2
+d 1.000000
+illum 1
+
+newmtl dalek_recon_dark
+Ka 0.000 0.000 0.000
+Kd 0.086275 0.094118 0.109804
+Ks 0.280 0.280 0.280
+Ns 134.4
+d 1.000000
+illum 1
+
+newmtl dalek_recon_shoulder
+Ka 0.000 0.000 0.000
+Kd 0.400000 0.423529 0.454902
+Ks 0.280 0.280 0.280
+Ns 153.6
+d 1.000000
+illum 1
+
+newmtl dalek_recon_shoulder_dark
+Ka 0.000 0.000 0.000
+Kd 0.203922 0.219608 0.243137
+Ks 0.280 0.280 0.280
+Ns 144.0
+d 1.000000
+illum 1
+
+newmtl dalek_recon_eye
+Ka 0.000 0.000 0.000
+Kd 1.000000 0.376471 0.156863
+Ks 0.100 0.100 0.100
+Ns 196.8
+d 1.000000
+illum 1
+Ke 0.750000 0.282353 0.117647
+
+newmtl dalek_recon_gun
+Ka 0.000 0.000 0.000
+Kd 0.117647 0.125490 0.141176
+Ks 0.550 0.550 0.550
+Ns 158.4
+d 1.000000
+illum 2

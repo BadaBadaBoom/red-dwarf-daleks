@@ -1,0 +1,35 @@
+# SALVAGE CRATE HD - canonical palette for Red Dwarf Daleks
+# Kd values are the sRGB palette bytes / 255.
+
+newmtl salvage_gold
+Ka 0.000 0.000 0.000
+Kd 0.776471 0.596078 0.188235
+Ks 0.280 0.280 0.280
+Ns 156.0
+d 1.000000
+illum 1
+
+newmtl salvage_dark
+Ka 0.000 0.000 0.000
+Kd 0.282353 0.219608 0.094118
+Ks 0.100 0.100 0.100
+Ns 120.0
+d 1.000000
+illum 1
+
+newmtl salvage_white
+Ka 0.000 0.000 0.000
+Kd 0.886275 0.886275 0.839216
+Ks 0.100 0.100 0.100
+Ns 108.0
+d 1.000000
+illum 1
+
+newmtl salvage_glow
+Ka 0.000 0.000 0.000
+Kd 1.000000 0.768627 0.274510
+Ks 0.100 0.100 0.100
+Ns 187.2
+d 1.000000
+illum 1
+Ke 0.570000 0.438118 0.156471

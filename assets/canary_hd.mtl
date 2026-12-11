@@ -1,0 +1,50 @@
+# CANARY HD - canonical palette for Red Dwarf Daleks
+# Kd values are the sRGB palette bytes / 255.
+
+newmtl canary_yellow
+Ka 0.000 0.000 0.000
+Kd 0.807843 0.619608 0.164706
+Ks 0.100 0.100 0.100
+Ns 96.0
+d 1.000000
+illum 1
+
+newmtl canary_yellow_dark
+Ka 0.000 0.000 0.000
+Kd 0.549020 0.384314 0.086275
+Ks 0.100 0.100 0.100
+Ns 84.0
+d 1.000000
+illum 1
+
+newmtl canary_skin
+Ka 0.000 0.000 0.000
+Kd 0.768627 0.603922 0.454902
+Ks 0.100 0.100 0.100
+Ns 84.0
+d 1.000000
+illum 1
+
+newmtl canary_dark
+Ka 0.000 0.000 0.000
+Kd 0.188235 0.156863 0.125490
+Ks 0.100 0.100 0.100
+Ns 72.0
+d 1.000000
+illum 1
+
+newmtl canary_badge
+Ka 0.000 0.000 0.000
+Kd 0.156863 0.352941 0.745098
+Ks 0.100 0.100 0.100
+Ns 144.0
+d 1.000000
+illum 1
+
+newmtl canary_white
+Ka 0.000 0.000 0.000
+Kd 0.921569 0.933333 0.909804
+Ks 0.100 0.100 0.100
+Ns 144.0
+d 1.000000
+illum 1

@@ -1622,6 +1622,7 @@ pub fn build_phaser() -> Mesh {
     b.dynamic_mesh(None)
 }
 
+#[allow(dead_code)]
 pub fn build_medkit() -> Mesh {
     let mut b = MeshBuilder::new();
     let shell = col(176, 190, 173);
@@ -1652,6 +1653,7 @@ pub fn build_medkit() -> Mesh {
 
 /// A small Starfleet salvage crate: gold shell, dark straps and a white
 /// delta panel on the front.
+#[allow(dead_code)]
 pub fn build_salvage_crate() -> Mesh {
     let mut b = MeshBuilder::new();
     let gold = col(198, 152, 48);
@@ -2190,6 +2192,7 @@ fn add_batleth(b: &mut MeshBuilder, p: &KlingonPalette) {
 }
 
 /// A flickering hard-light Rimmer decoy for the Hologram Decoy ability.
+#[allow(dead_code)]
 pub fn build_rimmer_decoy() -> Mesh {
     let mut b = MeshBuilder::new();
     let holo = Color::new(0.22, 0.78, 1.0, 0.65);
@@ -2244,6 +2247,7 @@ pub fn build_rimmer_decoy() -> Mesh {
 
 /// A Red Dwarf Canary survivor in yellow overalls and a hard hat, about
 /// 1.9 m tall with the hat, origin at the feet and facing +Z.
+#[allow(dead_code)]
 pub fn build_canary() -> Mesh {
     let mut b = MeshBuilder::new();
     let yellow = col(206, 158, 42);
@@ -3350,6 +3354,7 @@ fn add_gorn_tail(b: &mut MeshBuilder, p: &GornPalette) {
 
 /// Kryten's little floating repair drone: rounded white shell, green hover
 /// ring, two articulated tool arms and green/white status lights.
+#[allow(dead_code)]
 pub fn build_kryten_drone() -> Mesh {
     let mut b = MeshBuilder::new();
     let shell = col(214, 218, 206);
@@ -3477,6 +3482,7 @@ pub fn build_kryten_drone() -> Mesh {
 }
 
 /// Friendly boxy cargo escort drone with a hover skirt and amber/cyan lights.
+#[allow(dead_code)]
 pub fn build_escort_drone() -> Mesh {
     let mut b = MeshBuilder::new();
     let shell = col(196, 198, 190);
