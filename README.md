@@ -24,16 +24,21 @@ files are needed. (Paragraph body copy uses macroquad's embedded UI font.)
 
 - **Wave-based FPS combat** across four procedural arenas: the cargo bay, the
   Drive Room, the Observation Deck and the Engine Room.
-- **Channel 01 — The Diesel Decks**: the first playable multiverse level. Seven
-  connected Red Dwarf rooms, three decoder fuses, a marked Holly install pad, the
-  Inquisitor boss and a reality-door exit. Polymorph, Simulant, GELF, Wax Droid,
+- **Channel 01 — The Diesel Decks**: the first playable multiverse level, rebuilt
+  as a layered vertical slice. Seven authored spaces with signature landmarks,
+  catwalks and service loops: the Cargo Bay container cathedral, the four-bunk
+  warren, the starfield Observation Deck, the working Laundry, the Galley curry
+  kitchen, the Drive Room holdout and the reactor Engine Room. Three decoder
+  fuses, a marked Holly install pad, the Inquisitor boss, a reality-door exit,
+  15 tracked secrets and a Hull/SECRETS HUD. Polymorph, Simulant, GELF, Wax Droid,
   Rogue Skutter and Inquisitor enemies, with no cross-show spawns.
-- **Style Lab pilot**: two alternate art passes for Channel 01 — a Doom-inspired
-  **Tech Base** and a Portal-inspired **Test Chamber** — picked from the title
-  menu or `RD_DECK_STYLE`. Both reuse the same seven rooms, doors, collision,
-  fuses, boss and exit; only palette, procedural materials, glow colour and
-  non-blocking accent geometry change. The original Diesel Decks pass is kept
-  unchanged.
+- **Style Lab with semantic surfaces**: two alternate art passes for Channel 01 —
+  a Doom-inspired **Tech Base** and a Portal-inspired **Test Chamber** — picked
+  from the title menu or `RD_DECK_STYLE`. Geometry is authored by semantic
+  `SurfaceRole` and room, not mesh index, so all three passes share collision,
+  doors, fuses, secrets, boss and exit while changing materials, palette, glow
+  colour and non-blocking accent geometry. The original Diesel Decks pass is the
+  default.
 - **Mini-Season campaign**: choose a crew member, follow a five-node deck map and
   complete Rescue, Defend, Repair, Escort, Salvage, Hack and Escape missions
   before the Engine Room finale. Checkpoints save between nodes, and the route branches at node two.
@@ -243,9 +248,11 @@ slows while they contest it.
 | ![Romulan disruptor aim](screenshots/romulan_aim.jpg) | ![Faction lineup](screenshots/factions_lineup.jpg) |
 | ![Faction aim pose](screenshots/factions_aim.jpg) | ![Cargo Bay side bay](screenshots/arena_alcove.jpg) |
 | ![Observation Deck terminal](screenshots/arena_terminal.jpg) | ![Drive Room service run](screenshots/arena_corridor.jpg) |
-| ![Channel 01 cargo bay](screenshots/channel01_cargo.jpg) | ![Channel 01 bunk room](screenshots/channel01_bunk.jpg) |
-| ![Channel 01 galley](screenshots/channel01_galley.jpg) | ![Channel 01 Drive Room](screenshots/channel01_drive.jpg) |
-| ![Channel 01 reality door](screenshots/channel01_engine.jpg) | ![Channel 01 enemies](screenshots/channel01_enemies.jpg) |
+| ![Cargo Bay 3 loading cathedral](screenshots/channel01_cargo.jpg) | ![Cargo claw and gantry](screenshots/channel01_cargo_claw.jpg) |
+| ![Bunk Room](screenshots/channel01_bunk.jpg) | ![Observation Deck](screenshots/channel01_observation.jpg) |
+| ![Laundry](screenshots/channel01_laundry.jpg) | ![Galley](screenshots/channel01_galley.jpg) |
+| ![Drive Room](screenshots/channel01_drive.jpg) | ![Engine Room reactor](screenshots/channel01_engine.jpg) |
+| ![Channel 01 HUD](screenshots/channel01_hud.jpg) | ![Channel 01 enemies](screenshots/channel01_enemies.jpg) |
 | ![Rigged Simulant and Inquisitor](screenshots/channel01_guards.jpg) | ![Bazookoid](screenshots/bazookoid.jpg) |
 | ![Style Lab](screenshots/style_lab.jpg) | ![Doom-inspired Tech Base](screenshots/channel01_style_doom.jpg) |
 | ![Portal-inspired Test Chamber](screenshots/channel01_style_portal.jpg) | |
@@ -259,7 +266,7 @@ slows while they contest it.
 | `src/campaign.rs` | Mini-Season crew, deck-map route, mission definitions and checkpoint save |
 | `src/game.rs` | Player, enemy AI, projectiles, ricochets, waves, upgrades, objectives, Channel 01 state, crew abilities, scoring, HUD |
 | `src/upgrades.rs` | Field-upgrade definitions and card presentation data |
-| `src/world.rs` | Procedural arena layouts, the seven-section Diesel Decks, side bays/corridors, crate instances, collision, raycasting, spawn markers |
+| `src/world.rs` | Procedural arena layouts, the authored seven-room Diesel Decks with semantic surface roles, catwalks/stairs, secrets, side bays/corridors, crate instances, layered collision, raycasting, pathfinding and spawn markers |
 | `src/models.rs` | EnemyKind/Faction taxonomy, procedural Dalek LODs, Klingon/Gorn fallbacks and legacy prop builders |
 | `src/tribbles.rs` | Fuzzy tribble LOD system, spawning, petting, fluff and bolt absorption |
 | `src/obj.rs` | Dependency-free grouped-OBJ importer and material palette for all embedded assets |
@@ -355,7 +362,11 @@ RD_CHANNEL01=1 RD_DECK_STYLE=doom cargo run --release
 RD_CHANNEL01=1 RD_DECK_STYLE=portal cargo run --release
 
 # Walk every Channel 01 room and doorway with the real player collider.
-RD_CHANNEL01=1 RD_AUTOPLAY=1 RD_AUTOPLAY_GOD=1 RD_CHANNEL01_PATROL=1 cargo run --release
+RD_CHANNEL01=1 RD_CHANNEL01_PATROL=1 cargo run --release
+
+# Capture every redesigned Channel 01 room. By default the room shots hide the
+# HUD; set RD_SHOT_HUD=1 to include it. PNGs are written with the style name.
+RD_CHANNEL01_SHOTS=/tmp/channel01_shots RD_CHANNEL01=1 RD_DECK_STYLE=original cargo run --release
 
 # Pose the rigged Simulant and Inquisitor for animation checks.
 RD_CHANNEL01=1 RD_RD_GUARD_TEST=1 RD_RD_GUARD_POSE=walk cargo run --release
@@ -374,6 +385,7 @@ RD_MODEL_TEST=1 RD_MODEL_POSE=aim cargo run --release
 # Place the first-person camera for arena screenshots: x,y,z,yaw,pitch.
 RD_ARENA=observation RD_CAMERA_AT="14.5,0,3.0,1.5708,0" cargo run --release
 RD_CHANNEL01=1 RD_CAMERA_AT="0,1.7,18,1.5708,0" RD_SKIP_INTRO=1 cargo run --release
+RD_CHANNEL01=1 RD_AUTOPLAY_TRACE=1 RD_AUTOPLAY=1 cargo run --release
 
 # Mute only the game's audio; other system audio is unaffected.
 RD_MUTE_AUDIO=1 cargo run --release

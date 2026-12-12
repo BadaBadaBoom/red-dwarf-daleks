@@ -51,6 +51,51 @@ rigs with walking, aiming and gun-recoil poses. Death/retry restarts Channel 01
 from the Cargo Bay; the reality map and codex are deferred. The checklists below
 preserve the original full-milestone plan.
 
+## Redesign — Channel 01: The Diesel Decks 2.0
+
+The original seven decorated boxes were rebuilt as a layered vertical slice. The
+canonical design bible, room-by-room maps, encounter/secret tables, semantic
+material map and budgets live in
+[`docs/CHANNEL01_REDESIGN.md`](CHANNEL01_REDESIGN.md).
+
+What changed:
+
+- The flat 4.8 m shell is now a 9.2 m diesel deck. Cargo, Drive and Engine carry
+  gantries, ring catwalks and two-level stairs; low rooms hang their own
+  ceilings. Channel-only layered collision supports steps, drops and catwalks;
+  other arenas keep their original flat collision.
+- The seven rooms keep their identities and objective anchors but gain authored
+  landmarks, service loops, vertical routes and 15 tracked secrets with health,
+  score, weapon-mod and lore rewards.
+- The Style Lab now remaps **semantic surface roles** (`Floor`, `Wall`,
+  `Ceiling`, `Trim`, `Hazard`, `Prop`, `Glass`, `Emissive`, `Sign`, `Decal`,
+  `Reactor`, `Service`) rather than mesh indices. All three styles share the
+  same layout, doors, enemies, fuses, secrets, boss and exit.
+- Autoplay has a collision-aware ground-plane pathfinder; spawns are filtered to
+  local markers; the Inquisitor has a three-phase director; hull caches were
+  added before the holdout and boss.
+- New checks: layered connectivity to all rooms, fuses, install pad, exit and
+  all 15 secrets; doorway clearance with the real player radius; landmark
+  visibility; patrol legs; style parity; geometry/glow budgets.
+
+Current verification for the redesign:
+
+- `cargo test --locked`: **88 tests**, green.
+- Autoplay victory with `RD_AUTOPLAY_GOD=1` in Original, Doom and Portal.
+- `RD_CHANNEL01_PATROL=1`: **21/21** waypoints in Original, Doom and Portal.
+- Static deck: **28,496 triangles**, 243 obstacle AABBs and 90 glow billboards;
+  style accents stay inside the +4k triangle / +48 glow test budget.
+- Performance (1600×900 window, `RD_RENDER_SCALE=0.8` = 1280×720 scene target,
+  940MX, vsync off): Original 43/84/104, Doom 46/89/100, Portal 41/78/103 FPS
+  (min/median/max). See `docs/PERFORMANCE.md`.
+- Screenshots: nine HUD-free room shots per style plus a HUD gameplay shot,
+  captured by `RD_CHANNEL01_SHOTS`.
+
+Documented cuts: dynamic crane-container collision, destructible gas-line
+geometry, the laundry chute as a one-way physical drop, and a physically moving
+boss lift. Their authored visual/encounter consequences remain; see the cut
+table in the design bible.
+
 ## Post-release polish
 
 - [x] Level 1 small HUD labels are 25% larger; large headings and other modes

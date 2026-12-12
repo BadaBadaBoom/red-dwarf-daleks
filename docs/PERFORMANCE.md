@@ -134,17 +134,35 @@ comparison. The previous static Romulan build measured 58 FPS uncapped and 38
 FPS windowed-vsynced under the same conditions, so the rigged, batched path is
 faster as well as animated.
 
-## Channel 01 — The Diesel Decks
+## Channel 01 — The Diesel Decks (redesign)
 
-The Red Dwarf vertical slice uses seven connected sections and 23.5k arena
-triangles, four single-mesh Red Dwarf creatures, two eight-part guard rigs and
-the 16.3k-triangle Bazookoid view model. Five cool-state post-rig 1280×720
-windowed uncapped autoplay runs on the 940MX (three fuses, Holly holdout,
-Inquisitor and reality door) measured **27–88 FPS**, with medians of 50, 55, 60,
-65 and 68. Two later warm runs measured **115–155 FPS** with medians of 129.
-GPU clocks and thermal state dominate these numbers; the boss orbit otherwise
-holds a median near 60. A full 1920×1080 fullscreen autoplay run is heavier;
-the level is designed for the 1280×720 target.
+The rebuilt Red Dwarf vertical slice has seven authored rooms, layered
+catwalks/stairs, service loops and 15 secrets. The static deck is **28,496
+triangles**, 243 obstacle AABBs and 90 glow billboards; style accents stay under
+the +4k triangle / +48 glow parity test budget. Four single-mesh Red Dwarf
+creatures, two eight-part guard rigs and the 16.3k-triangle Bazookoid view model
+remain.
+
+Final verification used a 1600×900 window with `RD_RENDER_SCALE=0.8` (a
+1280×720 3D scene target), the 940MX via `prime-run`, vsync off, and
+`RD_AUTOPLAY_GOD=1`. Three full runs (three fuses, Holly holdout, Inquisitor,
+reality door) measured:
+
+| Style | FPS min / median / max |
+|---|---|
+| Original | 43 / 84 / 104 |
+| Doom Tech Base | 46 / 89 / 100 |
+| Portal Test Chamber | 41 / 78 / 103 |
+
+The medians are above 60 in every style and the final all-style run held
+78–89 FPS medians. The minima are boss-transition bursts with several rigged
+enemies and particle effects; on this 2 GB 940MX they can dip into the 40s
+during a bad burst, so the frame-time target is documented as **median 60+**,
+with `RD_RENDER_SCALE=0.7` available for a locked-60 worst-case profile. GPU
+clock/thermal state still dominates run-to-run numbers.
+
+To capture the new room set, use `RD_CHANNEL01_SHOTS=<dir>`; it writes nine
+HUD-free room PNGs per style. `RD_SHOT_HUD=1` keeps the HUD for gameplay shots.
 
 Linux playback now uses the game’s own ALSA mixer thread, which recovers
 underruns and retries a missing device instead of letting quad-snd kill audio.
