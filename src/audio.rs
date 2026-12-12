@@ -1,10 +1,14 @@
 use std::f32::consts::TAU;
 
-use macroquad::audio::{
-    PlaySoundParams, Sound, load_sound_from_bytes, play_sound, set_sound_volume,
-};
-
 const SR: f32 = 44_100.0;
+
+fn sanitize_volume(v: f32) -> f32 {
+    if v.is_finite() {
+        v.clamp(0.0, 1.0)
+    } else {
+        0.0
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 pub enum Sfx {
@@ -28,10 +32,778 @@ pub enum Sfx {
 
 pub const SFX_COUNT: usize = 16;
 
+// ---------------------------------------------------------------------------
+// Playback backend.
+//
+// macroquad/quad-snd's ALSA thread panics and stops forever when the PCM
+// device reports an underrun, a suspend, or a device loss (see
+// quad-snd-0.2.8/src/alsa_snd.rs). The Linux backend below owns its mixer
+// thread instead: underruns are recovered, a lost device is reopened in the
+// background, and no failure path is allowed to unwind out of the thread.
+// Other platforms keep using macroquad's audio backend.
+// ---------------------------------------------------------------------------
+
+#[cfg(target_os = "linux")]
+mod backend {
+    use std::collections::HashMap;
+    use std::ffi::{CStr, c_char, c_int, c_long, c_uint, c_ulong, c_void};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+    use std::thread::{self, JoinHandle};
+    use std::time::{Duration, Instant};
+
+    const SAMPLE_RATE: u32 = 44_100;
+    const CHANNELS: usize = 2;
+    const FRAMES: usize = 4096;
+    const STEREO_SAMPLES: usize = FRAMES * CHANNELS;
+    const WAIT_MS: c_int = 20;
+    const DEVICES: &[&[u8]] = &[b"default\0", b"pipewire\0", b"pulse\0"];
+
+    const SND_PCM_STREAM_PLAYBACK: c_int = 0;
+    const SND_PCM_ACCESS_RW_INTERLEAVED: c_int = 3;
+    const SND_PCM_FORMAT_FLOAT_LE: c_int = 14;
+    const EAGAIN: c_int = 11;
+    const EINTR: c_int = 4;
+
+    #[repr(C)]
+    struct SndPcm {
+        _private: [u8; 0],
+    }
+
+    #[repr(C)]
+    struct HwParams {
+        _private: [u8; 0],
+    }
+
+    #[repr(C)]
+    struct SwParams {
+        _private: [u8; 0],
+    }
+
+    #[link(name = "asound")]
+    unsafe extern "C" {
+        fn snd_pcm_open(
+            pcm: *mut *mut SndPcm,
+            name: *const c_char,
+            stream: c_int,
+            mode: c_int,
+        ) -> c_int;
+        fn snd_pcm_close(pcm: *mut SndPcm) -> c_int;
+        fn snd_pcm_prepare(pcm: *mut SndPcm) -> c_int;
+        fn snd_pcm_wait(pcm: *mut SndPcm, timeout: c_int) -> c_int;
+        fn snd_pcm_writei(pcm: *mut SndPcm, buffer: *const c_void, frames: c_ulong) -> c_long;
+        fn snd_pcm_recover(pcm: *mut SndPcm, error: c_int, silent: c_int) -> c_int;
+        fn snd_pcm_hw_params_malloc(params: *mut *mut HwParams) -> c_int;
+        fn snd_pcm_hw_params_free(params: *mut HwParams);
+        fn snd_pcm_hw_params_any(pcm: *mut SndPcm, params: *mut HwParams) -> c_int;
+        fn snd_pcm_hw_params_set_access(
+            pcm: *mut SndPcm,
+            params: *mut HwParams,
+            access: c_int,
+        ) -> c_int;
+        fn snd_pcm_hw_params_set_format(
+            pcm: *mut SndPcm,
+            params: *mut HwParams,
+            format: c_int,
+        ) -> c_int;
+        fn snd_pcm_hw_params_set_channels(
+            pcm: *mut SndPcm,
+            params: *mut HwParams,
+            channels: c_uint,
+        ) -> c_int;
+        fn snd_pcm_hw_params_set_rate_near(
+            pcm: *mut SndPcm,
+            params: *mut HwParams,
+            rate: *mut c_uint,
+            dir: *mut c_int,
+        ) -> c_int;
+        fn snd_pcm_hw_params_set_buffer_size_near(
+            pcm: *mut SndPcm,
+            params: *mut HwParams,
+            size: *mut c_ulong,
+        ) -> c_int;
+        fn snd_pcm_hw_params(pcm: *mut SndPcm, params: *mut HwParams) -> c_int;
+        fn snd_pcm_sw_params_malloc(params: *mut *mut SwParams) -> c_int;
+        fn snd_pcm_sw_params_free(params: *mut SwParams);
+        fn snd_pcm_sw_params_current(pcm: *mut SndPcm, params: *mut SwParams) -> c_int;
+        fn snd_pcm_sw_params_set_start_threshold(
+            pcm: *mut SndPcm,
+            params: *mut SwParams,
+            threshold: c_ulong,
+        ) -> c_int;
+        fn snd_pcm_sw_params(pcm: *mut SndPcm, params: *mut SwParams) -> c_int;
+        fn snd_strerror(error: c_int) -> *const c_char;
+    }
+
+    struct HwParamsGuard(*mut HwParams);
+
+    impl Drop for HwParamsGuard {
+        fn drop(&mut self) {
+            unsafe { snd_pcm_hw_params_free(self.0) };
+        }
+    }
+
+    struct SwParamsGuard(*mut SwParams);
+
+    impl Drop for SwParamsGuard {
+        fn drop(&mut self) {
+            unsafe { snd_pcm_sw_params_free(self.0) };
+        }
+    }
+
+    fn alsa_error(code: c_int) -> String {
+        let text = unsafe {
+            let ptr = snd_strerror(code);
+            if ptr.is_null() {
+                String::new()
+            } else {
+                CStr::from_ptr(ptr).to_string_lossy().into_owned()
+            }
+        };
+        if text.is_empty() {
+            format!("ALSA error {code}")
+        } else {
+            format!("{text} (ALSA error {code})")
+        }
+    }
+
+    fn check(code: c_int) -> Result<(), String> {
+        if code < 0 {
+            Err(alsa_error(code))
+        } else {
+            Ok(())
+        }
+    }
+
+    fn sanitize_volume(v: f32) -> f32 {
+        if v.is_finite() {
+            v.clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    pub struct Handle(u32);
+
+    enum Command {
+        Add(Handle, Vec<f32>),
+        Play {
+            sound: Handle,
+            looped: bool,
+            volume: f32,
+        },
+        SetVolume {
+            sound: Handle,
+            volume: f32,
+        },
+        Shutdown,
+    }
+
+    struct Voice {
+        sound: Handle,
+        pos: usize,
+        looped: bool,
+        volume: f32,
+    }
+
+    #[derive(Default)]
+    struct Mixer {
+        sounds: HashMap<u32, Vec<f32>>,
+        voices: Vec<Voice>,
+    }
+
+    impl Mixer {
+        fn apply(&mut self, command: Command) {
+            match command {
+                Command::Add(handle, samples) => {
+                    if !samples.is_empty() {
+                        self.sounds.insert(handle.0, samples);
+                    }
+                }
+                Command::Play {
+                    sound,
+                    looped,
+                    volume,
+                } => {
+                    let has_samples = self
+                        .sounds
+                        .get(&sound.0)
+                        .is_some_and(|samples| !samples.is_empty());
+                    if has_samples {
+                        self.voices.push(Voice {
+                            sound,
+                            pos: 0,
+                            looped,
+                            volume: sanitize_volume(volume),
+                        });
+                    }
+                }
+                Command::SetVolume { sound, volume } => {
+                    let volume = sanitize_volume(volume);
+                    for voice in &mut self.voices {
+                        if voice.sound.0 == sound.0 {
+                            voice.volume = volume;
+                        }
+                    }
+                }
+                Command::Shutdown => {}
+            }
+        }
+
+        /// Returns false when the engine should shut down.
+        fn drain(&mut self, rx: &Receiver<Command>) -> bool {
+            loop {
+                match rx.try_recv() {
+                    Ok(Command::Shutdown) => return false,
+                    Ok(command) => self.apply(command),
+                    Err(TryRecvError::Empty) => return true,
+                    Err(TryRecvError::Disconnected) => return false,
+                }
+            }
+        }
+
+        fn fill(&mut self, buffer: &mut [f32]) {
+            buffer.fill(0.0);
+            let frames = buffer.len() / CHANNELS;
+            let Mixer { sounds, voices } = self;
+            let mut i = 0;
+            while i < voices.len() {
+                let (sound, start, looped, volume) = {
+                    let voice = &voices[i];
+                    (voice.sound, voice.pos, voice.looped, voice.volume)
+                };
+                let Some(data) = sounds.get(&sound.0) else {
+                    voices.swap_remove(i);
+                    continue;
+                };
+                if data.is_empty() {
+                    voices.swap_remove(i);
+                    continue;
+                }
+                let mut pos = start;
+                let mut frame = 0;
+                let mut finished = false;
+                while frame < frames {
+                    if pos >= data.len() {
+                        if looped {
+                            pos = 0;
+                        } else {
+                            finished = true;
+                            break;
+                        }
+                    }
+                    let n = (data.len() - pos).min(frames - frame);
+                    for k in 0..n {
+                        let sample = data[pos + k] * volume;
+                        let out = (frame + k) * CHANNELS;
+                        buffer[out] += sample;
+                        buffer[out + 1] += sample;
+                    }
+                    pos += n;
+                    frame += n;
+                    if pos >= data.len() && looped {
+                        pos = 0;
+                    }
+                }
+                voices[i].pos = pos;
+                if finished {
+                    voices.swap_remove(i);
+                } else {
+                    i += 1;
+                }
+            }
+        }
+    }
+
+    enum WaitResult {
+        Ready,
+        Timeout,
+        Recovered,
+        Dead(c_int),
+    }
+
+    struct Device {
+        pcm: *mut SndPcm,
+    }
+
+    impl Device {
+        fn open() -> Result<Self, String> {
+            let mut last_error = String::from("no ALSA playback device configured");
+            for name in DEVICES {
+                match Self::open_device(name) {
+                    Ok(device) => return Ok(device),
+                    Err(error) => {
+                        let device = String::from_utf8_lossy(&name[..name.len() - 1]);
+                        last_error = format!("{device}: {error}");
+                    }
+                }
+            }
+            Err(last_error)
+        }
+
+        fn open_device(name: &[u8]) -> Result<Self, String> {
+            let mut pcm = std::ptr::null_mut();
+            let rc = unsafe {
+                snd_pcm_open(
+                    &mut pcm,
+                    name.as_ptr() as *const c_char,
+                    SND_PCM_STREAM_PLAYBACK,
+                    0,
+                )
+            };
+            if rc < 0 {
+                return Err(alsa_error(rc));
+            }
+            if pcm.is_null() {
+                return Err("ALSA returned a null playback handle".to_owned());
+            }
+            let device = Self { pcm };
+            device.configure()?;
+            Ok(device)
+        }
+
+        fn configure(&self) -> Result<(), String> {
+            let mut hw_ptr = std::ptr::null_mut();
+            let rc = unsafe { snd_pcm_hw_params_malloc(&mut hw_ptr) };
+            if rc < 0 {
+                return Err(alsa_error(rc));
+            }
+            if hw_ptr.is_null() {
+                return Err("ALSA could not allocate hardware parameters".to_owned());
+            }
+            let hw = HwParamsGuard(hw_ptr);
+
+            let mut sw_ptr = std::ptr::null_mut();
+            let rc = unsafe { snd_pcm_sw_params_malloc(&mut sw_ptr) };
+            if rc < 0 {
+                return Err(alsa_error(rc));
+            }
+            if sw_ptr.is_null() {
+                return Err("ALSA could not allocate software parameters".to_owned());
+            }
+            let sw = SwParamsGuard(sw_ptr);
+
+            let mut buffer_size = FRAMES as c_ulong;
+            let mut rate = SAMPLE_RATE;
+            unsafe {
+                check(snd_pcm_hw_params_any(self.pcm, hw.0))?;
+                check(snd_pcm_hw_params_set_access(
+                    self.pcm,
+                    hw.0,
+                    SND_PCM_ACCESS_RW_INTERLEAVED,
+                ))?;
+                check(snd_pcm_hw_params_set_format(
+                    self.pcm,
+                    hw.0,
+                    SND_PCM_FORMAT_FLOAT_LE,
+                ))?;
+                check(snd_pcm_hw_params_set_channels(
+                    self.pcm,
+                    hw.0,
+                    CHANNELS as c_uint,
+                ))?;
+                check(snd_pcm_hw_params_set_rate_near(
+                    self.pcm,
+                    hw.0,
+                    &mut rate,
+                    std::ptr::null_mut(),
+                ))?;
+                check(snd_pcm_hw_params_set_buffer_size_near(
+                    self.pcm,
+                    hw.0,
+                    &mut buffer_size,
+                ))?;
+                check(snd_pcm_hw_params(self.pcm, hw.0))?;
+                check(snd_pcm_sw_params_current(self.pcm, sw.0))?;
+                check(snd_pcm_sw_params_set_start_threshold(self.pcm, sw.0, 0))?;
+                check(snd_pcm_sw_params(self.pcm, sw.0))?;
+                check(snd_pcm_prepare(self.pcm))?;
+            }
+            Ok(())
+        }
+
+        fn wait(&mut self) -> WaitResult {
+            let rc = unsafe { snd_pcm_wait(self.pcm, WAIT_MS) };
+            if rc > 0 {
+                WaitResult::Ready
+            } else if rc == 0 {
+                WaitResult::Timeout
+            } else if self.recover(rc) {
+                WaitResult::Recovered
+            } else {
+                WaitResult::Dead(rc)
+            }
+        }
+
+        fn recover(&mut self, error: c_int) -> bool {
+            let rc = unsafe { snd_pcm_recover(self.pcm, error, 1) };
+            if rc < 0 {
+                eprintln!("audio: ALSA recovery failed: {}", alsa_error(rc));
+                false
+            } else {
+                true
+            }
+        }
+
+        fn write(&mut self, buffer: &[f32]) -> bool {
+            let frames = buffer.len() / CHANNELS;
+            let mut written = 0;
+            let mut stalled = 0;
+            while written < frames {
+                let ptr = unsafe { buffer.as_ptr().add(written * CHANNELS) as *const c_void };
+                let rc = unsafe { snd_pcm_writei(self.pcm, ptr, (frames - written) as c_ulong) };
+                if rc > 0 {
+                    written += rc as usize;
+                    stalled = 0;
+                    continue;
+                }
+                if rc == 0 {
+                    stalled += 1;
+                    if stalled >= 10 {
+                        return false;
+                    }
+                    thread::sleep(Duration::from_millis(2));
+                    continue;
+                }
+                let error = rc as c_int;
+                if error == -EAGAIN || error == -EINTR {
+                    thread::sleep(Duration::from_millis(1));
+                    continue;
+                }
+                if self.recover(error) {
+                    continue;
+                }
+                stalled += 1;
+                if stalled >= 3 {
+                    return false;
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+            true
+        }
+    }
+
+    impl Drop for Device {
+        fn drop(&mut self) {
+            unsafe {
+                snd_pcm_close(self.pcm);
+            }
+        }
+    }
+
+    fn audio_thread(rx: Receiver<Command>) {
+        let mut mixer = Mixer::default();
+        let mut device: Option<Device> = None;
+        let mut next_open = Instant::now();
+        let mut retry_delay = Duration::from_millis(500);
+        let mut last_open_log: Option<Instant> = None;
+        let mut buffer = vec![0.0f32; STEREO_SAMPLES];
+
+        loop {
+            if !mixer.drain(&rx) {
+                break;
+            }
+
+            let mut reconnect = false;
+            if let Some(dev) = device.as_mut() {
+                match dev.wait() {
+                    WaitResult::Ready => {
+                        if !mixer.drain(&rx) {
+                            break;
+                        }
+                        mixer.fill(&mut buffer);
+                        if !dev.write(&buffer) {
+                            eprintln!("audio: output device failed while writing; reconnecting");
+                            reconnect = true;
+                        }
+                    }
+                    WaitResult::Timeout => thread::sleep(Duration::from_millis(1)),
+                    WaitResult::Recovered => {}
+                    WaitResult::Dead(error) => {
+                        eprintln!(
+                            "audio: output device lost ({}); reconnecting",
+                            alsa_error(error)
+                        );
+                        reconnect = true;
+                    }
+                }
+            }
+
+            if reconnect {
+                device = None;
+                retry_delay = Duration::from_millis(500);
+                next_open = Instant::now() + Duration::from_millis(250);
+            }
+
+            if device.is_none() && Instant::now() >= next_open {
+                match Device::open() {
+                    Ok(dev) => {
+                        eprintln!("audio: output device connected");
+                        device = Some(dev);
+                        retry_delay = Duration::from_millis(500);
+                        last_open_log = None;
+                    }
+                    Err(error) => {
+                        let now = Instant::now();
+                        let should_log = match last_open_log {
+                            None => true,
+                            Some(last) => now.duration_since(last) >= Duration::from_secs(5),
+                        };
+                        if should_log {
+                            eprintln!(
+                                "audio: output device unavailable ({error}); retrying in background"
+                            );
+                            last_open_log = Some(now);
+                        }
+                        next_open = now + retry_delay;
+                        retry_delay = (retry_delay * 2).min(Duration::from_secs(5));
+                    }
+                }
+            }
+
+            if device.is_none() {
+                // Keep the song/SFX timeline moving while the device is away so
+                // silent periods do not pile up finished voices in memory.
+                mixer.fill(&mut buffer);
+                thread::sleep(Duration::from_millis(80));
+            }
+        }
+    }
+
+    pub struct Engine {
+        tx: Sender<Command>,
+        thread: Option<JoinHandle<()>>,
+        next_id: u32,
+        dead: AtomicBool,
+    }
+
+    impl Engine {
+        pub fn new() -> Self {
+            let (tx, rx) = mpsc::channel();
+            let thread = thread::Builder::new()
+                .name("rd-audio".to_owned())
+                .spawn(move || audio_thread(rx))
+                .ok();
+            Self {
+                tx,
+                thread,
+                next_id: 0,
+                dead: AtomicBool::new(false),
+            }
+        }
+
+        fn send(&self, command: Command) -> bool {
+            if self.tx.send(command).is_ok() {
+                return true;
+            }
+            if !self.dead.swap(true, Ordering::Relaxed) {
+                eprintln!("audio: mixer thread stopped; further sounds will be skipped");
+            }
+            false
+        }
+
+        pub async fn load(&mut self, samples: &[f32]) -> Option<Handle> {
+            if samples.is_empty() {
+                eprintln!("audio: ignored an empty sample buffer");
+                return None;
+            }
+            let handle = Handle(self.next_id);
+            self.next_id = self.next_id.wrapping_add(1);
+            if self.send(Command::Add(handle, samples.to_vec())) {
+                Some(handle)
+            } else {
+                None
+            }
+        }
+
+        pub fn play(&self, handle: &Handle, looped: bool, volume: f32) {
+            self.send(Command::Play {
+                sound: *handle,
+                looped,
+                volume,
+            });
+        }
+
+        pub fn set_volume(&self, handle: &Handle, volume: f32) {
+            self.send(Command::SetVolume {
+                sound: *handle,
+                volume,
+            });
+        }
+    }
+
+    impl Drop for Engine {
+        fn drop(&mut self) {
+            let _ = self.tx.send(Command::Shutdown);
+            if let Some(thread) = self.thread.take()
+                && thread.join().is_err()
+            {
+                eprintln!("audio: mixer thread panicked during shutdown");
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn assert_buffer(actual: &[f32], expected: &[f32]) {
+            assert_eq!(actual.len(), expected.len());
+            for (i, (actual, expected)) in actual.iter().zip(expected).enumerate() {
+                assert!(
+                    (actual - expected).abs() < 1e-6,
+                    "sample {i}: expected {expected}, got {actual}"
+                );
+            }
+        }
+
+        #[test]
+        fn non_looped_voice_finishes_and_is_removed() {
+            let mut mixer = Mixer::default();
+            mixer.apply(Command::Add(Handle(1), vec![0.5, 0.5]));
+            mixer.apply(Command::Play {
+                sound: Handle(1),
+                looped: false,
+                volume: 1.0,
+            });
+
+            let mut out = vec![0.0; 8];
+            mixer.fill(&mut out);
+            assert_buffer(&out, &[0.5, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0]);
+            assert!(mixer.voices.is_empty());
+
+            mixer.fill(&mut out);
+            assert_buffer(&out, &[0.0; 8]);
+        }
+
+        #[test]
+        fn looped_voice_wraps_exactly_at_buffer_boundaries() {
+            let mut mixer = Mixer::default();
+            mixer.apply(Command::Add(Handle(1), vec![0.25, -0.25, 0.5]));
+            mixer.apply(Command::Play {
+                sound: Handle(1),
+                looped: true,
+                volume: 1.0,
+            });
+
+            let mut out = vec![0.0; 8];
+            mixer.fill(&mut out);
+            assert_buffer(&out, &[0.25, 0.25, -0.25, -0.25, 0.5, 0.5, 0.25, 0.25]);
+
+            mixer.fill(&mut out);
+            assert_buffer(&out, &[-0.25, -0.25, 0.5, 0.5, 0.25, 0.25, -0.25, -0.25]);
+            assert_eq!(mixer.voices.len(), 1);
+        }
+
+        #[test]
+        fn volume_changes_affect_playing_voices_and_non_finite_is_silent() {
+            let mut mixer = Mixer::default();
+            mixer.apply(Command::Add(Handle(1), vec![1.0]));
+            mixer.apply(Command::Play {
+                sound: Handle(1),
+                looped: true,
+                volume: 1.0,
+            });
+
+            mixer.apply(Command::SetVolume {
+                sound: Handle(1),
+                volume: 0.25,
+            });
+            let mut out = vec![0.0; 4];
+            mixer.fill(&mut out);
+            assert_buffer(&out, &[0.25; 4]);
+
+            mixer.apply(Command::SetVolume {
+                sound: Handle(1),
+                volume: f32::NAN,
+            });
+            mixer.fill(&mut out);
+            assert_buffer(&out, &[0.0; 4]);
+            assert_eq!(mixer.voices[0].volume, 0.0);
+        }
+
+        #[test]
+        fn overlapping_voices_are_summed() {
+            let mut mixer = Mixer::default();
+            mixer.apply(Command::Add(Handle(1), vec![0.1, 0.1]));
+            mixer.apply(Command::Add(Handle(2), vec![0.2, -0.2]));
+            for sound in [Handle(1), Handle(2)] {
+                mixer.apply(Command::Play {
+                    sound,
+                    looped: false,
+                    volume: 1.0,
+                });
+            }
+
+            let mut out = vec![0.0; 8];
+            mixer.fill(&mut out);
+            assert!(out.iter().all(|sample| sample.is_finite()));
+            assert!((out[0] - 0.3).abs() < 1e-6);
+            assert!((out[1] - 0.3).abs() < 1e-6);
+            assert!((out[2] + 0.1).abs() < 1e-6);
+            assert!((out[3] + 0.1).abs() < 1e-6);
+            assert!(mixer.voices.is_empty());
+        }
+
+        #[test]
+        fn empty_and_odd_sized_buffers_are_safe() {
+            let mut mixer = Mixer::default();
+            mixer.apply(Command::Add(Handle(1), Vec::new()));
+            mixer.apply(Command::Play {
+                sound: Handle(1),
+                looped: true,
+                volume: 1.0,
+            });
+            assert!(mixer.voices.is_empty());
+
+            let mut out = [7.0; 5];
+            mixer.fill(&mut out);
+            assert_buffer(&out, &[0.0; 5]);
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+mod backend {
+    use macroquad::audio::{
+        PlaySoundParams, Sound, load_sound_from_bytes, play_sound, set_sound_volume,
+    };
+
+    #[derive(Clone)]
+    pub struct Handle(Sound);
+
+    pub struct Engine;
+
+    impl Engine {
+        pub fn new() -> Self {
+            Self
+        }
+
+        pub async fn load(&mut self, samples: &[f32]) -> Option<Handle> {
+            if samples.is_empty() {
+                eprintln!("audio: ignored an empty sample buffer");
+                return None;
+            }
+            let data = super::wav_bytes(samples);
+            load_sound_from_bytes(&data).await.ok().map(Handle)
+        }
+
+        pub fn play(&self, handle: &Handle, looped: bool, volume: f32) {
+            play_sound(&handle.0, PlaySoundParams { looped, volume });
+        }
+
+        pub fn set_volume(&self, handle: &Handle, volume: f32) {
+            set_sound_volume(&handle.0, volume);
+        }
+    }
+}
+
 pub struct Audio {
-    music: Option<Sound>,
-    ambient: Option<Sound>,
-    sfx: Vec<Option<Sound>>,
+    engine: backend::Engine,
+    music: Option<backend::Handle>,
+    ambient: Option<backend::Handle>,
+    sfx: Vec<Option<backend::Handle>>,
     music_volume: f32,
     sfx_volume: f32,
 }
@@ -40,26 +812,41 @@ impl Audio {
     pub async fn new() -> Self {
         let music_samples = make_music();
         let ambient_samples = make_ambient();
+        // Keep this array in Sfx discriminant order and let the compiler check
+        // that every slot is filled.
+        let sfx_samples: [Vec<f32>; SFX_COUNT] = [
+            make_phaser(),
+            make_dalek_shot(),
+            make_explosion(),
+            make_hit(),
+            make_hurt(),
+            make_pickup(),
+            make_ui_move(),
+            make_ui_select(),
+            make_ui_back(),
+            make_klaxon(),
+            make_dalek_voice(),
+            make_spawn(),
+            make_heartbeat(),
+            make_victory(),
+            make_ricochet(),
+            make_tribble_coo(),
+        ];
+
+        // Generate everything before starting the mixer thread so synthesis
+        // cannot stall the audio device during startup.
+        let mut engine = backend::Engine::new();
         let mut sfx = Vec::with_capacity(SFX_COUNT);
-        sfx.push(load_wav(&make_phaser()).await);
-        sfx.push(load_wav(&make_dalek_shot()).await);
-        sfx.push(load_wav(&make_explosion()).await);
-        sfx.push(load_wav(&make_hit()).await);
-        sfx.push(load_wav(&make_hurt()).await);
-        sfx.push(load_wav(&make_pickup()).await);
-        sfx.push(load_wav(&make_ui_move()).await);
-        sfx.push(load_wav(&make_ui_select()).await);
-        sfx.push(load_wav(&make_ui_back()).await);
-        sfx.push(load_wav(&make_klaxon()).await);
-        sfx.push(load_wav(&make_dalek_voice()).await);
-        sfx.push(load_wav(&make_spawn()).await);
-        sfx.push(load_wav(&make_heartbeat()).await);
-        sfx.push(load_wav(&make_victory()).await);
-        sfx.push(load_wav(&make_ricochet()).await);
-        sfx.push(load_wav(&make_tribble_coo()).await);
+        for samples in &sfx_samples {
+            sfx.push(engine.load(samples).await);
+        }
+        let music = engine.load(&music_samples).await;
+        let ambient = engine.load(&ambient_samples).await;
+        debug_assert_eq!(sfx.len(), SFX_COUNT);
         Self {
-            music: load_wav(&music_samples).await,
-            ambient: load_wav(&ambient_samples).await,
+            engine,
+            music,
+            ambient,
             sfx,
             music_volume: 0.6,
             sfx_volume: 0.8,
@@ -69,37 +856,25 @@ impl Audio {
     pub fn start(&mut self, music_volume: f32) {
         self.set_music_volume(music_volume);
         if let Some(m) = &self.music {
-            play_sound(
-                m,
-                PlaySoundParams {
-                    looped: true,
-                    volume: self.music_volume * 0.48,
-                },
-            );
+            self.engine.play(m, true, self.music_volume * 0.48);
         }
         if let Some(a) = &self.ambient {
-            play_sound(
-                a,
-                PlaySoundParams {
-                    looped: true,
-                    volume: self.music_volume * 0.20,
-                },
-            );
+            self.engine.play(a, true, self.music_volume * 0.20);
         }
     }
 
     pub fn set_music_volume(&mut self, v: f32) {
-        self.music_volume = v.clamp(0.0, 1.0);
+        self.music_volume = sanitize_volume(v);
         if let Some(m) = &self.music {
-            set_sound_volume(m, self.music_volume * 0.48);
+            self.engine.set_volume(m, self.music_volume * 0.48);
         }
         if let Some(a) = &self.ambient {
-            set_sound_volume(a, self.music_volume * 0.20);
+            self.engine.set_volume(a, self.music_volume * 0.20);
         }
     }
 
     pub fn set_sfx_volume(&mut self, v: f32) {
-        self.sfx_volume = v.clamp(0.0, 1.0);
+        self.sfx_volume = sanitize_volume(v);
     }
 
     pub fn play(&self, sfx: Sfx) {
@@ -111,27 +886,21 @@ impl Audio {
             return;
         }
         if let Some(Some(s)) = self.sfx.get(sfx as usize) {
-            let volume = (self.sfx_volume * scale).clamp(0.0, 1.0);
-            play_sound(
-                s,
-                PlaySoundParams {
-                    looped: false,
-                    volume,
-                },
-            );
+            let volume = sanitize_volume(self.sfx_volume * scale);
+            if volume > 0.0 {
+                self.engine.play(s, false, volume);
+            }
         }
     }
 }
 
-async fn load_wav(samples: &[f32]) -> Option<Sound> {
-    let data = wav_bytes(samples);
-    load_sound_from_bytes(&data).await.ok()
-}
-
 fn wav_bytes(samples: &[f32]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(44 + samples.len() * 2);
+    let data_len = samples.len().saturating_mul(2);
+    let riff_len = (36usize.saturating_add(data_len)).min(u32::MAX as usize) as u32;
+    let data_len = data_len.min(u32::MAX as usize) as u32;
+    let mut out = Vec::with_capacity(44 + data_len as usize);
     out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&((36 + samples.len() * 2) as u32).to_le_bytes());
+    out.extend_from_slice(&riff_len.to_le_bytes());
     out.extend_from_slice(b"WAVEfmt ");
     out.extend_from_slice(&16u32.to_le_bytes());
     out.extend_from_slice(&1u16.to_le_bytes());
@@ -141,8 +910,9 @@ fn wav_bytes(samples: &[f32]) -> Vec<u8> {
     out.extend_from_slice(&2u16.to_le_bytes());
     out.extend_from_slice(&16u16.to_le_bytes());
     out.extend_from_slice(b"data");
-    out.extend_from_slice(&((samples.len() * 2) as u32).to_le_bytes());
+    out.extend_from_slice(&data_len.to_le_bytes());
     for s in samples {
+        let s = if s.is_finite() { *s } else { 0.0 };
         let v = (s.clamp(-1.0, 1.0) * 32767.0) as i16;
         out.extend_from_slice(&v.to_le_bytes());
     }
@@ -177,7 +947,15 @@ fn add_at(buf: &mut [f32], idx: usize, v: f32) {
 }
 
 fn wrap_idx(start: f32, offset: usize, len: usize) -> usize {
-    ((start * SR) as usize + offset) % len
+    if len == 0 {
+        return 0;
+    }
+    let base = if start.is_finite() {
+        (start * SR) as usize
+    } else {
+        0
+    };
+    base.wrapping_add(offset) % len
 }
 
 struct Noise(u32);
@@ -843,4 +1621,133 @@ pub fn dump_audio(dir: &str) -> std::io::Result<()> {
         fs::write(format!("{dir}/{name}.wav"), wav_bytes(&samples))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn assert_procedural(name: &str, samples: &[f32], seconds: f32) {
+        assert!(!samples.is_empty(), "{name} is empty");
+        assert_eq!(
+            samples.len(),
+            (seconds * SR) as usize,
+            "{name} has the wrong length"
+        );
+        let mut peak = 0.0f32;
+        for (i, sample) in samples.iter().enumerate() {
+            assert!(sample.is_finite(), "{name} has a non-finite sample at {i}");
+            let magnitude = sample.abs();
+            assert!(magnitude <= 4.0, "{name} sample {i} is too hot: {sample}");
+            peak = peak.max(magnitude);
+        }
+        assert!(peak > 1e-4, "{name} is silent");
+    }
+
+    #[test]
+    fn sfx_enum_matches_discriminants() {
+        assert_eq!(Sfx::Phaser as usize, 0);
+        assert_eq!(Sfx::Tribble as usize, SFX_COUNT - 1);
+    }
+
+    #[test]
+    fn wav_header_and_payload_are_valid() {
+        let samples = [
+            0.0,
+            0.5,
+            -0.5,
+            1.0,
+            -1.0,
+            2.0,
+            -2.0,
+            f32::NAN,
+            f32::INFINITY,
+        ];
+        let bytes = wav_bytes(&samples);
+        assert_eq!(&bytes[0..4], b"RIFF");
+        assert_eq!(&bytes[8..12], b"WAVE");
+        assert_eq!(&bytes[12..16], b"fmt ");
+        assert_eq!(&bytes[36..40], b"data");
+        assert_eq!(
+            u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize,
+            36 + samples.len() * 2
+        );
+        assert_eq!(u32::from_le_bytes(bytes[16..20].try_into().unwrap()), 16);
+        assert_eq!(u16::from_le_bytes(bytes[20..22].try_into().unwrap()), 1);
+        assert_eq!(u16::from_le_bytes(bytes[22..24].try_into().unwrap()), 1);
+        assert_eq!(
+            u32::from_le_bytes(bytes[24..28].try_into().unwrap()),
+            SR as u32
+        );
+        assert_eq!(
+            u32::from_le_bytes(bytes[28..32].try_into().unwrap()),
+            SR as u32 * 2
+        );
+        assert_eq!(u16::from_le_bytes(bytes[32..34].try_into().unwrap()), 2);
+        assert_eq!(u16::from_le_bytes(bytes[34..36].try_into().unwrap()), 16);
+        assert_eq!(
+            u32::from_le_bytes(bytes[40..44].try_into().unwrap()) as usize,
+            samples.len() * 2
+        );
+        assert_eq!(bytes.len(), 44 + samples.len() * 2);
+
+        let decoded: Vec<i16> = bytes[44..]
+            .chunks(2)
+            .map(|chunk| i16::from_le_bytes([chunk[0], chunk[1]]))
+            .collect();
+        assert_eq!(
+            decoded,
+            vec![0, 16383, -16383, 32767, -32767, 32767, -32767, 0, 0]
+        );
+
+        let empty = wav_bytes(&[]);
+        assert_eq!(empty.len(), 44);
+        assert_eq!(u32::from_le_bytes(empty[4..8].try_into().unwrap()), 36);
+        assert_eq!(u32::from_le_bytes(empty[40..44].try_into().unwrap()), 0);
+    }
+
+    #[test]
+    fn sample_math_handles_empty_and_wrapped_buffers() {
+        let mut empty: [f32; 0] = [];
+        add_at(&mut empty, 7, 1.0);
+        assert_eq!(wrap_idx(1.0, 7, 0), 0);
+
+        let mut buffer = [0.0f32; 4];
+        add_at(&mut buffer, 6, 0.5);
+        assert_eq!(buffer[2], 0.5);
+    }
+
+    #[test]
+    fn all_sfx_buffers_are_finite_and_reasonably_sized() {
+        assert_procedural("phaser", &make_phaser(), 0.34);
+        assert_procedural("dalek shot", &make_dalek_shot(), 0.32);
+        assert_procedural("explosion", &make_explosion(), 1.15);
+        assert_procedural("hit", &make_hit(), 0.12);
+        assert_procedural("hurt", &make_hurt(), 0.40);
+        assert_procedural("pickup", &make_pickup(), 0.65);
+        assert_procedural("ui move", &make_ui_move(), 0.055);
+        assert_procedural("ui select", &make_ui_select(), 0.18);
+        assert_procedural("ui back", &make_ui_back(), 0.16);
+        assert_procedural("klaxon", &make_klaxon(), 1.80);
+        assert_procedural("dalek voice", &make_dalek_voice(), 1.70);
+        assert_procedural("spawn", &make_spawn(), 0.85);
+        assert_procedural("heartbeat", &make_heartbeat(), 0.85);
+        assert_procedural("victory", &make_victory(), 2.80);
+        assert_procedural("ricochet", &make_ricochet(), 0.22);
+        assert_procedural("tribble", &make_tribble_coo(), 0.60);
+    }
+
+    #[test]
+    fn music_and_ambient_loop_buffers_are_valid() {
+        let music = make_music();
+        assert_procedural("music", &music, 19.2);
+        assert!(music[0].abs() < 1e-3, "music loop start is not faded");
+        assert!(
+            music[music.len() - 1].abs() < 1e-6,
+            "music loop end is not faded"
+        );
+
+        let ambient = make_ambient();
+        assert_procedural("ambient", &ambient, 12.0);
+    }
 }
