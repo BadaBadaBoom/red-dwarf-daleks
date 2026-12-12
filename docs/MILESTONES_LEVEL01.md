@@ -86,7 +86,7 @@ Current verification for the redesign:
 - Static deck: **28,496 triangles**, 243 obstacle AABBs and 90 glow billboards;
   style accents stay inside the +4k triangle / +48 glow test budget.
 - Performance (1600×900 window, `RD_RENDER_SCALE=0.8` = 1280×720 scene target,
-  940MX, vsync off): Original 43/84/104, Doom 46/89/100, Portal 41/78/103 FPS
+  940MX, vsync off): Original 52/90/104, Doom 48/74/105, Portal 53/77/102 FPS
   (min/median/max). See `docs/PERFORMANCE.md`.
 - Screenshots: nine HUD-free room shots per style plus a HUD gameplay shot,
   captured by `RD_CHANNEL01_SHOTS`.

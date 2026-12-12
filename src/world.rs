@@ -7294,6 +7294,14 @@ impl DieselDeckBuild {
             vec3(2.4, 1.1, 1.0),
             rng.usize(3) as u8,
         );
+        // A central pallet breaks the old straight spawn-to-arch lane.
+        place_crate(
+            &mut self.crates,
+            &mut self.obstacles,
+            vec3(0.0, 0.0, 17.0),
+            vec3(1.8, 1.0, 1.0),
+            rng.usize(3) as u8,
+        );
         // Low cover in the aisle; the central spawn-to-door lane stays clear.
         for (x, z, sx, sz, sy) in [
             (-3.4f32, 18.5f32, 1.15f32, 0.9f32, 0.85f32),
@@ -12943,7 +12951,8 @@ mod tests {
         // route here proves the walkthrough path itself is not pinched.
         const ROUTE: [Vec3; 21] = [
             vec3(0.0, 0.0, 18.0),
-            vec3(0.0, 0.0, 15.0),
+            vec3(1.6, 0.0, 18.0),
+            vec3(1.6, 0.0, 14.7),
             vec3(-7.4, 0.0, 16.5),
             vec3(-15.0, 0.0, 16.5),
             vec3(-15.8, 0.0, 12.2),
@@ -12951,7 +12960,6 @@ mod tests {
             vec3(-18.0, 0.0, -2.0),
             vec3(-11.5, 0.0, -2.5),
             vec3(-7.4, 0.0, -4.5),
-            vec3(-3.5, 0.0, -4.2),
             vec3(0.0, 0.0, -4.2),
             vec3(3.2, 0.0, -4.2),
             vec3(3.2, 0.0, -10.4),

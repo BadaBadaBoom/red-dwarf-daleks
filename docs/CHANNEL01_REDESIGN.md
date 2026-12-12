@@ -443,8 +443,8 @@ contract and the 60 FPS target while keeping the authored fantasy readable.
 - Layout: 28,496 triangles, 243 obstacle AABBs, 90 glows; all 15 secrets
   reachable through the layered step/catwalk flood fill.
 - Performance: 1600×900 window with `RD_RENDER_SCALE=0.8` (1280×720 3D target),
-  NVIDIA 940MX, vsync off, god autoplay. Final runs: Original 43/84/104,
-  Doom 46/89/100, Portal 41/78/103 FPS (min/median/max). This is the documented
+  NVIDIA 940MX, vsync off, god autoplay. Final runs: Original 52/90/104,
+  Doom 48/74/105, Portal 53/77/102 FPS (min/median/max). This is the documented
   compromise: median target met, worst-case boss transitions can dip into the
   40s on the 940MX. Drop render scale to 0.7 for more headroom.
 - Screenshots: `channel01_cargo`, `cargo_claw`, `cargo_gantry`, `bunk`,

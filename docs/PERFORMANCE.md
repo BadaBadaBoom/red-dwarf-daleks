@@ -150,12 +150,12 @@ reality door) measured:
 
 | Style | FPS min / median / max |
 |---|---|
-| Original | 43 / 84 / 104 |
-| Doom Tech Base | 46 / 89 / 100 |
-| Portal Test Chamber | 41 / 78 / 103 |
+| Original | 52 / 90 / 104 |
+| Doom Tech Base | 48 / 74 / 105 |
+| Portal Test Chamber | 53 / 77 / 102 |
 
 The medians are above 60 in every style and the final all-style run held
-78–89 FPS medians. The minima are boss-transition bursts with several rigged
+74–90 FPS medians. The minima are boss-transition bursts with several rigged
 enemies and particle effects; on this 2 GB 940MX they can dip into the 40s
 during a bad burst, so the frame-time target is documented as **median 60+**,
 with `RD_RENDER_SCALE=0.7` available for a locked-60 worst-case profile. GPU
