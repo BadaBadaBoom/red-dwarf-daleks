@@ -1,17 +1,23 @@
 #!/usr/bin/env python3
 """Build the Red Dwarf humanoid and boss guards.
 
-Three characters, each as a single-mesh HD and LOD asset:
+Three characters as HD and LOD assets:
     rd_simulant     heavy armoured mercenary with a blocky shotgun
-    rd_wax_droid    Waxworld assassin in a suit with a blade
+    rd_wax_droid    Waxworld assassin in a suit with a blade (single mesh)
     rd_inquisitor   towering robed judge with staff, chains and halo
+
+The Simulant and Inquisitor are exported as named rigid parts in one OBJ so
+the game can animate walking, aim and weapon recoil:
+    torso, head, arm_l, arm_r, gun, leg_l, leg_r (, pelvis)
+The Wax Droid keeps its single-mesh export because its blade is rigid with
+the right arm.
 
 Blender convention here:
     +X = model right, -Y = facing direction, +Z = up.
 The OBJ is exported with Blender's forward=-Z / up=+Y mapping, which turns
 this into the game convention: facing +Z, up +Y, right +X. The origin is at
-the feet, centred in X/Y. The whole mesh is animated by the game, so every
-asset is one `o <stem>` object.
+the feet, centred in X/Y. Every part is exported at its authored world-space
+position; the parts are not re-centred independently.
 
 Run:
     RD_GUARDS_NO_RENDER=1 blender --background --python tools/build_rd_guards.py
@@ -113,6 +119,59 @@ ALL_PARTS = []
 COMPONENT_STATS = []
 LOW_POLY = False
 CURRENT_PART = "body"
+LAST_SNAP_Z = 0.0
+
+# Rigid-part exports. Part names are the exact `o <name>` names in the OBJ and
+# are also the values stored in each primitive's `rd_guard_part` property.
+MULTIPART_PARTS = {
+    "rd_simulant": (
+        "torso", "head", "arm_l", "arm_r", "gun", "leg_l", "leg_r", "pelvis",
+    ),
+    "rd_inquisitor": (
+        "torso", "head", "arm_l", "arm_r", "gun", "leg_l", "leg_r", "pelvis",
+    ),
+}
+
+# Joint pivots in Blender model space (x right, y back, z up), taken from the
+# authored limb roots. They are converted to game axes after the feet snap.
+MULTIPART_PIVOTS = {
+    "rd_simulant": {
+        "hip_l":      (-0.152, 0.000, 1.000),
+        "hip_r":      (0.152, 0.000, 1.000),
+        "shoulder_l": (-0.370, -0.010, 1.475),
+        "shoulder_r": (0.370, -0.010, 1.475),
+        "neck":       (0.000, 0.005, 1.620),
+        # Underside of the trigger hand, at the top of the authored gun_grip
+        # box (its geometric centre is 1.065 m up, 0.325 m forward).
+        "gun_grip":   (0.065, -0.300, 1.141),
+    },
+    "rd_inquisitor": {
+        # The robe hides the hip sockets; these sit on the hip-chain belt line
+        # above the boots, at the robe's leg spacing.
+        "hip_l":      (-0.140, 0.000, 1.390),
+        "hip_r":      (0.140, 0.000, 1.390),
+        "shoulder_l": (-0.470, 0.000, 1.855),
+        "shoulder_r": (0.470, 0.000, 1.855),
+        # Neck base just under the hood, inside the collar ring.
+        "neck":       (0.000, 0.010, 1.800),
+        "gun_grip":   (0.535, -0.145, 1.300),
+    },
+}
+
+# Combined game-space bbox of the pre-multipart assets. Splitting is purely a
+# grouping operation, so these must not move.
+EXPECTED_OBJ_BBOX = {
+    "rd_simulant_hd": (-0.548065, 0.548065, 0.000000, 2.120565,
+                       -0.216107, 0.855000),
+    "rd_simulant_lod": (-0.535000, 0.535000, 0.000000, 2.120565,
+                        -0.216107, 0.820000),
+    "rd_inquisitor_hd": (-0.685000, 0.850000, 0.000000, 2.700703,
+                         -0.468958, 0.380172),
+    "rd_inquisitor_lod": (-0.685923, 0.850000, 0.000000, 2.700703,
+                          -0.421212, 0.371060),
+}
+BBOX_TOL = 1e-4
+
 
 
 def make_materials(defs):
@@ -454,8 +513,8 @@ SIM_TORSO = [
 
 def build_simulant(lod=False):
     seg = 12 if lod else 24
-    set_part("legs")
     for side in (-1, 1):
+        set_part("leg_l" if side < 0 else "leg_r")
         sx = side * 0.155
         # boots
         add_box("sole", (sx, -0.065, 0.032), (0.202, 0.345, 0.064),
@@ -650,8 +709,8 @@ def build_simulant(lod=False):
                      "rd_simulant_armour", offset=0.026,
                      thickness=0.010, subsurf=0)
 
-    # shoulders
-    set_part("shoulder")
+    # shoulders (rigid with the torso; the arms pivot underneath)
+    set_part("torso")
     for side in (-1, 1):
         sx = side * 0.355
         add_sphere("pauldron_core", (sx, 0.000, 1.505),
@@ -730,9 +789,10 @@ def build_simulant(lod=False):
                   (0.205, -0.292, 1.165)],
                  0.010, "rd_simulant_metal", sides=6)
 
-    # hands
+    # hands (keep each hand with its own arm)
     for side, wrist, grip in ((-1, l_wr, "support"),
                               (1, r_wr, "trigger")):
+        set_part("arm_l" if side < 0 else "arm_r")
         hx, hy, hz = wrist
         add_sphere("hand", (hx - 0.040, hy - 0.038, hz - 0.005),
                    (0.056, 0.060, 0.050), "rd_simulant_skin",
@@ -1184,20 +1244,28 @@ INQ_ROBE = [
 def build_inquisitor(lod=False):
     seg = 14 if lod else 32
     seg_s = 14 if lod else 24
-    set_part("robe")
+    set_part("torso")
     add_loft("robe", INQ_ROBE, "rd_inquisitor_robe", segments=seg,
              subsurf=0 if lod else 1, close_bottom=True, close_top=False)
     add_torus("robe_hem", (0.0, 0.012, 0.058), 0.360, 0.025,
               "rd_inquisitor_armour", scale=(1.0, 0.81, 1.0),
               major_segments=seg, minor_segments=6)
-    # heavy boots just visible below the robe
+    # heavy boots just visible below the robe; the robe itself stays with the
+    # torso so the long skirt does not tear apart when the torso twists.
     for side in (-1, 1):
+        set_part("leg_l" if side < 0 else "leg_r")
         add_box("boot", (side * 0.135, -0.070, 0.060),
                 (0.190, 0.300, 0.120), "rd_inquisitor_armour",
                 bevel=0.018, bevel_segments=2 if lod else 3, split=None)
         add_box("boot_toe", (side * 0.135, -0.195, 0.052),
                 (0.170, 0.100, 0.090),
                 "rd_inquisitor_armour_light", bevel=0.010, split=None)
+    # Small rigid hip section for the rig root. It sits inside the closed robe
+    # and is never visible; the robe itself stays with the torso.
+    set_part("pelvis")
+    add_box("pelvis_core", (0.0, 0.000, 1.300), (0.300, 0.180, 0.180),
+            "rd_inquisitor_dark", bevel=0.0, smooth=False, split=None)
+    set_part("torso")
     # front robe panel and vertical folds
     front = [-0.48 + 0.96 * i / 6.0 for i in range(7)]
     add_curved_panel("robe_panel", INQ_ROBE, [0.170, 0.420, 0.700, 0.990,
@@ -1244,8 +1312,8 @@ def build_inquisitor(lod=False):
               "rd_inquisitor_staff", scale=(1.0, 0.82, 1.0),
               major_segments=seg, minor_segments=6)
 
-    # broad shoulder armour
-    set_part("shoulders")
+    # broad shoulder armour (rigid with the torso)
+    set_part("torso")
     for side in (-1, 1):
         sx = side * 0.455
         add_sphere("pauldron_core", (sx, 0.010, 1.885),
@@ -1334,8 +1402,8 @@ def build_inquisitor(lod=False):
                        0.012, 0.008,
                        "rd_inquisitor_dark")
 
-    # staff / gavel of judgement
-    set_part("staff")
+    # staff / gavel of judgement (the gun hand weapon)
+    set_part("gun")
     sx, sy = 0.535, -0.145
     add_cone_between("staff_shaft", (sx, sy, 0.060), (sx, sy, 2.430),
                      0.028, 0.026, "rd_inquisitor_staff",
@@ -1370,7 +1438,7 @@ def build_inquisitor(lod=False):
                      segments=10)
 
     # hood and head
-    set_part("hood")
+    set_part("head")
     hood_rings = [
         (0.0, 0.020, 1.760, 0.330, 0.255),
         (0.0, 0.025, 1.920, 0.315, 0.245),
@@ -1419,8 +1487,8 @@ def build_inquisitor(lod=False):
     add_box("mouth_grille", (0.0, -0.150, 2.020), (0.120, 0.024, 0.050),
             "rd_inquisitor_armour_light", bevel=0.005, split=None)
 
-    # time-loop halo behind the shoulders
-    set_part("halo")
+    # time-loop halo behind the shoulders (rigid with the torso)
+    set_part("torso")
     hz = 2.080
     hy = 0.315
     add_torus("halo_ring", (0.0, hy, hz), 0.585, 0.030,
@@ -1444,8 +1512,8 @@ def build_inquisitor(lod=False):
                   "rd_inquisitor_armour", rot=(D(90), 0, D(11)),
                   major_segments=32, minor_segments=5)
 
-    # chains: one across the chest, one hanging from the belt
-    set_part("chains")
+    # chains: one across the chest, one hanging from the belt (torso)
+    set_part("torso")
     add_chain("chest_chain",
               [(-0.455, -0.175, 1.865), (-0.250, -0.270, 1.660),
                (0.000, -0.300, 1.520), (0.260, -0.265, 1.570),
@@ -1513,7 +1581,10 @@ def build_model(stem, lod):
         build_wax_droid(lod=lod)
     else:
         build_inquisitor(lod=lod)
-    return finalize_model(stem + ("_lod" if lod else "_hd"))
+    name = stem + ("_lod" if lod else "_hd")
+    if stem in MULTIPART_PARTS:
+        return finalize_multipart_model(name, stem)
+    return finalize_model(name)
 
 
 def collect_component_stats(z_offset=0.0):
@@ -1569,6 +1640,74 @@ def finalize_model(name):
     for p in obj.data.polygons:
         p.use_smooth = True
     return obj
+
+
+def finalize_multipart_model(name, stem):
+    """Join primitives by rd_guard_part and snap every part to the floor."""
+    global LAST_SNAP_Z
+    if not ALL_PARTS:
+        raise RuntimeError(f"{name}: no geometry")
+    expected = MULTIPART_PARTS[stem]
+    min_z = min(v.co.z for obj in ALL_PARTS for v in obj.data.vertices)
+    LAST_SNAP_Z = min_z
+    COMPONENT_STATS.clear()
+    COMPONENT_STATS.extend(collect_component_stats(-min_z))
+
+    groups = {}
+    for obj in ALL_PARTS:
+        tag = obj.get("rd_guard_part")
+        if tag not in expected:
+            raise RuntimeError(f"{name}: {obj.name} has invalid part tag "
+                               f"{tag!r}")
+        groups.setdefault(tag, []).append(obj)
+    missing = [tag for tag in expected if not groups.get(tag)]
+    if missing:
+        raise RuntimeError(f"{name}: missing part(s) {missing}")
+
+    parts = []
+    for tag in expected:
+        objs = groups[tag]
+        bpy.ops.object.select_all(action="DESELECT")
+        for o in objs:
+            o.select_set(True)
+        active = objs[0]
+        bpy.context.view_layer.objects.active = active
+        if len(objs) > 1:
+            bpy.ops.object.join()
+            obj = bpy.context.object
+        else:
+            obj = active
+        obj.name = tag
+        obj.data.name = tag
+        bpy.ops.object.transform_apply(location=True, rotation=True,
+                                       scale=True)
+        obj.select_set(False)
+        parts.append(obj)
+
+    # Shift every part by the same feet offset. Parts keep their authored
+    # world-space positions relative to one another; none is re-centred.
+    for obj in parts:
+        if not obj.data.polygons:
+            raise RuntimeError(f"{name}: part {obj.name} has no faces")
+        for v in obj.data.vertices:
+            v.co.z -= min_z
+        obj.location = (0.0, 0.0, 0.0)
+        obj.rotation_euler = (0.0, 0.0, 0.0)
+        obj.scale = (1.0, 1.0, 1.0)
+        for p in obj.data.polygons:
+            p.use_smooth = True
+    return parts
+
+
+def game_pivot(blender_point, snap_z):
+    """Blender (x right, y back, z up) -> game (x right, y up, z forward)."""
+    x, y, z = blender_point
+    return (x + 0.0, (z - snap_z) + 0.0, (-y) + 0.0)
+
+
+def part_game_pivots(stem):
+    return {name: game_pivot(p, LAST_SNAP_Z)
+            for name, p in MULTIPART_PIVOTS[stem].items()}
 
 
 def component_stats():
@@ -1637,6 +1776,115 @@ def verify_model(stem, obj, lod):
     }
 
 
+def verify_multipart_model(stem, parts, lod):
+    key = "lod" if lod else "hd"
+    full = stem + "_" + key
+    spec = MODEL_DEFS[stem]
+    tri_lo, tri_hi = spec["tris"][key]
+    expected = MULTIPART_PARTS[stem]
+    names = [p.name for p in parts]
+    if names != list(expected):
+        raise RuntimeError(f"{full}: part order/name mismatch {names} != "
+                           f"{list(expected)}")
+    if len(set(names)) != len(names):
+        raise RuntimeError(f"{full}: duplicate part names {names}")
+
+    lines = [f"=== {full} ===",
+             f"  parts: {len(parts)}  names: {', '.join(names)}",
+             f"  {'part':<10} {'tris':>6} {'verts':>6}  "
+             f"bbox game x / y / z (min..max)"]
+    total_tris = 0
+    total_verts = 0
+    whole = [float("inf"), float("-inf"), float("inf"), float("-inf"),
+             float("inf"), float("-inf")]
+    used_mats = set()
+    for part in parts:
+        bb = game_bbox(part)
+        tris = mesh_tris(part)
+        verts = len(part.data.vertices)
+        total_tris += tris
+        total_verts += verts
+        for i in range(0, 6, 2):
+            whole[i] = min(whole[i], bb[i])
+            whole[i + 1] = max(whole[i + 1], bb[i + 1])
+        used_mats.update(part.data.materials[p.material_index].name
+                         for p in part.data.polygons)
+        lines.append(
+            f"  {part.name:<10} {tris:>6} {verts:>6}  "
+            f"x {bb[0]:+.4f}..{bb[1]:+.4f}  "
+            f"y {bb[2]:+.4f}..{bb[3]:+.4f}  "
+            f"z {bb[4]:+.4f}..{bb[5]:+.4f}")
+        if tris <= 0:
+            raise RuntimeError(f"{full}/{part.name}: no triangles")
+        if verts >= 65535:
+            raise RuntimeError(f"{full}/{part.name}: {verts} verts exceed u16")
+
+    height = whole[3] - whole[2]
+    lines.append(f"  combined: {total_tris} tris, {total_verts} verts, "
+                 f"height {height:.4f} m")
+    lines.append(f"  bbox game x {whole[0]:+.4f}..{whole[1]:+.4f}  "
+                 f"y {whole[2]:+.4f}..{whole[3]:+.4f}  "
+                 f"z {whole[4]:+.4f}..{whole[5]:+.4f}")
+    lines.append(f"  materials: {', '.join(sorted(used_mats))}")
+
+    expected_mats = set(spec["mats"])
+    if used_mats != expected_mats:
+        raise RuntimeError(f"{full}: used materials {sorted(used_mats)} != "
+                           f"{sorted(expected_mats)}")
+    if total_tris < tri_lo or total_tris > tri_hi:
+        raise RuntimeError(f"{full}: {total_tris} tris outside "
+                           f"{tri_lo}..{tri_hi}")
+    if total_verts >= 65535:
+        raise RuntimeError(f"{full}: {total_verts} verts exceed u16")
+    if abs(whole[2]) > 1e-4:
+        raise RuntimeError(f"{full}: min y {whole[2]:.6f}, expected 0")
+    if not (spec["height"][0] <= height <= spec["height"][1]):
+        raise RuntimeError(f"{full}: height {height:.3f} outside "
+                           f"{spec['height']}")
+    if not (spec["x"][0] <= whole[0] and whole[1] <= spec["x"][1]):
+        raise RuntimeError(f"{full}: x bbox "
+                           f"{whole[0]:.3f}..{whole[1]:.3f}")
+    if not (spec["z"][0] <= whole[4] and whole[5] <= spec["z"][1]):
+        raise RuntimeError(f"{full}: z bbox "
+                           f"{whole[4]:.3f}..{whole[5]:.3f}")
+
+    expected_bb = EXPECTED_OBJ_BBOX[full]
+    if any(abs(whole[i] - expected_bb[i]) > BBOX_TOL for i in range(6)):
+        raise RuntimeError(f"{full}: combined bbox moved: "
+                           f"{tuple(round(v, 6) for v in whole)} != "
+                           f"{expected_bb}")
+
+    pivots = part_game_pivots(stem)
+    lines.append("  joint pivots (game x right / y up / z forward):")
+    for name in ("hip_l", "hip_r", "shoulder_l", "shoulder_r",
+                 "neck", "gun_grip"):
+        p = pivots[name]
+        lines.append(f"    {name:<10} ({p[0]:+.4f}, {p[1]:+.4f}, "
+                     f"{p[2]:+.4f})")
+    if stem == "rd_inquisitor":
+        lines.append("  note: robe, shoulder pads, halo and chains are in "
+                     "torso; leg_l/leg_r are the boots below the robe; "
+                     "pelvis is a hidden hip block.")
+    elif stem == "rd_simulant":
+        lines.append("  note: shoulder pads are in torso; the left hand is "
+                     "in arm_l and the right hand is in arm_r.")
+    lines.append("")
+    for line in lines:
+        print(line)
+    PART_REPORT_LINES.extend(lines)
+    write_parts_report()
+    return {
+        "stem": full,
+        "mesh_tris": total_tris,
+        "mesh_verts": total_verts,
+        "bbox": tuple(whole),
+        "height": height,
+        "parts": names,
+        "pivots": pivots,
+    }
+
+
+
 def write_canonical_mtl(path, title, defs):
     lines = [f"# {title} - canonical Red Dwarf guard palette",
              "# Kd values are the sRGB palette bytes / 255.",
@@ -1683,6 +1931,75 @@ def obj_stats(path):
     mn = [min(v[i] for v in verts) for i in range(3)]
     mx = [max(v[i] for v in verts) for i in range(3)]
     return len(verts), tris, ngons, mn, mx, mtls, objects
+
+
+def parse_obj_parts(path):
+    """Parse an exported OBJ into per-`o` part geometry in game axes."""
+    positions = []
+    parts = []
+    materials = []
+    ngons = 0
+    current = None
+    with open(path) as f:
+        for raw in f:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            fields = line.split()
+            tag = fields[0]
+            if tag == "v":
+                positions.append(tuple(float(x) for x in fields[1:4]))
+            elif tag == "o":
+                name = line.split(maxsplit=1)[1].strip()
+                current = {"name": name, "faces": [], "materials": []}
+                parts.append(current)
+            elif tag == "usemtl":
+                name = line.split(maxsplit=1)[1].strip()
+                if name not in materials:
+                    materials.append(name)
+                if current is not None and name not in current["materials"]:
+                    current["materials"].append(name)
+            elif tag == "f":
+                if current is None:
+                    current = {"name": "", "faces": [], "materials": []}
+                    parts.append(current)
+                face = []
+                for token in fields[1:]:
+                    vi = int(token.split("/")[0])
+                    if vi < 0:
+                        vi = len(positions) + vi
+                    else:
+                        vi -= 1
+                    if vi < 0 or vi >= len(positions):
+                        raise RuntimeError(f"{path}: bad face index {vi}")
+                    face.append(vi)
+                if len(face) < 3:
+                    continue
+                if len(face) != 3:
+                    ngons += 1
+                current["faces"].append(face)
+
+    stats = []
+    for part in parts:
+        used = sorted({i for face in part["faces"] for i in face})
+        if not used:
+            stats.append({"name": part["name"], "tris": 0, "verts": 0,
+                          "bbox": None, "materials": part["materials"]})
+            continue
+        xs = [positions[i][0] for i in used]
+        ys = [positions[i][1] for i in used]
+        zs = [positions[i][2] for i in used]
+        tris = sum(len(face) - 2 for face in part["faces"])
+        stats.append({
+            "name": part["name"],
+            "tris": tris,
+            "verts": len(used),
+            "bbox": (min(xs), max(xs), min(ys), max(ys),
+                     min(zs), max(zs)),
+            "materials": part["materials"],
+        })
+    return positions, stats, materials, ngons
+
 
 
 def export_model(obj, stem, title):
@@ -1753,6 +2070,160 @@ def export_model(obj, stem, title):
     }
 
 
+def mtl_material_names(path):
+    names = []
+    with open(path) as f:
+        for line in f:
+            if line.startswith("newmtl "):
+                names.append(line.split(maxsplit=1)[1].strip())
+    return names
+
+
+def export_multipart_model(parts, stem, title):
+    out_obj = os.path.join(ASSET_DIR, stem + ".obj")
+    out_mtl = os.path.join(ASSET_DIR, stem + ".mtl")
+    model_stem = stem.rsplit("_", 1)[0]
+    expected_names = list(MULTIPART_PARTS[model_stem])
+    expected_mats = list(MODEL_DEFS[model_stem]["mats"])
+    tri_lo, tri_hi = MODEL_DEFS[model_stem]["tris"][
+        "lod" if stem.endswith("_lod") else "hd"]
+
+    bpy.ops.object.select_all(action="DESELECT")
+    for obj in parts:
+        obj.select_set(True)
+    bpy.context.view_layer.objects.active = parts[0]
+    bpy.ops.wm.obj_export(
+        filepath=out_obj,
+        export_selected_objects=True,
+        forward_axis="NEGATIVE_Z",
+        up_axis="Y",
+        apply_modifiers=True,
+        apply_transform=True,
+        export_triangulated_mesh=True,
+        export_normals=True,
+        export_uv=False,
+        export_colors=False,
+        export_materials=True,
+        # False writes one `o <object>` block; True would collapse the object
+        # separation into `g` lines, which the game cannot use.
+        export_object_groups=False,
+        export_material_groups=True,
+        path_mode="AUTO",
+    )
+    write_canonical_mtl(out_mtl, title, MODEL_DEFS[model_stem]["mats"])
+
+    positions, part_stats, mtls, ngons = parse_obj_parts(out_obj)
+    names = [p["name"] for p in part_stats]
+    if len(names) != len(expected_names):
+        raise RuntimeError(f"{stem}: exported {len(names)} objects, expected "
+                           f"{len(expected_names)}: {names}")
+    if sorted(names) != sorted(expected_names):
+        raise RuntimeError(f"{stem}: OBJ objects {names} != {expected_names}")
+    if len(set(names)) != len(names):
+        raise RuntimeError(f"{stem}: duplicate exported objects {names}")
+    if any(n.endswith(tuple(f".{i:03d}" for i in range(1, 10)))
+           for n in names):
+        raise RuntimeError(f"{stem}: exported object name has a suffix: "
+                           f"{names}")
+    if ngons:
+        raise RuntimeError(f"{stem}: {ngons} non-triangle faces")
+    nv = len(positions)
+    nt = sum(p["tris"] for p in part_stats)
+    if nv >= 65535:
+        raise RuntimeError(f"{stem}: exported {nv} verts exceeds u16")
+    for p in part_stats:
+        if p["verts"] <= 0 or p["tris"] <= 0:
+            raise RuntimeError(f"{stem}/{p['name']}: empty part")
+        if p["verts"] >= 65535:
+            raise RuntimeError(f"{stem}/{p['name']}: {p['verts']} verts "
+                               f"exceeds u16")
+    if nt < tri_lo or nt > tri_hi:
+        raise RuntimeError(f"{stem}: {nt} tris outside {tri_lo}..{tri_hi}")
+
+    mn = [min(pos[i] for pos in positions) for i in range(3)]
+    mx = [max(pos[i] for pos in positions) for i in range(3)]
+    if abs(mn[1]) > 1e-4:
+        raise RuntimeError(f"{stem}: exported min Y {mn[1]:.6f}")
+    expected_bb = EXPECTED_OBJ_BBOX[stem]
+    actual_bb = (mn[0], mx[0], mn[1], mx[1], mn[2], mx[2])
+    if any(abs(actual_bb[i] - expected_bb[i]) > BBOX_TOL
+           for i in range(6)):
+        raise RuntimeError(f"{stem}: exported bbox moved: "
+                           f"{tuple(round(v, 6) for v in actual_bb)} != "
+                           f"{expected_bb}")
+
+    if sorted(mtls) != sorted(expected_mats):
+        raise RuntimeError(f"{stem}: OBJ materials {mtls} != {expected_mats}")
+    mtl_names = mtl_material_names(out_mtl)
+    if sorted(mtl_names) != sorted(expected_mats):
+        raise RuntimeError(f"{stem}: MTL materials {mtl_names} != "
+                           f"{expected_mats}")
+    with open(out_obj) as f:
+        mtllibs = [line.split(maxsplit=1)[1].strip()
+                   for line in f if line.startswith("mtllib ")]
+    if (len(mtllibs) != 1
+            or os.path.basename(mtllibs[0]) != stem + ".mtl"):
+        raise RuntimeError(f"{stem}: expected one shared MTL, got {mtllibs}")
+
+    pivots = part_game_pivots(model_stem)
+    print(f"\n=== {title} OBJ REPORT ===")
+    print(f"OBJ: {out_obj}")
+    print(f"MTL: {out_mtl}")
+    print(f"objects ({len(names)}): {', '.join(names)}")
+    print(f"exported vertices: {nv}")
+    print(f"exported triangles: {nt}  non-triangles: {ngons}")
+    bbox_lines = []
+    for p in part_stats:
+        bb = p["bbox"]
+        bbox_lines.append(
+            f"  {p['name']:<10} {p['tris']:>6} tris {p['verts']:>6} verts  "
+            f"x {bb[0]:+.4f}..{bb[1]:+.4f}  "
+            f"y {bb[2]:+.4f}..{bb[3]:+.4f}  "
+            f"z {bb[4]:+.4f}..{bb[5]:+.4f}")
+    print("part bboxes (game axes, x right / y up / z forward):")
+    for line in bbox_lines:
+        print(line)
+    print("combined bbox (game axes, x right / y up / z forward):")
+    print(f"  x [{mn[0]:.5f}, {mx[0]:.5f}]  size {mx[0]-mn[0]:.5f}")
+    print(f"  y [{mn[1]:.5f}, {mx[1]:.5f}]  size {mx[1]-mn[1]:.5f}  "
+          f"height {mx[1]-mn[1]:.4f} m")
+    print(f"  z [{mn[2]:.5f}, {mx[2]:.5f}]  size {mx[2]-mn[2]:.5f}")
+    print("joint pivots (game axes, x right / y up / z forward):")
+    for name in ("hip_l", "hip_r", "shoulder_l", "shoulder_r",
+                 "neck", "gun_grip"):
+        p = pivots[name]
+        print(f"  {name:<10} ({p[0]:+.4f}, {p[1]:+.4f}, {p[2]:+.4f})")
+    print(f"materials: {', '.join(mtls)}")
+    print("=== END REPORT ===\n")
+
+    PART_REPORT_LINES.extend([
+        f"  files: {os.path.basename(out_obj)} + "
+        f"{os.path.basename(out_mtl)}",
+        f"  OBJ objects ({len(names)}): {', '.join(names)}",
+        f"  OBJ metrics: {nt} tris, {nv} verts, "
+        f"bbox x {mn[0]:+.4f}..{mx[0]:+.4f}  "
+        f"y {mn[1]:+.4f}..{mx[1]:+.4f}  "
+        f"z {mn[2]:+.4f}..{mx[2]:+.4f}",
+    ])
+    PART_REPORT_LINES.extend("  " + line for line in bbox_lines)
+    for name in ("hip_l", "hip_r", "shoulder_l", "shoulder_r",
+                 "neck", "gun_grip"):
+        p = pivots[name]
+        PART_REPORT_LINES.append(
+            f"  pivot {name:<10} ({p[0]:+.4f}, {p[1]:+.4f}, {p[2]:+.4f})")
+    write_parts_report()
+    return {
+        "obj_tris": nt,
+        "obj_verts": nv,
+        "bbox": actual_bb,
+        "mtls": mtls,
+        "objects": names,
+        "parts": part_stats,
+        "pivots": pivots,
+    }
+
+
+
 # ----------------------------------------------------------------------------
 # optional fast Workbench preview
 # ----------------------------------------------------------------------------
@@ -1813,7 +2284,9 @@ def main():
         "RED DWARF GUARDS EXPORT REPORT",
         "Blender convention: +X right, -Y front, +Z up.",
         "Game convention: +X right, +Y up, +Z front.",
-        "All assets are single-mesh objects with the origin at the feet.",
+        "Simulant and Inquisitor: named rigid parts in one OBJ per variant.",
+        "Wax Droid: single-mesh OBJ (blade rig is one piece).",
+        "Every asset has its origin at the feet.",
         "",
     ])
     write_parts_report()
@@ -1824,10 +2297,15 @@ def main():
             full = stem + ("_lod" if lod else "_hd")
             if full not in wanted:
                 continue
-            obj = build_model(stem, lod)
-            mesh = verify_model(stem, obj, lod)
-            out = export_model(obj, full, MODEL_DEFS[stem]["title"] + " " +
-                               ("LOD" if lod else "HD"))
+            built = build_model(stem, lod)
+            title = MODEL_DEFS[stem]["title"] + " " + (
+                "LOD" if lod else "HD")
+            if isinstance(built, list):
+                mesh = verify_multipart_model(stem, built, lod)
+                out = export_multipart_model(built, full, title)
+            else:
+                mesh = verify_model(stem, built, lod)
+                out = export_model(built, full, title)
             mesh.update(out)
             results[full] = mesh
             if not lod and not no_render:

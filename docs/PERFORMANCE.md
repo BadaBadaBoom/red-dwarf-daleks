@@ -137,11 +137,12 @@ faster as well as animated.
 ## Channel 01 — The Diesel Decks
 
 The Red Dwarf vertical slice uses seven connected sections and 23.5k arena
-triangles, plus six new single-mesh HD/LOD enemies. Four clean 1280×720 windowed
-uncapped autoplay runs on the 940MX (three fuses, Holly holdout, Inquisitor and
-reality door) measured **42–134 FPS**, with medians of 79, 83, 113 and 113. The
-boss orbit keeps the median above 60 in the final arena; the lowest samples are
-brief pile-ups with five or six enemies in view. A full 1920×1080 fullscreen
+triangles, four single-mesh Red Dwarf creatures, two eight-part guard rigs and
+the 16.3k-triangle Bazookoid view model. Five post-rig 1280×720 windowed uncapped
+autoplay runs on the 940MX (three fuses, Holly holdout, Inquisitor and reality
+door) measured **27–88 FPS**, with medians of 50, 55, 60, 65 and 68. The lowest
+samples are brief pile-ups with several enemies and the audio mixer active; the
+boss orbit otherwise holds the median near 60. A full 1920×1080 fullscreen
 autoplay run is heavier; the level is designed for the 1280×720 target.
 
 Linux playback now uses the game’s own ALSA mixer thread, which recovers
@@ -164,7 +165,9 @@ device and continued without a quad-snd panic.
 - **Arena dressing** is appended to the existing static floor/wall/detail/
   emissive meshes; the decal atlas adds one static textured mesh per arena.
 - **Channel 01 section culling/LOD:** seven rooms share a 23.5k-triangle static
-  set; the six Red Dwarf enemies use HD within 6.5 m and their LOD meshes beyond.
+  set. Polymorph, GELF, Skutter and Wax Droid use HD within 6.5 m; Simulant and
+  Inquisitor use their rigged HD parts within 9 m and 20 m respectively. The
+  Bazookoid adds one 16.3k-triangle view-model draw.
 - **Behind-camera culling** for enemy models.
 - **Render scale** for the integrated GPU.
 

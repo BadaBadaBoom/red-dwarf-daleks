@@ -38,14 +38,39 @@ are out of scope.
 - [x] M6 Red Dwarf room dressing, signs, holo door, enemy effects and Linux ALSA recovery.
 - [x] M7 final screenshots, docs, clean performance pass and release CI.
 
-Current verification: 75 tests pass; the fuse → Holly → Inquisitor → reality-door
-loop completes in autoplay with a victory. Four clean 1280×720 windowed uncapped
-full runs measured 42–134 FPS (medians 79–113). Fullscreen 1080p remains heavier.
+Current verification: 83 tests pass. The fuse → Holly → Inquisitor → reality-door
+loop completes in autoplay with a victory, and a 21-waypoint patrol walks every
+room and doorway with the real player collider. Five post-rig 1280×720 windowed
+uncapped runs measured 27–88 FPS (medians 50–68); earlier pre-rig runs reached
+134 FPS. Fullscreen 1080p remains heavier.
 
-Vertical-slice notes: the six enemies ship as single-mesh HD/LOD models with
-whole-mesh animation rather than multi-part mimic rigs. Death/retry restarts
-Channel 01 from the Cargo Bay; the reality map and codex are deferred. The
-checklists below preserve the original full-milestone plan.
+Vertical-slice notes: Polymorph, GELF, Wax Droid and Rogue Skutter remain
+single-mesh whole-body animations. Simulant and Inquisitor are eight-part rigid
+rigs with walking, aiming and gun-recoil poses. Death/retry restarts Channel 01
+from the Cargo Bay; the reality map and codex are deferred. The checklists below
+preserve the original full-milestone plan.
+
+## Post-release polish
+
+- [x] Level 1 small HUD labels are 25% larger; large headings and other modes
+      are unchanged.
+- [x] Observation bench and Cargo barrel moved out of doorway lanes; a
+      doorway-corridor test now covers all 13 openings.
+- [x] Holly install guidance points at a walkable pad at `(0,0,-4.2)`, accepts a
+      4 m radius, shows a floor marker and changes the objective text to
+      `INSTALLING` once the player is in range.
+- [x] Six distinct synthesized enemy attack sounds replace the shared Dalek shot.
+- [x] Simulant and Inquisitor exported as eight rigid parts and wired to walk,
+      aim and gun/staff recoil; `RD_RD_GUARD_TEST` captures both poses.
+- [x] Channel 01 replaces the phaser with the Blender-authored Bazookoid:
+      `PlayerWeapon::for_channel(1)` selects it, with heavier damage, splash,
+      recoil and its own discharge sound.
+- [x] Channel 01 no longer enters the five-wave loop or spawns Daleks; its
+      `wave` stays at 1 through the boss and exit.
+- [x] `RD_CHANNEL01_PATROL=1` walks Cargo → Observation → Bunk → Galley →
+      Drive → Engine → exit → Observation → Laundry → service hall → Galley.
+- [x] The purple Channel 01 blob is the Polymorph mimic; the intro and Field
+      Manual now call it out explicitly.
 
 ## Section graph
 

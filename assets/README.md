@@ -101,8 +101,11 @@ back; the Gorn has a two-part tail. Both share the humanoid rig in
 ## Red Dwarf Channel 01 creatures and guards
 
 `tools/build_rd_creatures.py` and `tools/build_rd_guards.py` add the six
-Channel 01 enemies. They are single-mesh HD/LOD models with feet/base origins
-and +Z forward; the game animates the whole mesh.
+Channel 01 enemies. Polymorph, GELF, Rogue Skutter and Wax Droid are single-mesh
+HD/LOD models with feet/base origins and +Z forward. Simulant and Inquisitor are
+eight-part rigid rigs (`torso`, `head`, `arm_l`, `arm_r`, `gun`, `leg_l`,
+`leg_r`, `pelvis`) loaded by `src/rdguard.rs`; their combined bounds and triangle
+budgets are unchanged.
 
 | Asset | Triangles | Imported vertices | Height |
 |---|---:|---:|---:|
@@ -116,14 +119,43 @@ and +Z forward; the game animates the whole mesh.
 | `rd_simulant_lod.obj` | 4,772 | 2,548 | 2.12 m |
 | `rd_wax_droid_hd.obj` | 14,702 | 7,663 | 1.88 m |
 | `rd_wax_droid_lod.obj` | 3,662 | 1,959 | 1.88 m |
-| `rd_inquisitor_hd.obj` | 27,838 | 14,199 | 2.70 m |
-| `rd_inquisitor_lod.obj` | 6,836 | 3,550 | 2.70 m |
+| `rd_inquisitor_hd.obj` | 27,850 | 14,207 | 2.70 m |
+| `rd_inquisitor_lod.obj` | 6,848 | 3,558 | 2.70 m |
 
 Materials use the `rd_*` palette mapped in `src/obj.rs`. The Inquisitor is the
 Channel 01 boss; the Simulant is ranged; Polymorph, GELF, Wax Droid and Skutter
 use close-range/melee behaviour.
 
-## Props
+### Rigged guard pivots
+
+| Joint | Simulant | Inquisitor |
+|---|---|---|
+| hip_l | `(-0.152, 1.000, 0.000)` | `(-0.140, 1.390, 0.000)` |
+| hip_r | `(+0.152, 1.000, 0.000)` | `(+0.140, 1.390, 0.000)` |
+| shoulder_l | `(-0.370, 1.475, 0.010)` | `(-0.470, 1.855, 0.000)` |
+| shoulder_r | `(+0.370, 1.475, 0.010)` | `(+0.470, 1.855, 0.000)` |
+| neck / head | `(0.000, 1.620, -0.005)` | `(0.000, 1.800, -0.010)` |
+| gun grip | `(+0.065, 1.141, 0.300)` | `(+0.535, 1.300, 0.145)` |
+| muzzle | `(+0.055, 1.212, 0.843)` | `(+0.535, 2.430, 0.260)` |
+
+The game animates the legs and counter-swinging arms while walking, lifts the
+arms when aiming, and rotates/translates the gun or staff around its grip on
+recoil. The Simulant fires a shotgun; the Inquisitor fires from the staff head.
+
+## Red Dwarf Bazookoid
+
+`tools/build_bazookoid.py` authors the Channel 01 first-person weapon. It is a
+single hard-surface OBJ with a thick receiver, two grips, a reinforced barrel,
+glowing energy coils, hazard-yellow accents and a flared muzzle.
+
+| Asset | Triangles | Verts | Length | Bbox x / y / z |
+|---|---:|---:|---:|---|
+| `bazookoid_hd.obj` | 16,252 | 8,654 | 0.886 m | `-0.0845..+0.0940 / -0.0145..+0.2960 / -0.6595..+0.2260` |
+
+Muzzle direction is -Z and up is +Y, matching `assets/phaser_hd.obj`. The game
+mounts it lower and farther right than the phaser, uses a slower fire cadence,
+and fires a heavier bolt with splash damage and a dedicated discharge sound.
+
 ## Props
 
 `tools/build_props.py` generates six static props. Draw origins and heights are
@@ -151,6 +183,7 @@ GORN_NO_RENDER=1 blender --background --python tools/build_gorn.py
 PROPS_NO_RENDER=1 blender --background --python tools/build_props.py
 RD_CREATURES_NO_RENDER=1 blender --background --python tools/build_rd_creatures.py
 RD_GUARDS_NO_RENDER=1 blender --background --python tools/build_rd_guards.py
+blender --background --python tools/build_bazookoid.py
 ```
 
 The scripts write OBJ/MTL pairs into `assets/` and previews/reports into
@@ -160,7 +193,7 @@ feet-at-zero origins and that each joint pivot lies inside its part bbox.
 ## Validation
 
 ```bash
-cargo test dalek:: humanoid:: obj:: romulan::
+cargo test dalek:: humanoid:: obj:: rdguard:: romulan::
 ```
 
 The tests enforce the part sets, HD/LOD triangle budgets, the `u16` vertex

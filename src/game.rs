@@ -19,6 +19,7 @@ pub const MAX_WAVES: u32 = 5;
 const EYE_HEIGHT: f32 = 1.62;
 const PLAYER_RADIUS: f32 = 0.34;
 const DEFEND_WAVE: u32 = 2;
+const CHANNEL_INSTALL_RADIUS: f32 = 4.0;
 
 /// Per-run combat modifiers earned through the between-wave upgrade draft.
 #[derive(Clone, Copy)]
@@ -199,6 +200,95 @@ struct RepairDrone {
     tick: f32,
 }
 
+/// Per-level player weapon. Channel 01 uses the heavy Red Dwarf Bazookoid;
+/// the other modes keep the Type-II phaser until their own weapon is defined.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PlayerWeapon {
+    Phaser,
+    Bazookoid,
+}
+
+impl PlayerWeapon {
+    /// The weapon table for the multiverse campaign. Channel 02 will replace
+    /// this fallback with its own Starfleet weapon.
+    pub fn for_channel(channel: u8) -> Self {
+        match channel {
+            1 => PlayerWeapon::Bazookoid,
+            _ => PlayerWeapon::Phaser,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            PlayerWeapon::Phaser => "PHASER II",
+            PlayerWeapon::Bazookoid => "BAZOOKOID",
+        }
+    }
+
+    fn ready_label(self) -> &'static str {
+        match self {
+            PlayerWeapon::Phaser => "BEAM READY",
+            PlayerWeapon::Bazookoid => "HEAVY BOLT READY",
+        }
+    }
+
+    fn interval(self) -> f32 {
+        match self {
+            PlayerWeapon::Phaser => 0.255,
+            PlayerWeapon::Bazookoid => 0.38,
+        }
+    }
+
+    fn body_damage(self) -> f32 {
+        match self {
+            PlayerWeapon::Phaser => 27.0,
+            PlayerWeapon::Bazookoid => 44.0,
+        }
+    }
+
+    fn head_damage(self) -> f32 {
+        match self {
+            PlayerWeapon::Phaser => 52.0,
+            PlayerWeapon::Bazookoid => 70.0,
+        }
+    }
+
+    fn splash_damage(self) -> f32 {
+        match self {
+            PlayerWeapon::Phaser => 0.0,
+            PlayerWeapon::Bazookoid => 16.0,
+        }
+    }
+
+    fn view_scale(self) -> f32 {
+        match self {
+            PlayerWeapon::Phaser => 0.82,
+            PlayerWeapon::Bazookoid => 0.68,
+        }
+    }
+
+    fn view_offset(self) -> Vec3 {
+        match self {
+            PlayerWeapon::Phaser => vec3(0.255, -0.235, 0.54),
+            PlayerWeapon::Bazookoid => vec3(0.28, -0.27, 0.72),
+        }
+    }
+
+    fn recoil_kick(self) -> f32 {
+        match self {
+            PlayerWeapon::Phaser => 0.035,
+            PlayerWeapon::Bazookoid => 0.065,
+        }
+    }
+
+    fn muzzle_offset(self) -> Vec3 {
+        match self {
+            PlayerWeapon::Phaser => vec3(0.0, 0.058, -0.352),
+            PlayerWeapon::Bazookoid => vec3(0.0, 0.10, -0.66),
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ChannelStage {
     Fuses,
@@ -211,10 +301,14 @@ pub enum ChannelStage {
 #[derive(Clone, Copy)]
 pub struct Channel01 {
     pub stage: ChannelStage,
-    pub console: Vec3,
+    /// Walkable spot in front of the Holly console. The console collider
+    /// keeps the player about 1.1 m from its centre, so pointing at the
+    /// plinth itself made the HUD say "1 m" while the player felt stuck.
+    pub install: Vec3,
     pub exit: Vec3,
     pub fuses_collected: u8,
     pub hold: f32,
+    pub install_started: bool,
     pub boss_spawned: bool,
     pub spawn_timer: f32,
 }
@@ -467,6 +561,7 @@ fn kind_stats(kind: EnemyKind) -> KindStats {
 
 pub struct Game {
     pub player: Player,
+    pub weapon: PlayerWeapon,
     pub enemies: Vec<Enemy>,
     bolts: Vec<Bolt>,
     ricochets: Vec<Ricochet>,
@@ -546,6 +641,7 @@ pub struct Game {
 impl Game {
     pub fn new(spawn: Vec3, difficulty: Difficulty, seed: u64) -> Self {
         Self {
+            weapon: PlayerWeapon::Phaser,
             player: Player {
                 pos: vec3(spawn.x, 0.0, spawn.z),
                 vx: 0.0,
@@ -660,10 +756,11 @@ impl Game {
         };
         self.channel01 = Some(Channel01 {
             stage: ChannelStage::Fuses,
-            console: layout.console,
+            install: layout.console + vec3(0.0, 0.0, 1.8),
             exit: layout.exit,
             fuses_collected: 0,
             hold: 0.0,
+            install_started: false,
             boss_spawned: false,
             spawn_timer: 4.0,
         });
@@ -680,6 +777,7 @@ impl Game {
         self.player.health = self.player.max_health;
         self.player.alive = true;
         self.player.fire_cd = 0.0;
+        self.weapon = PlayerWeapon::for_channel(1);
         for (i, fuse) in layout.fuses.into_iter().enumerate() {
             self.pickups.push(Pickup {
                 pos: fuse,
@@ -727,7 +825,7 @@ impl Game {
                         .unwrap_or(std::cmp::Ordering::Equal)
                 })
                 .map(|p| (p.pos, "DECODER FUSE", false)),
-            ChannelStage::Install => Some((ch.console, "HOLLY", false)),
+            ChannelStage::Install => Some((ch.install, "HOLLY", false)),
             ChannelStage::Boss => self
                 .enemies
                 .iter()
@@ -751,8 +849,13 @@ impl Game {
         }
 
         if ch.stage == ChannelStage::Install {
-            let d = ch.console - self.player.pos;
-            if (d.x * d.x + d.z * d.z).sqrt() < 3.0 {
+            let d = ch.install - self.player.pos;
+            if (d.x * d.x + d.z * d.z).sqrt() < CHANNEL_INSTALL_RADIUS {
+                if !ch.install_started {
+                    ch.install_started = true;
+                    self.push_toast("HOLLY // INSTALLING DECODER");
+                    audio.play(Sfx::Pickup);
+                }
                 ch.hold = (ch.hold + dt).min(20.0);
                 if ch.hold >= 20.0 {
                     ch.stage = ChannelStage::Boss;
@@ -1037,7 +1140,7 @@ impl Game {
     }
 
     pub fn fire_interval(&self) -> f32 {
-        (0.255 / self.loadout.fire_rate).max(0.07)
+        (self.weapon.interval() / self.loadout.fire_rate).max(0.07)
     }
 
     pub fn module_count(&self) -> u32 {
@@ -1951,7 +2054,8 @@ impl Game {
             return Outcome::PlayerDied;
         }
         let objective_done = self.objective.as_ref().map_or(true, |o| !o.active);
-        if self.wave_active
+        if self.channel01.is_none()
+            && self.wave_active
             && !self.salvage_active
             && objective_done
             && self.spawn_queue.is_empty()
@@ -2057,8 +2161,13 @@ impl Game {
         self.player.recoil = 1.0;
         self.player.shots += 1;
         self.player.aim_spread = (self.player.aim_spread + 0.01).min(0.05);
-        self.shake = (self.shake + 0.025).min(0.16);
-        audio.play(Sfx::Phaser);
+        let (shot_sfx, kick) = if self.weapon == PlayerWeapon::Bazookoid {
+            (Sfx::Bazookoid, 0.075)
+        } else {
+            (Sfx::Phaser, 0.025)
+        };
+        self.shake = (self.shake + kick).min(0.22);
+        audio.play(shot_sfx);
 
         let mut killed: Vec<usize> = Vec::new();
         let mut direct: Vec<usize> = Vec::new();
@@ -2087,7 +2196,11 @@ impl Game {
             if shielded {
                 shield_blocks += 1;
             }
-            let mut damage = if headshot { 52.0 } else { 27.0 };
+            let mut damage = if headshot {
+                self.weapon.head_damage()
+            } else {
+                self.weapon.body_damage()
+            };
             damage *= self.loadout.damage;
             if crit {
                 damage *= 2.2;
@@ -2136,8 +2249,8 @@ impl Game {
                 7.0,
             );
 
-            if self.loadout.explosive > 0.0 {
-                let explosive = self.loadout.explosive;
+            let explosive = self.loadout.explosive + self.weapon.splash_damage();
+            if explosive > 0.0 {
                 let mut provoked: Vec<Faction> = Vec::new();
                 for (j, e) in self.enemies.iter_mut().enumerate() {
                     if direct.contains(&j) || killed.contains(&j) {
@@ -2598,6 +2711,7 @@ impl Game {
                     }
                 }
                 if hit {
+                    audio.play_scaled(enemy_attack_sfx(kind), att(player_dist));
                     let dmg = stats.damage * self.difficulty.damage_mul();
                     self.damage_player(dmg, audio);
                     self.spawn_burst(
@@ -2743,14 +2857,7 @@ impl Game {
         match e.kind {
             EnemyKind::RomulanScout | EnemyKind::RomulanCommander => self.romulan_muzzle(e),
             EnemyKind::Klingon | EnemyKind::GornWarrior => self.humanoid_muzzle(e),
-            EnemyKind::Simulant => {
-                let rot = Mat4::from_rotation_y(e.yaw);
-                e.pos + rot.transform_vector3(vec3(-0.22, 1.22, 0.52) * e.scale)
-            }
-            EnemyKind::Inquisitor => {
-                let rot = Mat4::from_rotation_y(e.yaw);
-                e.pos + rot.transform_vector3(vec3(-0.34, 1.72, 0.48) * e.scale)
-            }
+            EnemyKind::Simulant | EnemyKind::Inquisitor => self.rdguard_muzzle(e),
             EnemyKind::Polymorph | EnemyKind::Gelf | EnemyKind::WaxDroid | EnemyKind::Skutter => {
                 let rot = Mat4::from_rotation_y(e.yaw);
                 e.pos + rot.transform_vector3(vec3(0.0, 0.9, 0.35) * e.scale)
@@ -2855,7 +2962,7 @@ impl Game {
                 trek_faction: None,
             });
         }
-        audio.play_scaled(Sfx::DalekShot, att(dist));
+        audio.play_scaled(enemy_attack_sfx(kind), att(dist));
     }
 
     /// A Klingon, Romulan or Gorn patrol firing on a Dalek. These bolts are
@@ -3326,7 +3433,8 @@ impl Game {
     }
 
     fn update_spawning(&mut self, dt: f32, world: &World, audio: &Audio) {
-        if !self.wave_active {
+        // Channel 01 owns its own fuse/install/boss spawn pressure.
+        if self.channel01.is_some() || !self.wave_active {
             return;
         }
         if self.spawn_queue.is_empty() {
@@ -3428,7 +3536,7 @@ impl Game {
                 } else {
                     "GORN WARRIOR // HEAVY CONTACT"
                 }),
-                EnemyKind::Polymorph => Some("POLYMORPH // IT'S WEARING A CRATE"),
+                EnemyKind::Polymorph => Some("POLYMORPH // PURPLE MIMIC // IT'S WEARING A CRATE"),
                 EnemyKind::Simulant => Some("SIMULANT MERCENARY // HEAVY CONTACT"),
                 EnemyKind::Gelf => Some("GELF // ACID CONTACT"),
                 EnemyKind::WaxDroid => Some("WAX DROID // MELT IT"),
@@ -3571,7 +3679,11 @@ impl Game {
         let bob_x = (p.bob_phase).sin() * 0.006 * p.bob_amp;
         let bob_y = (p.bob_phase * 2.0).cos() * 0.005 * p.bob_amp;
         let recoil = p.recoil;
-        let pos = eye + r * (0.255 + bob_x) + u * (-0.235 + bob_y) + f * (0.54 - recoil * 0.035);
+        let offset = self.weapon.view_offset();
+        let pos = eye
+            + r * (offset.x + bob_x)
+            + u * (offset.y + bob_y)
+            + f * (offset.z - recoil * self.weapon.recoil_kick());
         let rot = Mat4::from_cols(
             r.extend(0.0),
             u.extend(0.0),
@@ -3581,13 +3693,13 @@ impl Game {
         let local = Mat4::from_rotation_y(-0.035)
             * Mat4::from_rotation_x(recoil * 0.10)
             * Mat4::from_rotation_z(0.025)
-            * Mat4::from_scale(Vec3::splat(0.82));
+            * Mat4::from_scale(Vec3::splat(self.weapon.view_scale()));
         Mat4::from_translation(pos) * rot * local
     }
 
     pub fn muzzle_position(&self) -> Vec3 {
         self.gun_transform()
-            .transform_point3(vec3(0.0, 0.058, -0.352))
+            .transform_point3(self.weapon.muzzle_offset())
     }
 
     fn look_at_player(&self, e: &Enemy, eye_height: f32) -> (f32, f32) {
@@ -3723,6 +3835,47 @@ impl Game {
         self.humanoid_rig(e).muzzle()
     }
 
+    fn rdguard_spec(kind: EnemyKind) -> crate::rdguard::Spec {
+        match kind {
+            EnemyKind::Inquisitor => crate::rdguard::INQUISITOR,
+            _ => crate::rdguard::SIMULANT,
+        }
+    }
+
+    fn rdguard_anim(&self, e: &Enemy) -> crate::rdguard::Anim {
+        let eye = if e.kind == EnemyKind::Inquisitor {
+            2.10
+        } else {
+            1.55
+        };
+        let (look_yaw, look_pitch) = self.look_at_player(e, eye);
+        crate::rdguard::Anim {
+            walk_phase: e.walk_phase,
+            move_amt: e.move_amt,
+            aim: e.aim_amt,
+            recoil: e.recoil,
+            lean: e.lean,
+            look_yaw,
+            look_pitch,
+        }
+    }
+
+    fn rdguard_bob(&self, e: &Enemy) -> f32 {
+        let stride = (e.walk_phase * 2.0).sin().abs() * 0.024 * e.move_amt * e.scale;
+        let idle = (self.time * 2.2 + e.phase).sin() * 0.012 * e.scale * (1.0 - 0.5 * e.move_amt);
+        idle + stride
+    }
+
+    fn rdguard_rig(&self, e: &Enemy) -> crate::rdguard::Rig {
+        let scale_anim = smoothstep(0.0, 0.65, e.spawn_t);
+        let root = crate::rdguard::base(e.pos, e.yaw, e.scale * scale_anim, self.rdguard_bob(e));
+        crate::rdguard::Rig::new(root, Self::rdguard_spec(e.kind), self.rdguard_anim(e))
+    }
+
+    fn rdguard_muzzle(&self, e: &Enemy) -> Vec3 {
+        self.rdguard_rig(e).muzzle()
+    }
+
     pub fn draw_world(&self, assets: &Assets, world: &World) {
         let cam = self.camera();
         let view_dir = (cam.target - cam.position).normalize_or_zero();
@@ -3789,6 +3942,31 @@ impl Game {
                         * Mat4::from_scale(Vec3::splat(e.scale * scale_anim));
                     gfx::draw_model(&assets.enemy_lod[idx], model, tint);
                 }
+                continue;
+            }
+            if matches!(e.kind, EnemyKind::Simulant | EnemyKind::Inquisitor) {
+                let idx = if e.kind == EnemyKind::Inquisitor {
+                    1
+                } else {
+                    0
+                };
+                let rig = self.rdguard_rig(e);
+                let near = if e.kind == EnemyKind::Inquisitor {
+                    20.0
+                } else {
+                    9.0
+                };
+                let model = if self.showcase || cam_dist <= near {
+                    &assets.rd_guards_hd[idx]
+                } else {
+                    &assets.rd_guards_lod[idx]
+                };
+                let draws: Vec<(&Mesh, Mat4)> = model
+                    .parts
+                    .iter()
+                    .map(|(part, mesh)| (mesh, rig.part(*part)))
+                    .collect();
+                gfx::draw_model_parts(&draws, tint);
                 continue;
             }
             if e.kind.faction() == Faction::RedDwarf {
@@ -4034,7 +4212,38 @@ impl Game {
             draw_mesh(&mesh);
         }
 
-        gfx::draw_model(&assets.phaser, self.gun_transform(), WHITE);
+        let weapon_mesh = match self.weapon {
+            PlayerWeapon::Phaser => &assets.phaser,
+            PlayerWeapon::Bazookoid => &assets.bazookoid,
+        };
+        gfx::draw_model(weapon_mesh, self.gun_transform(), WHITE);
+
+        // Holly install pad: a pulsing floor disc in front of the nav console
+        // so the player has a visible, walkable place to stand.
+        if let Some(ch) = &self.channel01 {
+            if ch.stage == ChannelStage::Install {
+                let pulse = 0.55 + 0.25 * (self.time * 3.2).sin();
+                let mut mb = MeshBuilder::new();
+                mb.cylinder_between(
+                    ch.install + Vec3::Y * 0.012,
+                    ch.install + Vec3::Y * 0.024,
+                    0.95,
+                    28,
+                    Color::new(0.22, 0.78, 1.0, 0.16 + pulse * 0.10),
+                    true,
+                );
+                mb.cylinder_between(
+                    ch.install + Vec3::Y * 0.025,
+                    ch.install + Vec3::Y * 0.032,
+                    0.34,
+                    20,
+                    Color::new(0.55, 0.95, 1.0, 0.22 + pulse * 0.10),
+                    true,
+                );
+                let pad = mb.dynamic_mesh(None);
+                draw_mesh(&pad);
+            }
+        }
 
         let mut items = world.glow_billboards(self.time);
         for e in &self.enemies {
@@ -4342,6 +4551,28 @@ impl Game {
         }
     }
 
+    /// Level 1 reads its smaller HUD labels 25% larger without changing the
+    /// menus or the other arenas.
+    fn hud_scale(&self, size: f32) -> f32 {
+        if self.channel01.is_some() && size < 3.5 {
+            size * 1.25
+        } else {
+            size
+        }
+    }
+
+    fn hud_text(&self, text: &str, x: f32, y: f32, size: f32, color: Color) {
+        crate::font::stencil_text(text, x, y, self.hud_scale(size), color);
+    }
+
+    fn hud_text_centered(&self, text: &str, cx: f32, y: f32, size: f32, color: Color) {
+        crate::font::stencil_text_centered(text, cx, y, self.hud_scale(size), color);
+    }
+
+    fn hud_width(&self, text: &str, size: f32) -> f32 {
+        crate::font::stencil_width(text, self.hud_scale(size))
+    }
+
     pub fn draw_hud(&self, assets: &Assets) {
         let (w, h) = crate::ui::dimensions();
         let p = &self.player;
@@ -4444,7 +4675,7 @@ impl Game {
                     with_alpha(crate::gfx::pal::WHITE, 0.5),
                 )
             };
-            crate::font::stencil_text(&text, 48.0, h - 152.0, 1.4, col);
+            self.hud_text(&text, 48.0, h - 152.0, 1.4, col);
         }
 
         // health
@@ -4452,7 +4683,7 @@ impl Game {
         let by = h - 86.0;
         let bw = 360.0;
         let bh = 24.0;
-        crate::font::stencil_text("HULL INTEGRITY", bx, by - 30.0, 3.0, crate::gfx::pal::AMBER);
+        self.hud_text("HULL INTEGRITY", bx, by - 30.0, 3.0, crate::gfx::pal::AMBER);
         draw_rectangle(
             bx - 2.0,
             by - 2.0,
@@ -4474,7 +4705,7 @@ impl Game {
             let x = bx + bw * i as f32 / 10.0;
             draw_line(x, by, x, by + bh, 1.0, Color::new(0.0, 0.0, 0.0, 0.4));
         }
-        crate::font::stencil_text(
+        self.hud_text(
             &format!("{:03}", p.health.ceil() as i32),
             bx + bw + 18.0,
             by - 4.0,
@@ -4485,13 +4716,19 @@ impl Game {
         // weapon
         let wx = w - 470.0;
         let wy = h - 86.0;
-        crate::font::stencil_text("PHASER II", wx, wy - 30.0, 3.0, crate::gfx::pal::AMBER);
+        self.hud_text(
+            self.weapon.name(),
+            wx,
+            wy - 30.0,
+            3.0,
+            crate::gfx::pal::AMBER,
+        );
         let ready = 1.0 - (p.fire_cd / self.fire_interval()).clamp(0.0, 1.0);
         draw_rectangle(wx, wy, 360.0, 14.0, Color::new(0.02, 0.03, 0.04, 0.85));
         draw_rectangle(wx, wy, 360.0 * ready, 14.0, crate::gfx::pal::CYAN);
-        crate::font::stencil_text(
+        self.hud_text(
             if ready > 0.995 {
-                "BEAM READY"
+                self.weapon.ready_label()
             } else {
                 "CHARGING"
             },
@@ -4500,17 +4737,17 @@ impl Game {
             2.1,
             crate::gfx::pal::CYAN,
         );
-        crate::font::stencil_text(
+        self.hud_text(
             "LMB FIRE",
-            wx + 360.0 - crate::font::stencil_width("LMB FIRE", 1.8),
+            wx + 360.0 - self.hud_width("LMB FIRE", 1.8),
             wy + 26.0,
             1.8,
             with_alpha(crate::gfx::pal::WHITE, 0.5),
         );
 
         // score / wave
-        crate::font::stencil_text("SCORE", 44.0, 42.0, 2.3, Color::new(0.55, 0.6, 0.56, 0.9));
-        crate::font::stencil_text(
+        self.hud_text("SCORE", 44.0, 42.0, 2.3, Color::new(0.55, 0.6, 0.56, 0.9));
+        self.hud_text(
             &format!("{:06}", self.score),
             44.0,
             68.0,
@@ -4518,8 +4755,8 @@ impl Game {
             crate::gfx::pal::WHITE,
         );
         if self.combo > 1.05 {
-            let score_w = crate::font::stencil_width(&format!("{:06}", self.score), 5.2);
-            crate::font::stencil_text(
+            let score_w = self.hud_width(&format!("{:06}", self.score), 5.2);
+            self.hud_text(
                 &format!("x{:.1}", self.combo),
                 44.0 + score_w + 18.0,
                 76.0,
@@ -4533,7 +4770,7 @@ impl Game {
         }
         if self.module_count() > 0 {
             let label = format!("MODULES {:02}", self.module_count());
-            crate::font::stencil_text(
+            self.hud_text(
                 &label,
                 44.0,
                 130.0,
@@ -4541,8 +4778,8 @@ impl Game {
                 with_alpha(crate::gfx::pal::CYAN, 0.8),
             );
             if let Some(up) = self.last_upgrade {
-                let lw = crate::font::stencil_width(&label, 1.6);
-                crate::font::stencil_text(
+                let lw = self.hud_width(&label, 1.6);
+                self.hud_text(
                     up.name(),
                     44.0 + lw + 14.0,
                     130.0,
@@ -4562,9 +4799,9 @@ impl Game {
         } else {
             format!("WAVE {}/{}", self.wave.min(MAX_WAVES), MAX_WAVES)
         };
-        crate::font::stencil_text(
+        self.hud_text(
             &wave_label,
-            w * 0.5 - crate::font::stencil_width(&wave_label, 3.8) * 0.5,
+            w * 0.5 - self.hud_width(&wave_label, 3.8) * 0.5,
             42.0,
             3.8,
             crate::gfx::pal::AMBER,
@@ -4572,9 +4809,9 @@ impl Game {
         if self.campaign_total > 0 && self.objective.is_none() && !self.salvage_active {
             if let Some(mission) = self.mission {
                 let label = format!("MISSION // {}", mission.title());
-                crate::font::stencil_text(
+                self.hud_text(
                     &label,
-                    w * 0.5 - crate::font::stencil_width(&label, 1.5) * 0.5,
+                    w * 0.5 - self.hud_width(&label, 1.5) * 0.5,
                     80.0,
                     1.5,
                     with_alpha(crate::gfx::pal::WHITE, 0.5),
@@ -4591,14 +4828,14 @@ impl Game {
         } else {
             "DALEKS"
         };
-        crate::font::stencil_text(
+        self.hud_text(
             hostile_label,
             w - 270.0,
             42.0,
             2.3,
             Color::new(0.55, 0.6, 0.56, 0.9),
         );
-        crate::font::stencil_text(
+        self.hud_text(
             &format!("{:02}", rem),
             w - 270.0,
             68.0,
@@ -4615,14 +4852,19 @@ impl Game {
                 None
             };
             if let Some((label, color)) = label {
-                crate::font::stencil_text(&label, w - 270.0, hostile_y, 1.3, color);
+                self.hud_text(&label, w - 270.0, hostile_y, 1.3, color);
                 hostile_y += 18.0;
             }
         }
-        crate::font::stencil_text(
+        let arena_y = if self.channel01.is_some() {
+            h - 150.0
+        } else {
+            h - 124.0
+        };
+        self.hud_text(
             self.arena_label,
             44.0,
-            h - 124.0,
+            arena_y,
             1.8,
             Color::new(0.45, 0.52, 0.5, 0.8),
         );
@@ -4630,9 +4872,9 @@ impl Game {
         // toasts
         for (i, t) in self.toasts.iter().enumerate() {
             let a = (t.life / 0.6).clamp(0.0, 1.0).min(0.95);
-            crate::font::stencil_text(
+            self.hud_text(
                 &t.text,
-                w - 44.0 - crate::font::stencil_width(&t.text, 2.2),
+                w - 44.0 - self.hud_width(&t.text, 2.2),
                 h * 0.32 + i as f32 * 30.0,
                 2.2,
                 Color::new(1.0, 0.75, 0.35, a),
@@ -4649,12 +4891,20 @@ impl Game {
                         ch.fuses_collected as f32 / 3.0,
                         false,
                     ),
-                    ChannelStage::Install => (
-                        "INSTALL DECODER FUSES".to_string(),
-                        format!("HOLD NEAR HOLLY // {:.0}s", (20.0 - ch.hold).max(0.0)),
-                        ch.hold / 20.0,
-                        false,
-                    ),
+                    ChannelStage::Install => {
+                        let d = ch.install - self.player.pos;
+                        let near = (d.x * d.x + d.z * d.z).sqrt() < CHANNEL_INSTALL_RADIUS;
+                        (
+                            "INSTALL DECODER FUSES".to_string(),
+                            if near {
+                                format!("INSTALLING // {:.0}s", (20.0 - ch.hold).max(0.0))
+                            } else {
+                                "MOVE WITHIN 4 M OF HOLLY".to_string()
+                            },
+                            ch.hold / 20.0,
+                            false,
+                        )
+                    }
                     ChannelStage::Boss => (
                         "THE INQUISITOR".to_string(),
                         "DEFEAT THE INQUISITOR".to_string(),
@@ -4677,10 +4927,10 @@ impl Game {
                 } else {
                     crate::gfx::pal::CYAN
                 };
-                draw_rectangle(ox, oy, ow, 58.0, Color::new(0.0, 0.008, 0.012, 0.55));
+                draw_rectangle(ox, oy, ow, 58.0, Color::new(0.0, 0.008, 0.012, 0.88));
                 draw_rectangle_lines(ox, oy, ow, 58.0, 1.0, with_alpha(col, 0.5));
-                crate::font::stencil_text(&title, ox + 14.0, oy + 8.0, 1.9, col);
-                crate::font::stencil_text(
+                self.hud_text(&title, ox + 14.0, oy + 8.0, 1.9, col);
+                self.hud_text(
                     &sub,
                     ox + 14.0,
                     oy + 25.0,
@@ -4726,7 +4976,7 @@ impl Game {
                     let perp = vec2(-dir.y, dir.x);
                     draw_line(base.x, base.y, tip.x, tip.y, 2.0, c);
                     draw_triangle(tip, base + perp * 4.5, base - perp * 4.5, c);
-                    crate::font::stencil_text(
+                    self.hud_text(
                         &format!("{label}  {dist:.0} m"),
                         ax + 42.0,
                         ay + 7.0,
@@ -4761,7 +5011,7 @@ impl Game {
                         0.5,
                     ),
                 );
-                crate::font::stencil_text(
+                self.hud_text(
                     &format!("{} {}", o.verb, o.label),
                     ox + 14.0,
                     oy + 8.0,
@@ -4777,8 +5027,8 @@ impl Game {
                     (o.remaining() as u32) / 60,
                     (o.remaining() as u32) % 60
                 );
-                let tw = crate::font::stencil_width(&time_text, 1.9);
-                crate::font::stencil_text(
+                let tw = self.hud_width(&time_text, 1.9);
+                self.hud_text(
                     &time_text,
                     ox + ow - tw - 14.0,
                     oy + 8.0,
@@ -4815,7 +5065,7 @@ impl Game {
                 );
                 if o.require_player && !o.player_present {
                     if crate::ui::blinking(self.time) {
-                        crate::font::stencil_text_centered(
+                        self.hud_text_centered(
                             if escape {
                                 "REACH THE REACTOR LIFT"
                             } else if o.verb == "SLICE" {
@@ -4833,7 +5083,7 @@ impl Game {
                     }
                 } else if o.contested {
                     if crate::ui::blinking(self.time) {
-                        crate::font::stencil_text_centered(
+                        self.hud_text_centered(
                             "OBJECTIVE CONTESTED // CLEAR THE DALEKS",
                             w * 0.5,
                             oy + 44.0,
@@ -4842,7 +5092,7 @@ impl Game {
                         );
                     }
                 } else {
-                    crate::font::stencil_text_centered(
+                    self.hud_text_centered(
                         if o.moving {
                             "ESCORTING"
                         } else if o.verb == "REPAIR" {
@@ -4893,7 +5143,7 @@ impl Game {
                 let perp = vec2(-dir.y, dir.x);
                 draw_line(base.x, base.y, tip.x, tip.y, 2.0, col);
                 draw_triangle(tip, base + perp * 4.5, base - perp * 4.5, col);
-                crate::font::stencil_text(
+                self.hud_text(
                     &format!("OBJECTIVE  {:.0} m", dist),
                     ax + 42.0,
                     ay + 7.0,
@@ -4911,10 +5161,10 @@ impl Game {
             let col = Color::new(1.0, 1.0 - p * 0.8, 0.18, 1.0);
             draw_rectangle(dx, dy, dw, 50.0, Color::new(0.0, 0.008, 0.012, 0.55));
             draw_rectangle_lines(dx, dy, dw, 50.0, 1.0, with_alpha(col, 0.5));
-            crate::font::stencil_text("DETECTION", dx + 14.0, dy + 6.0, 1.7, col);
+            self.hud_text("DETECTION", dx + 14.0, dy + 6.0, 1.7, col);
             let pct = format!("{:03}%", self.stealth_detection as u32);
-            let tw = crate::font::stencil_width(&pct, 1.7);
-            crate::font::stencil_text(&pct, dx + dw - tw - 14.0, dy + 6.0, 1.7, col);
+            let tw = self.hud_width(&pct, 1.7);
+            self.hud_text(&pct, dx + dw - tw - 14.0, dy + 6.0, 1.7, col);
             draw_rectangle(
                 dx + 14.0,
                 dy + 28.0,
@@ -4923,7 +5173,7 @@ impl Game {
                 Color::new(0.02, 0.03, 0.04, 0.9),
             );
             draw_rectangle(dx + 14.0, dy + 28.0, (dw - 28.0) * p, 7.0, col);
-            crate::font::stencil_text_centered(
+            self.hud_text_centered(
                 "HOLD FIRE // STAY OUT OF THE SEARCHLIGHT",
                 w * 0.5,
                 dy + 38.0,
@@ -4944,7 +5194,7 @@ impl Game {
                 1.0,
                 with_alpha(crate::gfx::pal::AMBER, 0.55),
             );
-            crate::font::stencil_text(
+            self.hud_text(
                 &format!("SALVAGE {}/{}", self.salvage_collected, self.salvage_needed),
                 ox + 14.0,
                 oy + 8.0,
@@ -4953,8 +5203,8 @@ impl Game {
             );
             let secs = self.salvage_timer.ceil() as u32;
             let time_text = format!("{:02}:{:02}", secs / 60, secs % 60);
-            let tw = crate::font::stencil_width(&time_text, 1.9);
-            crate::font::stencil_text(
+            let tw = self.hud_width(&time_text, 1.9);
+            self.hud_text(
                 &time_text,
                 ox + ow - tw - 14.0,
                 oy + 8.0,
@@ -4981,7 +5231,7 @@ impl Game {
                 8.0,
                 crate::gfx::pal::AMBER,
             );
-            crate::font::stencil_text_centered(
+            self.hud_text_centered(
                 "COLLECT THE SALVAGE CRATES",
                 w * 0.5,
                 oy + 44.0,
@@ -4991,34 +5241,30 @@ impl Game {
         }
 
         // boss bar
-        if let Some(boss) = self.boss() {
-            let bw = w * 0.5;
-            let bx = (w - bw) * 0.5;
-            let by = 92.0;
-            let label = if boss.kind == EnemyKind::Inquisitor {
-                "THE INQUISITOR".to_string()
-            } else {
-                match self.boss_phase {
-                    0 => "SUPREME DALEK".to_string(),
-                    1 => "SUPREME DALEK // ESCORTS DEPLOYED".to_string(),
-                    _ => "SUPREME DALEK // ENRAGED".to_string(),
-                }
-            };
-            crate::font::stencil_text_centered(
-                &label,
-                w * 0.5,
-                by - 32.0,
-                2.8,
-                crate::gfx::pal::RED,
-            );
-            draw_rectangle(bx, by, bw, 12.0, Color::new(0.08, 0.01, 0.01, 0.9));
-            draw_rectangle(
-                bx,
-                by,
-                bw * (boss.hp / boss.max_hp).clamp(0.0, 1.0),
-                12.0,
-                crate::gfx::pal::RED,
-            );
+        if !self.showcase {
+            if let Some(boss) = self.boss() {
+                let bw = w * 0.5;
+                let bx = (w - bw) * 0.5;
+                let by = 92.0;
+                let label = if boss.kind == EnemyKind::Inquisitor {
+                    "THE INQUISITOR".to_string()
+                } else {
+                    match self.boss_phase {
+                        0 => "SUPREME DALEK".to_string(),
+                        1 => "SUPREME DALEK // ESCORTS DEPLOYED".to_string(),
+                        _ => "SUPREME DALEK // ENRAGED".to_string(),
+                    }
+                };
+                self.hud_text_centered(&label, w * 0.5, by - 32.0, 2.8, crate::gfx::pal::RED);
+                draw_rectangle(bx, by, bw, 12.0, Color::new(0.08, 0.01, 0.01, 0.9));
+                draw_rectangle(
+                    bx,
+                    by,
+                    bw * (boss.hp / boss.max_hp).clamp(0.0, 1.0),
+                    12.0,
+                    crate::gfx::pal::RED,
+                );
+            }
         }
 
         // damage + vignette
@@ -5048,8 +5294,8 @@ impl Game {
             } else {
                 format!("WAVE {}", self.wave)
             };
-            let tw = crate::font::stencil_width(&title, 7.0);
-            crate::font::stencil_text(
+            let tw = self.hud_width(&title, 7.0);
+            self.hud_text(
                 &title,
                 (w - tw) * 0.5,
                 h * 0.22,
@@ -5070,7 +5316,7 @@ impl Game {
             } else {
                 "DALEK INCURSION // HOLD THE BAY".to_string()
             };
-            crate::font::stencil_text_centered(
+            self.hud_text_centered(
                 &subtitle,
                 w * 0.5,
                 h * 0.22 + 72.0,
@@ -5178,6 +5424,57 @@ impl Game {
                 windup: 0.0,
                 spawn_t: 2.0,
                 phase: i as f32 * 2.4 + 1.0,
+                hit_flash: 0.0,
+                shield_flash: 0.0,
+                scale: stats.scale,
+                strafe_dir: 1.0,
+                walk_phase,
+                move_amt,
+                aim_amt,
+                recoil,
+                lean: 0.0,
+            });
+        }
+    }
+
+    /// Developer hook for animation captures of the two gun-firing Red Dwarf
+    /// guards. Set RD_RD_GUARD_POSE=walk, aim or fire.
+    pub fn setup_rd_guard_showcase(&mut self, world: &World) {
+        self.showcase = true;
+        self.wave_active = false;
+        self.spawn_queue.clear();
+        self.enemies.clear();
+        self.player.health = 100.0;
+        self.player.pitch = 0.0;
+        let pose = std::env::var("RD_RD_GUARD_POSE").unwrap_or_default();
+        let f = self.player.forward();
+        let r = f.cross(Vec3::Y).normalize_or_zero();
+        let base = self.player.pos;
+        for (i, kind) in [EnemyKind::Simulant, EnemyKind::Inquisitor]
+            .into_iter()
+            .enumerate()
+        {
+            let stats = kind_stats(kind);
+            let (side, ahead) = if i == 0 { (-1.9, 4.2) } else { (1.6, 5.8) };
+            let mut pos = base + r * side + f * ahead;
+            pos.y = 0.0;
+            world.collide(&mut pos, 0.5);
+            let yaw = (self.player.pos.x - pos.x).atan2(self.player.pos.z - pos.z);
+            let (move_amt, aim_amt, recoil, walk_phase) = match pose.as_str() {
+                "walk" => (1.0, 0.0, 0.0, if i == 0 { 0.8 } else { 3.9 }),
+                "fire" => (0.0, 1.0, 1.0, 0.0),
+                _ => (0.0, 1.0, 0.0, 0.0),
+            };
+            self.enemies.push(Enemy {
+                kind,
+                pos,
+                yaw,
+                hp: stats.hp,
+                max_hp: stats.hp,
+                fire_timer: 999.0,
+                windup: 0.0,
+                spawn_t: 2.0,
+                phase: i as f32 * 1.7,
                 hit_flash: 0.0,
                 shield_flash: 0.0,
                 scale: stats.scale,
@@ -5472,6 +5769,18 @@ fn sentinel_shield_blocks(e: &Enemy, shot_dir: Vec3) -> bool {
     incoming.dot(forward) > 35.0f32.to_radians().cos()
 }
 
+fn enemy_attack_sfx(kind: EnemyKind) -> Sfx {
+    match kind {
+        EnemyKind::Polymorph => Sfx::PolymorphAttack,
+        EnemyKind::Simulant => Sfx::SimulantAttack,
+        EnemyKind::Gelf => Sfx::GelfAttack,
+        EnemyKind::WaxDroid => Sfx::WaxDroidAttack,
+        EnemyKind::Skutter => Sfx::SkutterAttack,
+        EnemyKind::Inquisitor => Sfx::InquisitorAttack,
+        _ => Sfx::DalekShot,
+    }
+}
+
 fn att(dist: f32) -> f32 {
     (1.0 / (1.0 + dist * 0.10)).clamp(0.18, 1.0)
 }
@@ -5642,6 +5951,72 @@ mod tests {
         assert!(!sentinel_shield_blocks(&sentinel, Vec3::X));
         assert!(!sentinel_shield_blocks(&sentinel, Vec3::Z));
         assert!(!sentinel_shield_blocks(&sentinel, -vec3(0.707, 0.0, 0.707)));
+    }
+
+    #[test]
+    fn red_dwarf_enemies_have_distinct_attack_sounds() {
+        let expected = [
+            (EnemyKind::Polymorph, Sfx::PolymorphAttack),
+            (EnemyKind::Simulant, Sfx::SimulantAttack),
+            (EnemyKind::Gelf, Sfx::GelfAttack),
+            (EnemyKind::WaxDroid, Sfx::WaxDroidAttack),
+            (EnemyKind::Skutter, Sfx::SkutterAttack),
+            (EnemyKind::Inquisitor, Sfx::InquisitorAttack),
+        ];
+        for (kind, sfx) in expected {
+            assert_eq!(enemy_attack_sfx(kind) as usize, sfx as usize);
+        }
+        assert_eq!(
+            enemy_attack_sfx(EnemyKind::Drone) as usize,
+            Sfx::DalekShot as usize
+        );
+    }
+
+    #[test]
+    fn channel_install_guidance_points_at_the_walkable_pad() {
+        let install = vec3(0.0, 0.0, -4.2);
+        let mut g = Game::new(Vec3::ZERO, Difficulty::Standard, 1);
+        g.channel01 = Some(Channel01 {
+            stage: ChannelStage::Install,
+            install,
+            exit: vec3(0.0, 0.0, -20.0),
+            fuses_collected: 3,
+            hold: 0.0,
+            install_started: false,
+            boss_spawned: false,
+            spawn_timer: 0.0,
+        });
+        assert_eq!(g.channel_target().unwrap().0, install);
+        let near = |p: Vec3| {
+            let d = install - p;
+            (d.x * d.x + d.z * d.z).sqrt() < CHANNEL_INSTALL_RADIUS
+        };
+        // The console collider stops the player around z=-4.9, and the pad is
+        // reachable from both the north and south sides.
+        assert!(near(vec3(0.0, 0.0, -4.9)));
+        assert!(near(vec3(0.0, 0.0, -7.2)));
+        assert!(!near(vec3(0.0, 0.0, -10.0)));
+    }
+
+    #[test]
+    fn channel_one_selects_the_bazookoid_and_scales_small_hud_text() {
+        let mut g = Game::new(Vec3::ZERO, Difficulty::Standard, 1);
+        assert_eq!(g.weapon, PlayerWeapon::Phaser);
+        assert_eq!(PlayerWeapon::for_channel(1), PlayerWeapon::Bazookoid);
+        assert_eq!(PlayerWeapon::for_channel(2), PlayerWeapon::Phaser);
+        assert!((g.hud_scale(2.0) - 2.0).abs() < 1e-6);
+        g.channel01 = Some(Channel01 {
+            stage: ChannelStage::Fuses,
+            install: Vec3::ZERO,
+            exit: Vec3::ZERO,
+            fuses_collected: 0,
+            hold: 0.0,
+            install_started: false,
+            boss_spawned: false,
+            spawn_timer: 0.0,
+        });
+        assert!((g.hud_scale(2.0) - 2.5).abs() < 1e-6);
+        assert!((g.hud_scale(5.0) - 5.0).abs() < 1e-6);
     }
 
     #[test]

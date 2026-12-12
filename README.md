@@ -11,9 +11,10 @@ ship's guidance system.
 
 Almost everything is generated in code at startup: the arena geometry, wall
 textures, particle effects, the custom dot-matrix display typeface, the 1970s
-hard-rock soundtrack and all sound effects. The first-person phaser, the fuzzy
-tribbles, the three high-tech crate variants, the Romulan patrols, all eight
-Daleks, the Klingon and Gorn warriors and the prop set are authored in Blender,
+hard-rock soundtrack and all sound effects. The first-person phaser and Channel
+01 Bazookoid, the fuzzy tribbles, the three high-tech crate variants, the Romulan
+patrols, all eight Daleks, the Klingon and Gorn warriors and the prop set are
+authored in Blender,
 exported to OBJ, and embedded into the binary at compile time. No runtime asset
 files are needed. (Paragraph body copy uses macroquad's embedded UI font.)
 
@@ -23,6 +24,10 @@ files are needed. (Paragraph body copy uses macroquad's embedded UI font.)
 
 - **Wave-based FPS combat** across four procedural arenas: the cargo bay, the
   Drive Room, the Observation Deck and the Engine Room.
+- **Channel 01 — The Diesel Decks**: the first playable multiverse level. Seven
+  connected Red Dwarf rooms, three decoder fuses, a marked Holly install pad, the
+  Inquisitor boss and a reality-door exit. Polymorph, Simulant, GELF, Wax Droid,
+  Rogue Skutter and Inquisitor enemies, with no cross-show spawns.
 - **Mini-Season campaign**: choose a crew member, follow a five-node deck map and
   complete Rescue, Defend, Repair, Escort, Salvage, Hack and Escape missions
   before the Engine Room finale. Checkpoints save between nodes, and the route branches at node two.
@@ -76,6 +81,19 @@ files are needed. (Paragraph body copy uses macroquad's embedded UI font.)
   model with panel lines, emitter rings, trigger and energy cell, embedded at
   compile time. Hitscan beam, recoil, muzzle flash and an eyestalk damage bonus;
   missed beams ricochet off walls, posts and crates with tracer deflection.
+- **Level-specific weapons**: Channel 01 replaces the phaser with the
+  Blender-authored **Bazookoid**, a heavy two-handed energy rifle with a slower
+  cadence, stronger recoil, splash damage and its own discharge report.
+  `PlayerWeapon::for_channel` is the per-level weapon hook for later channels.
+- **Rigged Red Dwarf guards**: the Simulant and Inquisitor are exported as eight
+  rigid parts with hip, shoulder, head, gun-grip and muzzle pivots. Both walk,
+  track the player, raise their weapon and kick the gun or staff on every shot.
+  The other four Red Dwarf creatures remain single-mesh whole-body animations.
+- **Six enemy attack voices**: Polymorph, Simulant, GELF, Wax Droid, Rogue Skutter
+  and Inquisitor each have a distinct synthesized attack sound.
+- **Readable Channel 01 HUD**: small level text is 25% larger, the Holly install
+  pad is marked on the floor, and the objective changes from “MOVE WITHIN 4 M OF
+  HOLLY” to “INSTALLING” with a countdown once you are in range.
 - **Fuzzy high-res tribbles**: Blender-authored fur geometry with high/mid/low LODs,
   tinted per tribble and drawn with a close-range detail budget.
 - **High-tech cargo crates**: three Blender-authored armored/server/hazmat variants
@@ -222,6 +240,7 @@ slows while they contest it.
 | ![Channel 01 cargo bay](screenshots/channel01_cargo.jpg) | ![Channel 01 bunk room](screenshots/channel01_bunk.jpg) |
 | ![Channel 01 galley](screenshots/channel01_galley.jpg) | ![Channel 01 Drive Room](screenshots/channel01_drive.jpg) |
 | ![Channel 01 reality door](screenshots/channel01_engine.jpg) | ![Channel 01 enemies](screenshots/channel01_enemies.jpg) |
+| ![Rigged Simulant and Inquisitor](screenshots/channel01_guards.jpg) | ![Bazookoid](screenshots/bazookoid.jpg) |
 | ![Game over](screenshots/game_over.jpg) | |
 
 ## How it is put together
@@ -239,17 +258,20 @@ slows while they contest it.
 | `src/dalek.rs` | Dalek rigid-part IDs, pivots, dome/eyestalk/arm pose math and muzzle transform |
 | `src/humanoid.rs` | Shared Klingon/Gorn part rig, walk/aim/recoil/tail pose math and muzzle transform |
 | `src/romulan.rs` | Romulan rigid-part IDs, joint pivots, walk/aim/recoil pose math and muzzle transform |
+| `src/rdguard.rs` | Simulant/Inquisitor eight-part rig, joint pivots, walk/aim/recoil pose math and muzzle transform |
 | `assets/phaser_hd.obj` | Blender-authored high-detail phaser, embedded at compile time |
+| `assets/bazookoid_hd.obj` | Blender-authored Channel 01 Bazookoid view model, embedded at compile time |
 | `assets/dalek_*_hd.obj` | Eight Blender-authored Dalek variants, five named parts each |
-| `assets/rd_*_hd.obj` | Six Blender-authored Channel 01 Red Dwarf enemies, HD/LOD |
+| `assets/rd_*_hd.obj` | Six Blender-authored Channel 01 Red Dwarf enemies, HD/LOD; Simulant/Inquisitor are multi-part rigs |
 | `assets/klingon_*.obj`, `assets/gorn_*.obj` | Blender-authored Klingon and Gorn HD/LOD part meshes |
 | `assets/*_hd.obj` | Blender-authored Romulan, tribble, crate and prop meshes |
 | `tools/build_daleks.py` | Blender 5.3 generator for the eight Dalek variants |
 | `tools/build_klingon.py`, `tools/build_gorn.py` | Blender 5.3 generators for the faction warriors |
 | `tools/build_props.py` | Blender 5.3 generator for the medkit, salvage crate, Canary, Rimmer decoy and drones |
 | `tools/build_rd_creatures.py` | Blender 5.3 generator for the Polymorph, GELF and Rogue Skutter |
-| `tools/build_rd_guards.py` | Blender 5.3 generator for the Simulant, Wax Droid and Inquisitor |
+| `tools/build_rd_guards.py` | Blender 5.3 generator for the multi-part Simulant/Inquisitor rigs and the Wax Droid |
 | `tools/build_phaser.py` | Blender 5.3 generator for the phaser asset |
+| `tools/build_bazookoid.py` | Blender 5.3 generator for the Channel 01 Bazookoid |
 | `tools/build_romulan.py` | Blender 5.3 generator for the Romulan patrol models |
 | `src/gfx.rs` | Mesh builder, vertex lighting, transformed model drawing, baked static crates, billboards |
 | `src/textures.rs` | Pixel-generated metal, grating, crates, signage, starfield, engine-room textures, glow and vignette maps |
@@ -259,9 +281,9 @@ slows while they contest it.
 | `src/settings.rs` | Cross-platform config paths, persisted settings and score table |
 | `src/rng.rs` | Small deterministic PRNG used by every generator |
 
-The phaser, tribbles, crates, Romulan patrols, all eight Daleks, the Klingon
-and Gorn warriors, and the prop set are embedded Blender assets; the arena
-geometry remains procedural. All textures are painted pixel-by-pixel into
+The phaser, Bazookoid, tribbles, crates, Romulan patrols, all eight Daleks, the
+Klingon and Gorn warriors, the rigged Simulant/Inquisitor guards and the prop set
+are embedded Blender assets; the arena geometry remains procedural. All textures are painted pixel-by-pixel into
 `Image` buffers. The complete asset/pivot tables are in
 [assets/README.md](assets/README.md), the phaser pipeline in
 [docs/PHASER.md](docs/PHASER.md), the tribble/crate assets in
@@ -319,6 +341,13 @@ RD_ARENA=cargo RD_AUTOPLAY_IDLE=1 RD_TRIBBLE_TEST=1 cargo run --release
 # Start Channel 01 directly (also available from the first menu item).
 RD_CHANNEL01=1 cargo run --release
 RD_CHANNEL01=1 RD_AUTOPLAY=1 RD_AUTOPLAY_GOD=1 cargo run --release
+
+# Walk every Channel 01 room and doorway with the real player collider.
+RD_CHANNEL01=1 RD_AUTOPLAY=1 RD_AUTOPLAY_GOD=1 RD_CHANNEL01_PATROL=1 cargo run --release
+
+# Pose the rigged Simulant and Inquisitor for animation checks.
+RD_CHANNEL01=1 RD_RD_GUARD_TEST=1 RD_RD_GUARD_POSE=walk cargo run --release
+RD_CHANNEL01=1 RD_RD_GUARD_TEST=1 RD_RD_GUARD_POSE=fire cargo run --release
 
 # Show the three-Romulan patrol, optionally posed for walk/aim captures.
 RD_ROMULAN_TEST=1 RD_AUTOPLAY=1 RD_AUTOPLAY_IDLE=1 cargo run --release

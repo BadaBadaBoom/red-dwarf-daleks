@@ -1,0 +1,77 @@
+# Red Dwarf Bazookoid HD - canonical palette for Red Dwarf Daleks
+# Kd values are the sRGB palette bytes from src/obj.rs / 255.
+
+newmtl body
+Ka 0.000 0.000 0.000
+Kd 0.282353 0.305882 0.329412
+Ks 0.100 0.100 0.100
+Ns 129.6
+d 1.000000
+illum 1
+
+newmtl body_dark
+Ka 0.000 0.000 0.000
+Kd 0.156863 0.172549 0.192157
+Ks 0.100 0.100 0.100
+Ns 120.0
+d 1.000000
+illum 1
+
+newmtl silver
+Ka 0.000 0.000 0.000
+Kd 0.619608 0.650980 0.674510
+Ks 0.550 0.550 0.550
+Ns 187.2
+d 1.000000
+illum 2
+
+newmtl grip
+Ka 0.000 0.000 0.000
+Kd 0.105882 0.109804 0.117647
+Ks 0.100 0.100 0.100
+Ns 48.0
+d 1.000000
+illum 1
+
+newmtl canary_yellow
+Ka 0.000 0.000 0.000
+Kd 0.807843 0.619608 0.164706
+Ks 0.100 0.100 0.100
+Ns 139.2
+d 1.000000
+illum 1
+
+newmtl canary_yellow_dark
+Ka 0.000 0.000 0.000
+Kd 0.549020 0.384314 0.086275
+Ks 0.100 0.100 0.100
+Ns 120.0
+d 1.000000
+illum 1
+
+newmtl energy
+Ka 0.000 0.000 0.000
+Kd 0.250980 0.850980 1.000000
+Ks 0.100 0.100 0.100
+Ns 172.8
+d 1.000000
+illum 1
+Ke 0.107922 0.365922 0.430000
+
+newmtl amber
+Ka 0.000 0.000 0.000
+Kd 1.000000 0.619608 0.101961
+Ks 0.100 0.100 0.100
+Ns 168.0
+d 1.000000
+illum 1
+Ke 0.410000 0.254039 0.041804
+
+newmtl tip
+Ka 0.000 0.000 0.000
+Kd 1.000000 0.219608 0.058824
+Ks 0.100 0.100 0.100
+Ns 156.0
+d 1.000000
+illum 1
+Ke 0.440000 0.096627 0.025882

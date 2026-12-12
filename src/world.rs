@@ -6639,10 +6639,12 @@ impl DieselDeckBuild {
             0.9,
         );
 
+        // Tucked beside the south-west crate stack, clear of the x=-8
+        // doorway lane into the Bunk Room.
         add_barrel(
             &mut self.detail_b,
             &mut self.obstacles,
-            vec3(-6.9, 0.0, 18.2),
+            vec3(-7.15, 0.0, 15.15),
             0.32,
             1.06,
             Color::new(0.25, 0.27, 0.18, 1.0),
@@ -6988,10 +6990,12 @@ impl DieselDeckBuild {
                 steel,
             );
         }
+        // Keep the z=4 doorway lane clear: the south-wall bench sits against
+        // the east stretch of wall rather than across the door centre.
         add_bench(
             &mut self.detail_b,
             &mut self.obstacles,
-            vec3(0.0, 0.0, 4.75),
+            vec3(4.6, 0.0, 4.75),
             0.0,
             3.8,
             0.58,
@@ -10008,6 +10012,206 @@ mod tests {
                 (0..nx).any(|ix| reachable[idx(ix, iz)] && (pos(ix, iz) - target).length() <= 1.6)
             });
             assert!(near, "{name} is not reachable at {target:?}");
+        }
+    }
+
+    #[test]
+    fn diesel_decks_doorways_and_console_approach_are_clear() {
+        // Measure each clear lane 0.35 m outside the wall centreline (the
+        // wall/door-hardware threshold band) and 2 m further into the room.
+        // That ignores partition AABBs and the closed reality-door leaves
+        // while still flagging any prop standing in the approach.
+        const LANE_HALF_WIDTH: f32 = 0.8;
+        const APPROACH_START: f32 = 0.35;
+        const APPROACH_END: f32 = 2.35;
+
+        struct Door {
+            label: &'static str,
+            /// True for a wall at constant X, false for constant Z.
+            vertical: bool,
+            wall: f32,
+            lo: f32,
+            hi: f32,
+        }
+
+        let doors = [
+            Door {
+                label: "x=-8 z-6..-3",
+                vertical: true,
+                wall: -8.0,
+                lo: -6.0,
+                hi: -3.0,
+            },
+            Door {
+                label: "x=-8 z2.2..3.8",
+                vertical: true,
+                wall: -8.0,
+                lo: 2.2,
+                hi: 3.8,
+            },
+            Door {
+                label: "x=-8 z7..10",
+                vertical: true,
+                wall: -8.0,
+                lo: 7.0,
+                hi: 10.0,
+            },
+            Door {
+                label: "x=-8 z16..19",
+                vertical: true,
+                wall: -8.0,
+                lo: 16.0,
+                hi: 19.0,
+            },
+            Door {
+                label: "x=+8 z2.2..3.8",
+                vertical: true,
+                wall: 8.0,
+                lo: 2.2,
+                hi: 3.8,
+            },
+            Door {
+                label: "x=+8 z7..10",
+                vertical: true,
+                wall: 8.0,
+                lo: 7.0,
+                hi: 10.0,
+            },
+            Door {
+                label: "z=4 x-19..-16",
+                vertical: false,
+                wall: 4.0,
+                lo: -19.0,
+                hi: -16.0,
+            },
+            Door {
+                label: "z=4 x-2.5..2.5",
+                vertical: false,
+                wall: 4.0,
+                lo: -2.5,
+                hi: 2.5,
+            },
+            Door {
+                label: "z=0 x-2.5..2.5",
+                vertical: false,
+                wall: 0.0,
+                lo: -2.5,
+                hi: 2.5,
+            },
+            Door {
+                label: "z=12 x-2.5..2.5",
+                vertical: false,
+                wall: 12.0,
+                lo: -2.5,
+                hi: 2.5,
+            },
+            Door {
+                label: "z=14 x-2.5..2.5",
+                vertical: false,
+                wall: 14.0,
+                lo: -2.5,
+                hi: 2.5,
+            },
+            Door {
+                label: "z=-12 x-8..8",
+                vertical: false,
+                wall: -12.0,
+                lo: -8.0,
+                hi: 8.0,
+            },
+            Door {
+                label: "z=-20 lift x-2.7..2.7",
+                vertical: false,
+                wall: -20.0,
+                lo: -2.7,
+                hi: 2.7,
+            },
+        ];
+
+        let mut rng = Rng::new(0xD1E5_E1);
+        let build = DieselDeckBuild::build(&mut rng);
+        // Partition and lift-shaft wall runs are full wall height; props are not.
+        let is_partition = |a: &Aabb| a.max.y >= DIESEL_WALL_H - 1e-3;
+
+        for door in &doors {
+            assert!(
+                door.hi - door.lo >= LANE_HALF_WIDTH * 2.0 - 1e-3,
+                "{} is too narrow for a 1.6 m lane",
+                door.label
+            );
+            let lane_mid = (door.lo + door.hi) * 0.5;
+            let lane_lo = lane_mid - LANE_HALF_WIDTH;
+            let lane_hi = lane_mid + LANE_HALF_WIDTH;
+            for side in [-1.0f32, 1.0] {
+                let near = door.wall + side * APPROACH_START;
+                let far = door.wall + side * APPROACH_END;
+                let corridor = if door.vertical {
+                    Aabb {
+                        min: vec3(near.min(far), 0.0, lane_lo),
+                        max: vec3(near.max(far), 0.0, lane_hi),
+                    }
+                } else {
+                    Aabb {
+                        min: vec3(lane_lo, 0.0, near.min(far)),
+                        max: vec3(lane_hi, 0.0, near.max(far)),
+                    }
+                };
+                for obstacle in build.obstacles.iter().filter(|a| !is_partition(a)) {
+                    assert!(
+                        !obstacle.intersects_xz(&corridor),
+                        "{} side {side:+.0}: prop at ({:.2},{:.2}) size ({:.2},{:.2}) blocks the approach lane",
+                        door.label,
+                        (obstacle.min.x + obstacle.max.x) * 0.5,
+                        (obstacle.min.z + obstacle.max.z) * 0.5,
+                        obstacle.max.x - obstacle.min.x,
+                        obstacle.max.z - obstacle.min.z,
+                    );
+                }
+            }
+        }
+
+        // The install anchor is the middle of the nav console footprint. A
+        // 0.42 m-radius player must be able to stand within 2 m of it, and
+        // each of the Drive Room's three doors must have a straight, clear
+        // walking line to such a spot.
+        let layout = diesel_deck_channel_layout();
+        let console = layout.console;
+        assert!(
+            build
+                .obstacles
+                .iter()
+                .any(|a| a.circle_overlap_xz(console, 0.05)),
+            "nav console collision footprint is missing from the anchor"
+        );
+        let north_spot = console + vec3(0.0, 0.0, 1.5);
+        let south_spot = console + vec3(0.0, 0.0, -1.5);
+        let approaches = [
+            ("west door", vec3(-7.65, 0.0, -4.5), north_spot),
+            ("north door", vec3(0.0, 0.0, -0.35), north_spot),
+            ("engine door", vec3(0.0, 0.0, -11.65), south_spot),
+        ];
+        for (label, from, to) in approaches {
+            assert!(
+                (to - console).length() <= 2.0,
+                "{label}: install spot is outside the 2 m ring"
+            );
+            assert!(
+                !build
+                    .obstacles
+                    .iter()
+                    .any(|a| a.circle_overlap_xz(to, 0.42)),
+                "{label}: install spot is blocked"
+            );
+            let steps = 40;
+            for i in 0..=steps {
+                let p = from.lerp(to, i as f32 / steps as f32);
+                assert!(
+                    !build.obstacles.iter().any(|a| a.circle_overlap_xz(p, 0.42)),
+                    "{label}: console approach blocked at ({:.2},{:.2})",
+                    p.x,
+                    p.z
+                );
+            }
         }
     }
 }

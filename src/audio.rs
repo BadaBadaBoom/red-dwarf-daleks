@@ -28,9 +28,16 @@ pub enum Sfx {
     Victory,
     Ricochet,
     Tribble,
+    PolymorphAttack,
+    SimulantAttack,
+    GelfAttack,
+    WaxDroidAttack,
+    SkutterAttack,
+    InquisitorAttack,
+    Bazookoid,
 }
 
-pub const SFX_COUNT: usize = 16;
+pub const SFX_COUNT: usize = 23;
 
 // ---------------------------------------------------------------------------
 // Playback backend.
@@ -831,6 +838,13 @@ impl Audio {
             make_victory(),
             make_ricochet(),
             make_tribble_coo(),
+            make_polymorph_attack(),
+            make_simulant_attack(),
+            make_gelf_attack(),
+            make_wax_droid_attack(),
+            make_skutter_attack(),
+            make_inquisitor_attack(),
+            make_bazookoid(),
         ];
 
         // Generate everything before starting the mixer thread so synthesis
@@ -956,6 +970,20 @@ fn wrap_idx(start: f32, offset: usize, len: usize) -> usize {
         0
     };
     base.wrapping_add(offset) % len
+}
+
+/// Peak-normalize a freshly synthesized buffer so every attack sound hits the
+/// mixer at the same level.
+fn normalize(buf: &mut [f32], target: f32) {
+    let peak = buf
+        .iter()
+        .fold(0.0f32, |peak, sample| peak.max(sample.abs()));
+    if peak > 1e-6 {
+        let gain = target / peak;
+        for sample in buf.iter_mut() {
+            *sample *= gain;
+        }
+    }
 }
 
 struct Noise(u32);
@@ -1303,6 +1331,32 @@ fn make_phaser() -> Vec<f32> {
     out
 }
 
+/// Heavy Bazookoid discharge: a deep displacement thump, a torn-noise
+/// pressure wave and a ringing energy coil.
+fn make_bazookoid() -> Vec<f32> {
+    let dur = 0.55f32;
+    let n = (dur * SR) as usize;
+    let mut out = vec![0.0f32; n];
+    let mut low = 0.0f32;
+    let mut coil = 0.0f32;
+    let mut noise = Noise::new(0xb42a_0c1d);
+    let mut lp = 0.0f32;
+    for i in 0..n {
+        let t = i as f32 / SR;
+        let f = 92.0 * (-t * 5.5).exp() + 34.0;
+        low = (low + f / SR) % 1.0;
+        coil = (coil + (780.0 - 260.0 * t) / SR) % 1.0;
+        let thump = (low * TAU).sin() * (-t * 7.0).exp() * 0.70;
+        let grit = noise.next();
+        lp += (grit - lp) * lp_coef(1400.0);
+        let blast = lp * (t / 0.004).min(1.0) * (-t * 12.0).exp() * 0.55;
+        let ring = (coil * TAU).sin() * (-t * 9.0).exp() * 0.16;
+        out[i] = (thump + blast + ring) * 1.25;
+    }
+    normalize(&mut out, 0.88);
+    out
+}
+
 fn make_dalek_shot() -> Vec<f32> {
     let dur = 0.32f32;
     let n = (dur * SR) as usize;
@@ -1592,12 +1646,318 @@ fn make_tribble_coo() -> Vec<f32> {
     out
 }
 
+/// A wet, warbling morph squeal: two detuned oscillators sliding upward,
+/// a wobbling lowpass full of slime noise, and a fast tremolo.
+fn make_polymorph_attack() -> Vec<f32> {
+    let dur = 0.80f32;
+    let n = (dur * SR) as usize;
+    let mut out = vec![0.0f32; n];
+    let mut phase = 0.0f32;
+    let mut phase2 = 0.0f32;
+    let mut wet = 0.0f32;
+    let mut noise = Noise::new(0x7a17_9e42);
+    for i in 0..n {
+        let t = i as f32 / SR;
+        let progress = t / dur;
+        let warble = (TAU * 6.1 * t).sin() * 0.55 + (TAU * 17.7 * t + 0.9).sin() * 0.25;
+        let f = 360.0 + 540.0 * progress + 150.0 * warble;
+        phase = (phase + f / SR) % 1.0;
+        phase2 = (phase2 + f * 1.47 / SR) % 1.0;
+        let squeal =
+            (phase * TAU).sin() * 0.55 + saw(phase2) * 0.25 + square(phase * 2.0, 0.32) * 0.10;
+        let slime = noise.next();
+        let cutoff = 700.0 + 1300.0 * (TAU * 3.7 * t + 0.4).sin().abs();
+        wet += (squeal + slime * 0.35 - wet) * lp_coef(cutoff);
+        let goo = (TAU * 29.0 * t + (TAU * 7.0 * t).sin()).sin();
+        let env = (t / 0.015).min(1.0) * ((dur - t) / 0.15).clamp(0.0, 1.0);
+        out[i] = ((wet * 1.8).tanh() * (0.75 + 0.25 * goo) + slime * 0.05) * env;
+    }
+    normalize(&mut out, 0.85);
+    out
+}
+
+/// Heavy shotgun boom followed by armor plates rattling down.
+fn make_simulant_attack() -> Vec<f32> {
+    let dur = 0.75f32;
+    let n = (dur * SR) as usize;
+    let mut out = vec![0.0f32; n];
+    let mut noise = Noise::new(0x51b0_0a7f);
+    let mut boom_phase = 0.0f32;
+    let mut lp = 0.0f32;
+    let mut prev = 0.0f32;
+    for i in 0..n {
+        let t = i as f32 / SR;
+        let w = noise.next();
+        let hp = w - prev;
+        prev = w;
+        lp += (w - lp) * lp_coef(160.0 + 600.0 * (-t * 10.0).exp());
+        let f = 33.0 + 78.0 * (-t * 7.0).exp();
+        boom_phase = (boom_phase + f / SR) % 1.0;
+        let thump = (boom_phase * TAU).sin() * (-t * 6.5).exp();
+        let blast = hp * (-t * 22.0).exp() * 0.5 + lp * (-t * 3.0).exp() * 1.2;
+        let env = (t / 0.002).min(1.0);
+        out[i] = ((blast + thump * 0.8) * 1.4).tanh() * env * 0.8;
+    }
+
+    // Armor rattle: short inharmonic clanks with a noise tick.
+    let clanks = [
+        (0.18f32, 0.50f32),
+        (0.245, 0.42),
+        (0.31, 0.34),
+        (0.395, 0.27),
+        (0.47, 0.20),
+        (0.56, 0.14),
+    ];
+    for (k, &(start, gain)) in clanks.iter().enumerate() {
+        let nn = (0.11 * SR) as usize;
+        let mut ph1 = 0.0f32;
+        let mut ph2 = 0.0f32;
+        let mut tick = Noise::new(0x9001_0000 + k as u32 * 97);
+        for j in 0..nn {
+            let t = j as f32 / SR;
+            ph1 = (ph1 + (2150.0 + k as f32 * 180.0) / SR) % 1.0;
+            ph2 = (ph2 + (3370.0 - k as f32 * 110.0) / SR) % 1.0;
+            let ring = (ph1 * TAU).sin() * 0.5 + (ph2 * TAU).sin() * 0.3;
+            let dust = tick.next() * (-t * 300.0).exp() * 0.25;
+            let env = (t / 0.001).min(1.0) * (-t * 55.0).exp();
+            add_at(&mut out, wrap_idx(start, j, n), (ring + dust) * env * gain);
+        }
+    }
+    normalize(&mut out, 0.88);
+    out
+}
+
+/// An acidic spit: a sputtering high hiss, a short guttural croak, and a few
+/// acid bubbles popping as the spray settles.
+fn make_gelf_attack() -> Vec<f32> {
+    let dur = 0.55f32;
+    let n = (dur * SR) as usize;
+    let mut out = vec![0.0f32; n];
+    let mut noise = Noise::new(0x6e1f_0ac1);
+    let mut prev = 0.0f32;
+    for i in 0..n {
+        let t = i as f32 / SR;
+        let w = noise.next();
+        let hp = w - prev;
+        prev = w;
+        let spit_env = (t / 0.003).min(1.0) * (-t * 9.0).exp();
+        let sputter = square(t * 38.0, 0.60) * 0.5 + 0.5;
+        let hiss = hp * (0.7 + 0.3 * (TAU * 11.0 * t).sin());
+        let fizz = (TAU * (1800.0 + 600.0 * (TAU * 6.0 * t).sin()) * t).sin() * 0.04;
+        out[i] = (hiss + fizz) * sputter * spit_env * 0.35;
+    }
+
+    // Guttural croak.
+    let start = 0.20f32;
+    let nn = (0.30 * SR) as usize;
+    let mut phase = 0.0f32;
+    let mut lp = 0.0f32;
+    let mut croak_noise = Noise::new(0x0c0a_6b1e);
+    for j in 0..nn {
+        let t = j as f32 / SR;
+        let f = 122.0 - 48.0 * (t / 0.30) + 9.0 * (TAU * 31.0 * t).sin();
+        phase = (phase + f / SR) % 1.0;
+        let raw = saw(phase) * 0.65 + square(phase * 0.5, 0.5) * 0.20 + croak_noise.next() * 0.15;
+        lp += (raw - lp) * lp_coef(520.0);
+        let pulse = square(t * 43.0, 0.58);
+        let env = (t / 0.012).min(1.0) * ((0.30 - t) / 0.08).clamp(0.0, 1.0);
+        add_at(
+            &mut out,
+            wrap_idx(start, j, n),
+            (lp * 1.7).tanh() * pulse * env * 0.5,
+        );
+    }
+
+    // Acid bubbles.
+    for &(start, f0) in &[(0.34f32, 620.0f32), (0.41, 480.0), (0.47, 350.0)] {
+        let nn = (0.06 * SR) as usize;
+        let mut phase = 0.0f32;
+        for j in 0..nn {
+            let t = j as f32 / SR;
+            phase = (phase + (f0 * (1.0 + 0.35 * t) - 220.0 * t) / SR) % 1.0;
+            let env = (t / 0.003).min(1.0) * (-t * 40.0).exp();
+            add_at(
+                &mut out,
+                wrap_idx(start, j, n),
+                (phase * TAU).sin() * env * 0.12,
+            );
+        }
+    }
+    normalize(&mut out, 0.85);
+    out
+}
+
+/// A blade whoosh followed by a low, melting wax hum.
+fn make_wax_droid_attack() -> Vec<f32> {
+    let dur = 0.60f32;
+    let n = (dur * SR) as usize;
+    let mut out = vec![0.0f32; n];
+    let mut noise = Noise::new(0x170a_2e11);
+    let mut lp = 0.0f32;
+    let mut lp2 = 0.0f32;
+    let mut hum_phase = 0.0f32;
+    let mut hum2_phase = 0.0f32;
+    for i in 0..n {
+        let t = i as f32 / SR;
+        // Blade whoosh: a noise band that opens up and closes again.
+        let sweep = (t / 0.34).clamp(0.0, 1.0);
+        let whoosh_env = if t < 0.34 {
+            let p = t / 0.34;
+            (p * std::f32::consts::PI).sin().powi(2)
+        } else {
+            0.0
+        };
+        let w = noise.next();
+        let cutoff = 320.0 + 2900.0 * sweep;
+        lp += (w - lp) * lp_coef(cutoff);
+        lp2 += (lp - lp2) * lp_coef((cutoff * 0.25).max(80.0));
+        let band = lp - lp2;
+        // Shimmer at the blade's edge.
+        let shimmer = (TAU * 2850.0 * t).sin() * 0.10 * (t / 0.16).min(1.0) * (-t * 5.0).exp();
+        // Low wax-melt hum sinking in pitch.
+        let hum_env = (t / 0.10).min(1.0) * ((dur - t) / 0.18).clamp(0.0, 1.0);
+        let hum_f = 82.0 - 36.0 * (t / dur) + 3.0 * (TAU * 3.2 * t).sin();
+        hum_phase = (hum_phase + hum_f / SR) % 1.0;
+        hum2_phase = (hum2_phase + hum_f * 2.01 / SR) % 1.0;
+        let hum = ((hum_phase * TAU).sin() * 0.5
+            + saw(hum_phase) * 0.10
+            + (hum2_phase * TAU).sin() * 0.08)
+            * hum_env;
+        out[i] = band * whoosh_env * 0.9 + shimmer + hum * 0.55;
+    }
+    normalize(&mut out, 0.85);
+    out
+}
+
+/// An electric zap with a spray of tools clattering onto the deck.
+fn make_skutter_attack() -> Vec<f32> {
+    let dur = 0.45f32;
+    let n = (dur * SR) as usize;
+    let mut out = vec![0.0f32; n];
+    let mut noise = Noise::new(0x5c07_7e12);
+    let mut zap_phase = 0.0f32;
+    let mut lp = 0.0f32;
+    for i in 0..n {
+        let t = i as f32 / SR;
+        let w = noise.next();
+        let env = if t < 0.16 {
+            (t / 0.002).min(1.0) * (-t * 8.0).exp()
+        } else {
+            0.0
+        };
+        let f = 2500.0 + 900.0 * (TAU * 47.0 * t).sin() + 500.0 * (TAU * 13.0 * t).sin();
+        zap_phase = (zap_phase + f / SR) % 1.0;
+        let gate = square(t * 62.0, 0.55) * 0.5 + 0.5;
+        let buzz = square(zap_phase, 0.5) * 0.45 + saw(zap_phase * 1.5) * 0.25 + w * 0.3;
+        // A little low-end fizz under the zap.
+        lp += (w - lp) * lp_coef(900.0);
+        out[i] = ((buzz * 1.6).tanh() * 0.55 + lp * 0.25) * gate * env;
+    }
+
+    // Tool clatter: four short metallic knocks.
+    let knocks = [
+        (0.17f32, 0.35f32),
+        (0.225, 0.30),
+        (0.285, 0.25),
+        (0.35, 0.20),
+    ];
+    for (k, &(start, gain)) in knocks.iter().enumerate() {
+        let nn = (0.10 * SR) as usize;
+        let mut ph1 = 0.0f32;
+        let mut ph2 = 0.0f32;
+        let mut ph3 = 0.0f32;
+        let mut tick = Noise::new(0x7000_0000 + k as u32 * 131);
+        for j in 0..nn {
+            let t = j as f32 / SR;
+            ph1 = (ph1 + (1850.0 + k as f32 * 310.0) / SR) % 1.0;
+            ph2 = (ph2 + (2790.0 - k as f32 * 160.0) / SR) % 1.0;
+            ph3 = (ph3 + (4090.0 + k as f32 * 230.0) / SR) % 1.0;
+            let ring =
+                (ph1 * TAU).sin() * 0.45 + (ph2 * TAU).sin() * 0.3 + (ph3 * TAU).sin() * 0.15;
+            let tick_noise = tick.next() * (-t * 250.0).exp() * 0.3;
+            let env = (t / 0.001).min(1.0) * (-t * 45.0).exp();
+            add_at(
+                &mut out,
+                wrap_idx(start, j, n),
+                (ring + tick_noise) * env * gain,
+            );
+        }
+    }
+    normalize(&mut out, 0.85);
+    out
+}
+
+/// A deep gavel strike under a dark choir chord, then a metallic judgment boom.
+fn make_inquisitor_attack() -> Vec<f32> {
+    let dur = 0.90f32;
+    let n = (dur * SR) as usize;
+    let mut out = vec![0.0f32; n];
+    let mut noise = Noise::new(0x1a09_9001);
+
+    // Gavel strike.
+    let gavel_n = (0.18 * SR) as usize;
+    let mut phase = 0.0f32;
+    for i in 0..gavel_n {
+        let t = i as f32 / SR;
+        phase = (phase + (38.0 + 90.0 * (-t * 24.0).exp()) / SR) % 1.0;
+        let crack = noise.next() * (-t * 75.0).exp() * 0.35;
+        let thump = (phase * TAU).sin() * (-t * 16.0).exp();
+        add_at(&mut out, i, (thump * 0.7 + crack) * 0.8);
+    }
+
+    // Dark choir chord: detuned saw voices through a warm lowpass.
+    for (k, interval) in [0.0f32, 7.0, 12.0, 15.0].iter().enumerate() {
+        let f = midi_freq(45.0 + *interval);
+        let nn = (0.82 * SR) as usize;
+        let mut ph1 = 0.0f32;
+        let mut ph2 = 0.0f32;
+        let mut lp = 0.0f32;
+        for j in 0..nn {
+            let t = j as f32 / SR;
+            let vib = 1.0 + (TAU * 4.7 * t + k as f32 * 0.7).sin() * 0.004;
+            ph1 = (ph1 + f * vib / SR) % 1.0;
+            ph2 = (ph2 + f * 1.007 * vib / SR) % 1.0;
+            let env = (t / 0.06).min(1.0) * (-t * 1.7).exp() * ((0.82 - t) / 0.25).clamp(0.0, 1.0);
+            let raw = saw(ph1) * 0.5 + saw(ph2) * 0.35 + (ph1 * TAU).sin() * 0.25;
+            lp += (raw - lp) * lp_coef(620.0 + k as f32 * 90.0);
+            add_at(&mut out, wrap_idx(0.02, j, n), lp * env * 0.09);
+        }
+    }
+
+    // Metallic judgment boom: a low strike with inharmonic plate ring.
+    let boom_start = 0.10f32;
+    let bn = (0.78 * SR) as usize;
+    let mut boom_phase = 0.0f32;
+    let mut prev = 0.0f32;
+    for j in 0..bn {
+        let t = j as f32 / SR;
+        let w = noise.next();
+        let hp = w - prev;
+        prev = w;
+        boom_phase = (boom_phase + (34.0 + 60.0 * (-t * 12.0).exp()) / SR) % 1.0;
+        let boom = (boom_phase * TAU).sin() * (-t * 5.5).exp() * 0.8;
+        let plate = ((TAU * 383.0 * t).sin() * 0.45
+            + (TAU * 571.0 * t).sin() * 0.28
+            + (TAU * 884.0 * t).sin() * 0.16)
+            * (t / 0.004).min(1.0)
+            * (-t * 4.0).exp();
+        let ring_noise = hp * (-t * 25.0).exp() * 0.18;
+        add_at(
+            &mut out,
+            wrap_idx(boom_start, j, n),
+            (boom + plate + ring_noise) * 0.5,
+        );
+    }
+    normalize(&mut out, 0.88);
+    out
+}
+
 /// Generate every soundtrack/SFX buffer and write them to WAV files.
 /// This is a development helper for auditioning the procedural audio.
 pub fn dump_audio(dir: &str) -> std::io::Result<()> {
     use std::fs;
     fs::create_dir_all(dir)?;
-    let items: [(&str, Vec<f32>); 18] = [
+    let items: [(&str, Vec<f32>); 25] = [
         ("music_70s_rock", make_music()),
         ("ambient_engine", make_ambient()),
         ("phaser", make_phaser()),
@@ -1616,6 +1976,13 @@ pub fn dump_audio(dir: &str) -> std::io::Result<()> {
         ("victory", make_victory()),
         ("ricochet", make_ricochet()),
         ("tribble", make_tribble_coo()),
+        ("polymorph_attack", make_polymorph_attack()),
+        ("simulant_attack", make_simulant_attack()),
+        ("gelf_attack", make_gelf_attack()),
+        ("wax_droid_attack", make_wax_droid_attack()),
+        ("skutter_attack", make_skutter_attack()),
+        ("inquisitor_attack", make_inquisitor_attack()),
+        ("bazookoid", make_bazookoid()),
     ];
     for (name, samples) in items {
         fs::write(format!("{dir}/{name}.wav"), wav_bytes(&samples))?;
@@ -1647,7 +2014,15 @@ mod tests {
     #[test]
     fn sfx_enum_matches_discriminants() {
         assert_eq!(Sfx::Phaser as usize, 0);
-        assert_eq!(Sfx::Tribble as usize, SFX_COUNT - 1);
+        assert_eq!(Sfx::Tribble as usize, 15);
+        assert_eq!(Sfx::PolymorphAttack as usize, 16);
+        assert_eq!(Sfx::SimulantAttack as usize, 17);
+        assert_eq!(Sfx::GelfAttack as usize, 18);
+        assert_eq!(Sfx::WaxDroidAttack as usize, 19);
+        assert_eq!(Sfx::SkutterAttack as usize, 20);
+        assert_eq!(Sfx::InquisitorAttack as usize, 21);
+        assert_eq!(Sfx::Bazookoid as usize, SFX_COUNT - 1);
+        assert_eq!(SFX_COUNT, 23);
     }
 
     #[test]
@@ -1735,6 +2110,58 @@ mod tests {
         assert_procedural("victory", &make_victory(), 2.80);
         assert_procedural("ricochet", &make_ricochet(), 0.22);
         assert_procedural("tribble", &make_tribble_coo(), 0.60);
+    }
+
+    #[test]
+    fn channel01_attack_sfx_buffers_are_finite_and_normalized() {
+        let attacks = [
+            (
+                "polymorph attack",
+                make_polymorph_attack(),
+                0.80f32,
+                0.85f32,
+            ),
+            ("simulant attack", make_simulant_attack(), 0.75, 0.88),
+            ("gelf attack", make_gelf_attack(), 0.55, 0.85),
+            ("wax droid attack", make_wax_droid_attack(), 0.60, 0.85),
+            ("skutter attack", make_skutter_attack(), 0.45, 0.85),
+            ("inquisitor attack", make_inquisitor_attack(), 0.90, 0.88),
+        ];
+        for (name, samples, seconds, target_peak) in &attacks {
+            assert_procedural(name, samples, *seconds);
+            let peak = samples
+                .iter()
+                .fold(0.0f32, |peak, sample| peak.max(sample.abs()));
+            assert!(
+                (peak - target_peak).abs() < 1e-3,
+                "{name} peak {peak} is not normalized to {target_peak}"
+            );
+        }
+    }
+
+    #[test]
+    fn channel01_attack_sfx_are_distinct() {
+        let attacks = [
+            ("polymorph", make_polymorph_attack()),
+            ("simulant", make_simulant_attack()),
+            ("gelf", make_gelf_attack()),
+            ("wax droid", make_wax_droid_attack()),
+            ("skutter", make_skutter_attack()),
+            ("inquisitor", make_inquisitor_attack()),
+        ];
+        for (i, (name_a, a)) in attacks.iter().enumerate() {
+            for (name_b, b) in attacks.iter().skip(i + 1) {
+                let n = a.len().min(b.len());
+                let dot: f32 = a[..n].iter().zip(&b[..n]).map(|(x, y)| x * y).sum();
+                let norm_a: f32 = a[..n].iter().map(|x| x * x).sum::<f32>().sqrt();
+                let norm_b: f32 = b[..n].iter().map(|x| x * x).sum::<f32>().sqrt();
+                let correlation = (dot / (norm_a * norm_b)).abs();
+                assert!(
+                    correlation < 0.8,
+                    "{name_a} and {name_b} sound too similar (correlation {correlation})"
+                );
+            }
+        }
     }
 
     #[test]

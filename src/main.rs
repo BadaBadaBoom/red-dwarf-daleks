@@ -8,6 +8,7 @@ mod gfx;
 mod humanoid;
 mod models;
 mod obj;
+mod rdguard;
 mod rng;
 mod romulan;
 mod settings;
@@ -156,6 +157,7 @@ struct App {
     autoplay_timer: f32,
     autoplay_log: f32,
     autoplay_fps_samples: Vec<f32>,
+    patrol_index: usize,
     scene_target: Option<RenderTarget>,
     scene_target_size: (u32, u32),
     fps: f32,
@@ -246,6 +248,7 @@ impl App {
             autoplay_timer: 0.0,
             autoplay_log: 0.0,
             autoplay_fps_samples: Vec::new(),
+            patrol_index: 0,
             scene_target: None,
             scene_target_size: (0, 0),
             fps: 0.0,
@@ -341,6 +344,9 @@ impl App {
                 self.game.player.pitch = v[4];
                 self.game.player.on_ground = true;
             }
+        }
+        if std::env::var("RD_RD_GUARD_TEST").is_ok() {
+            self.game.setup_rd_guard_showcase(&self.world);
         }
         self.last_stats = RunStats::default();
         self.new_high_score = false;
@@ -929,6 +935,51 @@ impl App {
     fn autoplay_input(&mut self, dt: f32) -> InputState {
         if std::env::var("RD_AUTOPLAY_IDLE").is_ok() {
             return InputState::default();
+        }
+        if std::env::var("RD_CHANNEL01_PATROL").is_ok() {
+            // Development walk-through: touch every room and doorway with the
+            // real player collider before the level starts fighting back.
+            const ROUTE: [Vec3; 21] = [
+                vec3(0.0, 0.0, 18.0),
+                vec3(0.0, 0.0, 13.0),
+                vec3(0.0, 0.0, 8.0),
+                vec3(0.0, 0.0, 13.0),
+                vec3(0.0, 0.0, 16.0),
+                vec3(-7.0, 0.0, 17.5),
+                vec3(-18.0, 0.0, 12.0),
+                vec3(-17.5, 0.0, 5.0),
+                vec3(-18.0, 0.0, -2.0),
+                vec3(-7.0, 0.0, -4.5),
+                vec3(0.0, 0.0, -4.2),
+                vec3(-3.0, 0.0, -11.5),
+                vec3(0.0, 0.0, -16.0),
+                vec3(0.0, 0.0, -19.3),
+                vec3(-3.0, 0.0, -11.5),
+                vec3(0.0, 0.0, 0.5),
+                vec3(0.0, 0.0, 8.0),
+                vec3(7.0, 0.0, 8.5),
+                vec3(18.0, 0.0, 8.0),
+                vec3(7.0, 0.0, 3.0),
+                vec3(-7.0, 0.0, 3.0),
+            ];
+            if self.patrol_index >= ROUTE.len() {
+                println!("PATROL RESULT: complete");
+                std::process::exit(0);
+            }
+            let target = ROUTE[self.patrol_index];
+            let d = target - self.game.player.pos;
+            let dist = (d.x * d.x + d.z * d.z).sqrt();
+            if dist < 1.4 {
+                println!(
+                    "PATROL {}/{} reached ({:.1},{:.1})",
+                    self.patrol_index + 1,
+                    ROUTE.len(),
+                    target.x,
+                    target.z
+                );
+                self.patrol_index += 1;
+            }
+            return self.autoplay_move_toward(target);
         }
         if let Some((target, _label, _urgent)) = self.game.channel_target() {
             if let Some(ch) = self.game.channel01 {
@@ -2609,7 +2660,7 @@ impl App {
             pal::WHITE,
         );
         ui::draw_wrapped(
-            "The beam is a hitscan weapon. Aim at the eyestalk for double damage. Keep moving, use crates for cover and watch for plasma bolts. The scanner tracks nearby Daleks and the objective. The Mini-Season adds crew choice, a deck map and defend/repair/escort/hack missions. Free the trapped Canary. In the Engine Room, hack the reactor then reach the lift before the meltdown. Lister: hull and fire rate; Rimmer: resistance and a Q decoy; Cat: speed and a Q claw; Kryten: hull and a Q repair drone.",
+            "The beam is a hitscan weapon. Aim at the eyestalk for double damage. Keep moving, use crates for cover and watch for plasma bolts. The scanner tracks nearby Daleks and the objective. In Channel 01 the purple Polymorphs are shape-shifting mimics: shoot them before they close. Simulants carry shotguns, GELFs spit acid, Wax Droids carry blades, Rogue Skutters swarm, and the Inquisitor is the level boss. The Mini-Season adds crew choice, a deck map and defend/repair/escort/hack missions. Free the trapped Canary. In the Engine Room, hack the reactor then reach the lift before the meltdown. Lister: hull and fire rate; Rimmer: resistance and a Q decoy; Cat: speed and a Q claw; Kryten: hull and a Q repair drone.",
             left_x,
             top + 374.0,
             600.0,
