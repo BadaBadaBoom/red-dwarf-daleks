@@ -28,6 +28,12 @@ files are needed. (Paragraph body copy uses macroquad's embedded UI font.)
   connected Red Dwarf rooms, three decoder fuses, a marked Holly install pad, the
   Inquisitor boss and a reality-door exit. Polymorph, Simulant, GELF, Wax Droid,
   Rogue Skutter and Inquisitor enemies, with no cross-show spawns.
+- **Style Lab pilot**: two alternate art passes for Channel 01 — a Doom-inspired
+  **Tech Base** and a Portal-inspired **Test Chamber** — picked from the title
+  menu or `RD_DECK_STYLE`. Both reuse the same seven rooms, doors, collision,
+  fuses, boss and exit; only palette, procedural materials, glow colour and
+  non-blocking accent geometry change. The original Diesel Decks pass is kept
+  unchanged.
 - **Mini-Season campaign**: choose a crew member, follow a five-node deck map and
   complete Rescue, Defend, Repair, Escort, Salvage, Hack and Escape missions
   before the Engine Room finale. Checkpoints save between nodes, and the route branches at node two.
@@ -241,6 +247,8 @@ slows while they contest it.
 | ![Channel 01 galley](screenshots/channel01_galley.jpg) | ![Channel 01 Drive Room](screenshots/channel01_drive.jpg) |
 | ![Channel 01 reality door](screenshots/channel01_engine.jpg) | ![Channel 01 enemies](screenshots/channel01_enemies.jpg) |
 | ![Rigged Simulant and Inquisitor](screenshots/channel01_guards.jpg) | ![Bazookoid](screenshots/bazookoid.jpg) |
+| ![Style Lab](screenshots/style_lab.jpg) | ![Doom-inspired Tech Base](screenshots/channel01_style_doom.jpg) |
+| ![Portal-inspired Test Chamber](screenshots/channel01_style_portal.jpg) | |
 | ![Game over](screenshots/game_over.jpg) | |
 
 ## How it is put together
@@ -342,6 +350,10 @@ RD_ARENA=cargo RD_AUTOPLAY_IDLE=1 RD_TRIBBLE_TEST=1 cargo run --release
 RD_CHANNEL01=1 cargo run --release
 RD_CHANNEL01=1 RD_AUTOPLAY=1 RD_AUTOPLAY_GOD=1 cargo run --release
 
+# Pick a Channel 01 art pass (original, doom or portal).
+RD_CHANNEL01=1 RD_DECK_STYLE=doom cargo run --release
+RD_CHANNEL01=1 RD_DECK_STYLE=portal cargo run --release
+
 # Walk every Channel 01 room and doorway with the real player collider.
 RD_CHANNEL01=1 RD_AUTOPLAY=1 RD_AUTOPLAY_GOD=1 RD_CHANNEL01_PATROL=1 cargo run --release
 
@@ -361,6 +373,7 @@ RD_MODEL_TEST=1 RD_MODEL_POSE=aim cargo run --release
 
 # Place the first-person camera for arena screenshots: x,y,z,yaw,pitch.
 RD_ARENA=observation RD_CAMERA_AT="14.5,0,3.0,1.5708,0" cargo run --release
+RD_CHANNEL01=1 RD_CAMERA_AT="0,1.7,18,1.5708,0" RD_SKIP_INTRO=1 cargo run --release
 
 # Mute only the game's audio; other system audio is unaffected.
 RD_MUTE_AUDIO=1 cargo run --release

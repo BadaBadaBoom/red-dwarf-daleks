@@ -1662,6 +1662,218 @@ fn build_vignette() -> Texture2D {
     })
 }
 
+/// Doom-style tech-base floor: dark, scuffed steel plates with rivets,
+/// rust creeping from the seams and old blood in the tread.
+fn build_doom_floor() -> Texture2D {
+    make_texture(256, 256, |x, y| {
+        let sx = x % 64;
+        let sy = y % 64;
+        let mut c = rgba(46, 42, 35, 255);
+        c = scale(c, 0.72 + noise(x, y, 2401) * 0.40);
+        if sx < 2 || sy < 2 {
+            c = rgba(8, 8, 7, 255);
+        } else if sx < 4 || sy < 4 {
+            c = rgba(82, 70, 52, 255);
+        }
+        // Corner rivets on every plate.
+        let rx = (sx as i32 - 9).abs();
+        let ry = (sy as i32 - 9).abs();
+        if rx < 2 && ry < 2 {
+            c = rgba(104, 90, 64, 255);
+        }
+        // Diamond tread, worn through in the walk lanes.
+        let tx = sx as i32 - 32;
+        let ty = sy as i32 - 32;
+        if ((tx + ty).rem_euclid(20) < 2 || (tx - ty).rem_euclid(20) < 2)
+            && noise(x / 3, y / 3, 2411) > 0.38
+        {
+            c = blend(c, rgba(96, 82, 60, 255), 0.34);
+        }
+        // Oil, rust and old blood.
+        if noise(x / 7, y / 7, 2417) > 0.79 {
+            c = blend(c, rgba(12, 11, 9, 255), 0.52);
+        }
+        if (sx < 12 || sy < 12) && noise(x, y, 2423) > 0.61 {
+            c = blend(c, rgba(108, 48, 20, 255), 0.40);
+        }
+        if smooth_noise(x / 11, y / 11, 12, 2429) > 0.84 {
+            c = blend(c, rgba(74, 16, 12, 255), 0.36);
+        }
+        c
+    })
+}
+
+/// Doom-style wall: brown-grey riveted panels, vent slits, green-tinted
+/// corrosion around the lower seams.
+fn build_doom_wall() -> Texture2D {
+    make_texture(256, 256, |x, y| {
+        let sx = x % 64;
+        let sy = y % 64;
+        let mut c = rgba(60, 52, 41, 255);
+        c = scale(c, 0.80 + smooth_noise(x, y, 32, 2437) * 0.30);
+        // Heavy panel grid with a raised bevel.
+        if sx < 3 || sy < 3 {
+            c = rgba(10, 9, 8, 255);
+        } else if sx < 6 || sy < 6 {
+            c = rgba(94, 80, 58, 255);
+        }
+        // Rivets down the vertical seams.
+        if (sx as i32 - 9).abs() < 2 && sy % 32 < 3 {
+            c = blend(c, rgba(118, 102, 72, 255), 0.65);
+        }
+        // Vent slits in the upper half of alternate panels.
+        if (sy > 34 && sy < 52) && (sx > 18 && sx < 46) && (sy % 5 < 2) {
+            c = rgba(12, 12, 10, 255);
+        }
+        // Corrosion and grime creeping up from the floor.
+        if y > 170 && noise(x / 8, y / 8, 2441) > 0.58 {
+            c = blend(c, rgba(70, 58, 26, 255), 0.30);
+        }
+        if noise(x / 13, y / 13, 2447) > 0.86 {
+            c = blend(c, rgba(20, 17, 12, 255), 0.50);
+        }
+        c
+    })
+}
+
+/// Doom-style ceiling: near-black service panels and recessed grates.
+fn build_doom_ceiling() -> Texture2D {
+    make_texture(256, 256, |x, y| {
+        let sx = x % 64;
+        let sy = y % 64;
+        let mut c = rgba(34, 31, 27, 255);
+        c = scale(c, 0.78 + noise(x, y, 2453) * 0.32);
+        if sx < 2 || sy < 2 {
+            c = rgba(6, 6, 5, 255);
+        } else if sx < 5 || sy < 5 {
+            c = rgba(66, 58, 44, 255);
+        }
+        if sx > 22 && sx < 42 && sy > 22 && sy < 42 {
+            c = blend(c, rgba(12, 12, 10, 255), 0.58);
+            if sx % 5 < 2 || sy % 5 < 2 {
+                c = rgba(48, 43, 34, 255);
+            }
+        }
+        if noise(x / 9, y / 9, 2459) > 0.88 {
+            c = blend(c, rgba(58, 40, 18, 255), 0.28);
+        }
+        c
+    })
+}
+
+/// Doom-style hazard trim: worn yellow/black diagonal stripes.
+fn build_doom_hazard() -> Texture2D {
+    make_texture(128, 128, |x, y| {
+        let stripe = ((x + y) / 20) % 2 == 0;
+        let mut c = if stripe {
+            rgba(176, 138, 30, 255)
+        } else {
+            rgba(18, 17, 14, 255)
+        };
+        c = scale(c, 0.68 + noise(x, y, 2467) * 0.44);
+        if noise(x / 3, y / 3, 2473) > 0.88 {
+            c = scale(c, 0.62);
+        }
+        if smooth_noise(x / 17, y / 17, 20, 2477) > 0.82 {
+            c = blend(c, rgba(84, 52, 20, 255), 0.34);
+        }
+        c
+    })
+}
+
+/// Portal-style floor: clean light-grey tiles with precise seams and a
+/// faint blue-grey sheen.
+fn build_portal_floor() -> Texture2D {
+    make_texture(256, 256, |x, y| {
+        let sx = x % 64;
+        let sy = y % 64;
+        let mut c = rgba(178, 184, 186, 255);
+        c = scale(c, 0.94 + noise(x, y, 2501) * 0.10);
+        if sx < 2 || sy < 2 {
+            c = rgba(74, 82, 86, 255);
+        } else if sx < 4 || sy < 4 {
+            c = rgba(208, 214, 216, 255);
+        }
+        // Subtle tile bevel highlight.
+        if (sx == 4 || sy == 4) && hash(x, y, 2503) > 2_000_000_000 {
+            c = blend(c, rgba(232, 236, 238, 255), 0.35);
+        }
+        // Sparse scuffs and dust, not grime.
+        if noise(x / 6, y / 6, 2507) > 0.90 {
+            c = blend(c, rgba(150, 158, 162, 255), 0.30);
+        }
+        if smooth_noise(x / 23, y / 23, 16, 2511) > 0.86 {
+            c = blend(c, rgba(170, 178, 182, 255), 0.22);
+        }
+        c
+    })
+}
+
+/// Portal-style wall: white modular panels with grey seams and a soft
+/// blue-grey bounce light.
+fn build_portal_wall() -> Texture2D {
+    make_texture(256, 256, |x, y| {
+        let sx = x % 128;
+        let sy = y % 128;
+        let mut c = rgba(216, 221, 223, 255);
+        c = scale(c, 0.97 + smooth_noise(x, y, 48, 2519) * 0.05);
+        if sx < 3 || sy < 3 {
+            c = rgba(108, 118, 122, 255);
+        } else if sx < 6 || sy < 6 {
+            c = rgba(238, 241, 242, 255);
+        }
+        // Panel inset shadow along the bottom and right edges.
+        if sx > 118 || sy > 118 {
+            c = blend(c, rgba(172, 180, 184, 255), 0.45);
+        }
+        // Faint cool bounce in the lower half.
+        if y > 150 {
+            c = blend(c, rgba(196, 210, 214, 255), 0.18);
+        }
+        // Very sparse handling marks.
+        if noise(x / 9, y / 9, 2521) > 0.94 {
+            c = blend(c, rgba(188, 194, 196, 255), 0.30);
+        }
+        c
+    })
+}
+
+/// Portal-style ceiling: pale modular panels with narrow seams.
+fn build_portal_ceiling() -> Texture2D {
+    make_texture(256, 256, |x, y| {
+        let sx = x % 64;
+        let sy = y % 64;
+        let mut c = rgba(198, 204, 206, 255);
+        c = scale(c, 0.97 + noise(x, y, 2527) * 0.05);
+        if sx < 2 || sy < 2 {
+            c = rgba(118, 128, 132, 255);
+        } else if sx < 4 || sy < 4 {
+            c = rgba(222, 227, 229, 255);
+        }
+        if sx > 30 && sx < 34 && sy > 30 && sy < 34 {
+            c = rgba(232, 236, 238, 255);
+        }
+        c
+    })
+}
+
+/// Portal-style hazard trim: orange/white chevrons, clean and graphic.
+fn build_portal_hazard() -> Texture2D {
+    make_texture(128, 128, |x, y| {
+        let stripe = ((x + y) / 22) % 2 == 0;
+        let mut c = if stripe {
+            rgba(232, 116, 36, 255)
+        } else {
+            rgba(236, 240, 241, 255)
+        };
+        c = scale(c, 0.96 + noise(x, y, 2531) * 0.06);
+        if x < 4 || y < 4 || x >= 124 || y >= 124 {
+            c = rgba(120, 130, 134, 255);
+        }
+        c
+    })
+}
+
 pub struct Textures {
     pub wall: Texture2D,
     pub floor: Texture2D,
@@ -1691,6 +1903,14 @@ pub struct Textures {
     pub drive_floor: Texture2D,
     pub diesel_signs: Texture2D,
     pub diesel_decals: Texture2D,
+    pub doom_floor: Texture2D,
+    pub doom_wall: Texture2D,
+    pub doom_ceiling: Texture2D,
+    pub doom_hazard: Texture2D,
+    pub portal_floor: Texture2D,
+    pub portal_wall: Texture2D,
+    pub portal_ceiling: Texture2D,
+    pub portal_hazard: Texture2D,
     pub reality_door: Texture2D,
     pub glow: Texture2D,
     pub vignette: Texture2D,
@@ -1727,6 +1947,14 @@ impl Textures {
             drive_floor: build_drive_floor(),
             diesel_signs: build_diesel_signs(),
             diesel_decals: build_diesel_decals(),
+            doom_floor: build_doom_floor(),
+            doom_wall: build_doom_wall(),
+            doom_ceiling: build_doom_ceiling(),
+            doom_hazard: build_doom_hazard(),
+            portal_floor: build_portal_floor(),
+            portal_wall: build_portal_wall(),
+            portal_ceiling: build_portal_ceiling(),
+            portal_hazard: build_portal_hazard(),
             reality_door: build_reality_door(),
             glow: build_glow(),
             vignette: build_vignette(),

@@ -601,6 +601,8 @@ pub struct Game {
     pub channel01: Option<Channel01>,
     pub escort_path: Option<(Vec3, Vec3)>,
     pub arena_label: &'static str,
+    channel_wave_label: &'static str,
+    channel_subtitle: &'static str,
     pub boss_phase: u8,
     pub combo: f32,
     combo_timer: f32,
@@ -707,6 +709,8 @@ impl Game {
             channel01: None,
             escort_path: None,
             arena_label: "DECK 3 // CARGO BAY",
+            channel_wave_label: "CHANNEL 01 // DIESEL DECKS",
+            channel_subtitle: "THE DIESEL DECKS // RED DWARF",
             boss_phase: 0,
             combo: 1.0,
             combo_timer: 0.0,
@@ -858,7 +862,9 @@ impl Game {
             self.channel_spawn(kind, world, audio);
         }
         self.wave_banner = 3.6;
-        self.push_toast("CHANNEL 01 // THE DIESEL DECKS");
+        self.channel_wave_label = world.deck_style.wave_label();
+        self.channel_subtitle = world.deck_style.subtitle();
+        self.push_toast(world.deck_style.toast());
         self.push_toast("RECOVER THREE DECODER FUSES");
         audio.play(Sfx::Klaxon);
     }
@@ -1642,6 +1648,10 @@ impl Game {
 
     pub fn heal_between_waves(&mut self) {
         self.player.health = (self.player.health + 22.0).min(self.player.max_health);
+    }
+
+    pub fn clear_toasts(&mut self) {
+        self.toasts.clear();
     }
 
     pub fn clear_effects(&mut self) {
@@ -4852,7 +4862,7 @@ impl Game {
             .map_or(false, |c| c.stage == ChannelStage::Boss);
         if !boss_channel {
             let wave_label = if self.channel01.is_some() {
-                "CHANNEL 01 // DIESEL DECKS".to_string()
+                self.channel_wave_label.to_string()
             } else if self.campaign_total > 0 {
                 format!(
                     "NODE {}/{}",
@@ -5366,7 +5376,7 @@ impl Game {
                 Color::new(1.0, 0.4, 0.15, a),
             );
             let subtitle = if self.channel01.is_some() {
-                "THE DIESEL DECKS // RED DWARF".to_string()
+                self.channel_subtitle.to_string()
             } else if let Some(o) = self.objective.as_ref().filter(|o| o.active) {
                 format!("{} {}", o.verb, o.label)
             } else if self.campaign_total > 0 {
@@ -5951,7 +5961,7 @@ fn wrap_angle(a: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::Aabb;
+    use crate::world::{Aabb, DeckStyle};
 
     fn test_world() -> World {
         World {
@@ -5970,6 +5980,7 @@ mod tests {
             nav_console: None,
             enemy_spawn_markers: Vec::new(),
             channel: None,
+            deck_style: DeckStyle::Original,
         }
     }
 

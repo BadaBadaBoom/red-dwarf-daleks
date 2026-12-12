@@ -1,6 +1,6 @@
 use macroquad::prelude::*;
 
-use crate::gfx::{Billboard, MeshBuilder, pal};
+use crate::gfx::{Billboard, MeshBuilder, c8, col8, pal};
 use crate::rng::Rng;
 use crate::textures::Textures;
 
@@ -78,6 +78,71 @@ pub struct ChannelLayout {
     pub exit: Vec3,
 }
 
+/// Visual art direction for the seven-room Channel 01 deck. The room graph,
+/// collision and gameplay anchors are identical for every style; only
+/// materials, glow colour and non-blocking accent geometry change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum DeckStyle {
+    #[default]
+    Original,
+    Doom,
+    Portal,
+}
+
+impl DeckStyle {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "" | "original" | "diesel" | "red-dwarf" | "reddwarf" => Some(Self::Original),
+            "doom" | "tech" | "tech-base" | "techbase" => Some(Self::Doom),
+            "portal" | "test" | "test-chamber" | "chamber" => Some(Self::Portal),
+            _ => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Original => "ORIGINAL // DIESEL DECKS",
+            Self::Doom => "TECH BASE // DOOM PASS",
+            Self::Portal => "TEST CHAMBER // PORTAL PASS",
+        }
+    }
+
+    pub fn hud(self) -> &'static str {
+        match self {
+            Self::Original => "CHANNEL 01 // RED DWARF",
+            Self::Doom => "CHANNEL 01 // TECH BASE",
+            Self::Portal => "CHANNEL 01 // TEST CHAMBER",
+        }
+    }
+
+    /// Top-centre wave banner. The shipped art pass keeps its original text.
+    pub fn wave_label(self) -> &'static str {
+        match self {
+            Self::Original => "CHANNEL 01 // DIESEL DECKS",
+            Self::Doom => "CHANNEL 01 // TECH BASE",
+            Self::Portal => "CHANNEL 01 // TEST CHAMBER",
+        }
+    }
+
+    /// Intro banner subtitle shown under "CHANNEL 01".
+    pub fn subtitle(self) -> &'static str {
+        match self {
+            Self::Original => "THE DIESEL DECKS // RED DWARF",
+            Self::Doom => "TECH BASE // DOOM PASS",
+            Self::Portal => "TEST CHAMBER // PORTAL PASS",
+        }
+    }
+
+    /// Opening toast text.
+    pub fn toast(self) -> &'static str {
+        match self {
+            Self::Original => "CHANNEL 01 // THE DIESEL DECKS",
+            Self::Doom => "CHANNEL 01 // TECH BASE",
+            Self::Portal => "CHANNEL 01 // TEST CHAMBER",
+        }
+    }
+}
+
 pub struct World {
     pub half_x: f32,
     pub half_z: f32,
@@ -99,6 +164,8 @@ pub struct World {
     /// Named sections and objective anchors for multi-room channel arenas.
     /// Single-room generators leave this as `None`.
     pub channel: Option<ChannelLayout>,
+    /// Visual art direction used for the Channel 01 deck.
+    pub deck_style: DeckStyle,
 }
 
 impl World {
@@ -1072,6 +1139,7 @@ impl World {
             nav_console: None,
             enemy_spawn_markers: Vec::new(),
             channel: None,
+            deck_style: DeckStyle::Original,
         }
     }
 
@@ -2454,6 +2522,7 @@ impl World {
             nav_console: Some(nav_console),
             enemy_spawn_markers,
             channel: None,
+            deck_style: DeckStyle::Original,
         }
     }
 
@@ -3741,6 +3810,7 @@ impl World {
             nav_console: Some(vec3(8.60, 1.30, 7.40)),
             enemy_spawn_markers,
             channel: None,
+            deck_style: DeckStyle::Original,
         }
     }
 
@@ -5408,6 +5478,7 @@ impl World {
             nav_console: Some(vec3(6.80, 1.30, 4.20)),
             enemy_spawn_markers,
             channel: None,
+            deck_style: DeckStyle::Original,
         }
     }
 
@@ -5417,7 +5488,26 @@ impl World {
     /// This is deliberately separate from the four single-room generators so
     /// existing modes keep their exact geometry and spawn behaviour.
     pub fn generate_diesel_decks(textures: &Textures, rng: &mut Rng) -> Self {
-        DieselDeckBuild::build(rng).finish(textures)
+        Self::generate_diesel_decks_with_style(textures, rng, DeckStyle::Original)
+    }
+
+    /// Build the same seven-room deck with a non-default visual art direction.
+    /// Collision, doors, objectives and enemy anchors are identical.
+    pub fn generate_diesel_decks_with_style(
+        textures: &Textures,
+        rng: &mut Rng,
+        style: DeckStyle,
+    ) -> Self {
+        DieselDeckBuild::build_styled(rng, style).finish(textures, style)
+    }
+
+    /// Background clear colour for the current deck style.
+    pub fn sky_color(&self) -> Color {
+        match self.deck_style {
+            DeckStyle::Original => Color::new(0.006, 0.008, 0.012, 1.0),
+            DeckStyle::Doom => Color::new(0.014, 0.009, 0.006, 1.0),
+            DeckStyle::Portal => Color::new(0.016, 0.023, 0.027, 1.0),
+        }
     }
 
     pub fn draw(&self) {
@@ -5700,8 +5790,75 @@ struct DieselDeckBuild {
     enemy_spawn_markers: Vec<Vec3>,
 }
 
+fn tint_mesh(mesh: &mut Mesh, tint: Color) {
+    for v in &mut mesh.vertices {
+        let c = col8(v.color);
+        v.color = c8(Color::new(c.r * tint.r, c.g * tint.g, c.b * tint.b, c.a));
+    }
+}
+
+/// Replace room textures by surface role. Mesh order is the order they are
+/// pushed in [`DieselDeckBuild::finish`]: floors 0/3/4/6/8/10/12/13, walls
+/// 1/5/9/11, ceiling 2, hazard 14, signs 15, decals 16.
+fn apply_style_to_meshes(meshes: &mut [Mesh], style: DeckStyle, textures: &Textures) {
+    if style == DeckStyle::Original {
+        return;
+    }
+    for (i, mesh) in meshes.iter_mut().enumerate() {
+        mesh.texture = match style {
+            DeckStyle::Doom => match i {
+                0 | 3 | 4 | 6 | 8 | 10 | 12 | 13 => Some(textures.doom_floor.clone()),
+                1 | 5 | 9 | 11 => Some(textures.doom_wall.clone()),
+                2 => Some(textures.doom_ceiling.clone()),
+                14 => Some(textures.doom_hazard.clone()),
+                _ => mesh.texture.clone(),
+            },
+            DeckStyle::Portal => match i {
+                0 | 3 | 4 | 6 | 8 | 10 | 12 | 13 => Some(textures.portal_floor.clone()),
+                1 | 5 | 9 | 11 => Some(textures.portal_wall.clone()),
+                2 => Some(textures.portal_ceiling.clone()),
+                14 => Some(textures.portal_hazard.clone()),
+                _ => mesh.texture.clone(),
+            },
+            DeckStyle::Original => mesh.texture.clone(),
+        };
+    }
+    match style {
+        DeckStyle::Doom => {
+            if let Some(m) = meshes.get_mut(15) {
+                tint_mesh(m, Color::new(0.94, 0.84, 0.70, 1.0));
+            }
+            if let Some(m) = meshes.get_mut(19) {
+                tint_mesh(m, Color::new(0.92, 0.82, 0.70, 1.0));
+            }
+            if let Some(m) = meshes.get_mut(20) {
+                tint_mesh(m, Color::new(0.86, 0.76, 0.64, 1.0));
+            }
+        }
+        DeckStyle::Portal => {
+            // Portal's test chambers are pristine: drop the oil/grime decals.
+            if let Some(m) = meshes.get_mut(16) {
+                m.vertices.clear();
+                m.indices.clear();
+            }
+            if let Some(m) = meshes.get_mut(19) {
+                tint_mesh(m, Color::new(0.96, 0.99, 1.0, 1.0));
+            }
+            if let Some(m) = meshes.get_mut(20) {
+                tint_mesh(m, Color::new(0.92, 0.97, 1.0, 1.0));
+            }
+        }
+        DeckStyle::Original => {}
+    }
+}
+
 impl DieselDeckBuild {
+    #[cfg(test)]
     fn build(rng: &mut Rng) -> Self {
+        Self::build_styled(rng, DeckStyle::Original)
+    }
+
+    fn build_styled(rng: &mut Rng, style: DeckStyle) -> Self {
         let mut d = Self {
             base_floor: MeshBuilder::new(),
             base_wall: MeshBuilder::new(),
@@ -5749,10 +5906,165 @@ impl DieselDeckBuild {
             ],
         };
         d.assemble(rng);
+        d.apply_style(style);
         d
     }
 
-    fn finish(self, textures: &Textures) -> World {
+    /// Add style-specific, non-blocking dressing. Nothing here touches the
+    /// obstacle list, so the doorway and patrol tests remain valid.
+    fn apply_style(&mut self, style: DeckStyle) {
+        match style {
+            DeckStyle::Original => {}
+            DeckStyle::Doom => self.apply_doom(),
+            DeckStyle::Portal => self.apply_portal(),
+        }
+    }
+
+    fn apply_doom(&mut self) {
+        let layout = diesel_deck_channel_layout();
+        let rust = Color::new(0.40, 0.33, 0.25, 1.0);
+        let soot = Color::new(0.10, 0.09, 0.08, 1.0);
+        let nukage = Color::new(0.10, 0.52, 0.09, 1.0);
+        let danger = Color::new(0.82, 0.12, 0.07, 1.0);
+
+        for section in &layout.sections {
+            let cx = section.center.x;
+            let cz = section.center.z;
+            let hx = section.half.x;
+            let hz = section.half.y;
+
+            // Heavy ceiling beams.
+            for k in -1..=1 {
+                let z = cz + k as f32 * hz * 0.52;
+                self.detail_a.box_full(
+                    vec3(cx, DIESEL_CEILING - 0.16, z),
+                    vec3(hx * 2.0 - 1.0, 0.26, 0.22),
+                    rust,
+                );
+            }
+
+            // Corner ribs and hazard boots.
+            for sx in [-1.0f32, 1.0] {
+                for sz in [-1.0f32, 1.0] {
+                    let x = cx + sx * (hx - 0.34);
+                    let z = cz + sz * (hz - 0.34);
+                    self.detail_b
+                        .box_full(vec3(x, 2.15, z), vec3(0.30, 4.30, 0.30), soot);
+                    self.hazard
+                        .box_full(vec3(x, 0.45, z), vec3(0.34, 0.90, 0.34), pal::WHITE);
+                }
+            }
+
+            // Nukage pools in opposite corners: visual only, 4 cm deep.
+            for (sx, sz) in [(-1.0f32, -1.0f32), (1.0, 1.0)] {
+                let x = cx + sx * (hx - 1.65);
+                let z = cz + sz * (hz - 1.25);
+                self.emissive
+                    .box_full(vec3(x, 0.025, z), vec3(2.10, 0.05, 1.45), nukage);
+                self.glows.push(Glow {
+                    pos: vec3(x, 0.55, z),
+                    size: 2.7,
+                    color: Color::new(0.30, 0.88, 0.22, 1.0),
+                    phase: x + z,
+                    pulse: 0.35,
+                });
+            }
+
+            // One red rotating-beacon glow per room.
+            self.emissive.box_full(
+                vec3(cx, DIESEL_CEILING - 0.42, cz),
+                vec3(0.70, 0.14, 0.22),
+                danger,
+            );
+            self.glows.push(Glow {
+                pos: vec3(cx, DIESEL_CEILING - 0.55, cz),
+                size: 1.9,
+                color: Color::new(0.95, 0.18, 0.08, 1.0),
+                phase: cx * 0.5 + cz,
+                pulse: 0.75,
+            });
+
+            // Riveted ribs above door height along the long walls.
+            let ribs = ((hz * 2.0 / 3.0).floor() as i32).max(2);
+            for i in 0..=ribs {
+                let z = cz - hz + i as f32 * (hz * 2.0 / ribs as f32);
+                for sx in [-1.0f32, 1.0] {
+                    self.detail_a.box_full(
+                        vec3(cx + sx * (hx - 0.10), 3.55, z),
+                        vec3(0.10, 1.20, 0.30),
+                        rust,
+                    );
+                }
+            }
+        }
+    }
+
+    fn apply_portal(&mut self) {
+        let layout = diesel_deck_channel_layout();
+        let panel = Color::new(0.86, 0.90, 0.92, 1.0);
+        let cyan = Color::new(0.45, 0.90, 1.0, 1.0);
+        let orange = Color::new(1.0, 0.52, 0.14, 1.0);
+
+        for section in &layout.sections {
+            let cx = section.center.x;
+            let cz = section.center.z;
+            let hx = section.half.x;
+            let hz = section.half.y;
+
+            // Clean ceiling light panels.
+            for (ox, oz) in [(0.0f32, 0.0f32), (-0.55, -0.55), (0.55, 0.55)] {
+                let x = cx + ox * hx;
+                let z = cz + oz * hz;
+                self.emissive.box_full(
+                    vec3(x, DIESEL_CEILING - 0.06, z),
+                    vec3(1.55, 0.05, 0.34),
+                    Color::new(0.76, 0.95, 1.0, 1.0),
+                );
+                self.glows.push(Glow {
+                    pos: vec3(x, DIESEL_CEILING - 0.30, z),
+                    size: 2.1,
+                    color: Color::new(0.70, 0.92, 1.0, 1.0),
+                    phase: x - z,
+                    pulse: 0.18,
+                });
+            }
+
+            // Two clean pedestals with warm status tops, tucked into corners.
+            for (sx, sz) in [(-1.0f32, -1.0f32), (1.0, 1.0)] {
+                let x = cx + sx * (hx - 0.62);
+                let z = cz + sz * (hz - 0.62);
+                self.detail_a
+                    .box_full(vec3(x, 0.45, z), vec3(0.74, 0.90, 0.74), panel);
+                self.emissive
+                    .box_full(vec3(x, 0.925, z), vec3(0.52, 0.04, 0.52), orange);
+                self.glows.push(Glow {
+                    pos: vec3(x, 1.10, z),
+                    size: 1.25,
+                    color: Color::new(1.0, 0.58, 0.22, 1.0),
+                    phase: x + z,
+                    pulse: 0.25,
+                });
+            }
+
+            // Thin cyan light lines at the top of every wall, above the doors.
+            for sx in [-1.0f32, 1.0] {
+                self.emissive.box_full(
+                    vec3(cx + sx * (hx - 0.07), 4.05, cz),
+                    vec3(0.06, 0.09, hz * 2.0 - 1.9),
+                    cyan,
+                );
+            }
+            for sz in [-1.0f32, 1.0] {
+                self.emissive.box_full(
+                    vec3(cx, 4.05, cz + sz * (hz - 0.07)),
+                    vec3(hx * 2.0 - 1.9, 0.09, 0.06),
+                    cyan,
+                );
+            }
+        }
+    }
+
+    fn finish(self, textures: &Textures, style: DeckStyle) -> World {
         let mut meshes = Vec::new();
         meshes.push(
             self.base_floor
@@ -5816,6 +6128,7 @@ impl DieselDeckBuild {
         meshes.push(self.detail_b.static_mesh(None));
         meshes.push(self.emissive.static_mesh(None));
 
+        apply_style_to_meshes(&mut meshes, style, textures);
         let layout = diesel_deck_channel_layout();
         World {
             half_x: DIESEL_HALF_X,
@@ -5830,6 +6143,7 @@ impl DieselDeckBuild {
             nav_console: Some(layout.console),
             enemy_spawn_markers: self.enemy_spawn_markers,
             channel: Some(layout),
+            deck_style: style,
         }
     }
 
@@ -10278,6 +10592,51 @@ mod tests {
                 p.x,
                 p.z
             );
+        }
+    }
+
+    #[test]
+    fn deck_styles_parse_and_keep_collision_identical() {
+        assert_eq!(DeckStyle::parse("doom"), Some(DeckStyle::Doom));
+        assert_eq!(DeckStyle::parse("PORTAL"), Some(DeckStyle::Portal));
+        assert_eq!(DeckStyle::parse("original"), Some(DeckStyle::Original));
+        assert_eq!(DeckStyle::parse("nonsense"), None);
+        assert_eq!(DeckStyle::default(), DeckStyle::Original);
+
+        let mut base_rng = Rng::new(0xD1E5_E1);
+        let base = DieselDeckBuild::build(&mut base_rng);
+        let base_tris = base.triangles();
+        let base_glows = base.glows.len();
+        for style in [DeckStyle::Doom, DeckStyle::Portal] {
+            let mut rng = Rng::new(0xD1E5_E1);
+            let styled = DieselDeckBuild::build_styled(&mut rng, style);
+            assert_eq!(
+                styled.obstacles.len(),
+                base.obstacles.len(),
+                "{style:?} added collision"
+            );
+            for (a, b) in styled.obstacles.iter().zip(&base.obstacles) {
+                assert_eq!(a.min, b.min, "{style:?} moved collision");
+                assert_eq!(a.max, b.max, "{style:?} moved collision");
+            }
+            assert!(
+                styled.triangles() > base_tris,
+                "{style:?} has no extra accent geometry"
+            );
+            assert!(
+                styled.triangles() <= base_tris + 4000,
+                "{style:?} accent geometry budget exceeded"
+            );
+            assert!(
+                styled.glows.len() > base_glows,
+                "{style:?} has no extra glows"
+            );
+            assert!(
+                styled.glows.len() <= base_glows + 48,
+                "{style:?} accent glow budget exceeded"
+            );
+            assert_eq!(styled.enemy_spawn_markers, base.enemy_spawn_markers);
+            assert_eq!(diesel_deck_channel_layout().sections.len(), 7);
         }
     }
 }

@@ -367,7 +367,7 @@ fn build_tribble_mesh() -> Mesh {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::Aabb;
+    use crate::world::{Aabb, DeckStyle};
 
     fn test_world() -> World {
         World {
@@ -386,6 +386,7 @@ mod tests {
             nav_console: None,
             enemy_spawn_markers: Vec::new(),
             channel: None,
+            deck_style: DeckStyle::Original,
         }
     }
 

@@ -38,7 +38,7 @@ are out of scope.
 - [x] M6 Red Dwarf room dressing, signs, holo door, enemy effects and Linux ALSA recovery.
 - [x] M7 final screenshots, docs, clean performance pass and release CI.
 
-Current verification: 85 tests pass. The fuse → Holly → Inquisitor → reality-door
+Current verification: 86 tests pass. The fuse → Holly → Inquisitor → reality-door
 loop completes in autoplay with a victory, and a 21-waypoint patrol walks every
 room and doorway with the real player collider. Post-rig 1280×720 windowed
 uncapped runs measured 27–155 FPS depending on GPU power state (cool-state
@@ -77,6 +77,12 @@ preserve the original full-milestone plan.
       the review pass.
 - [x] The doorway test now checks the actual install pad, the door threshold
       bands and the proximity exit trigger.
+- [x] Style Lab pilot: Doom-inspired Tech Base and Portal-inspired Test Chamber
+      art passes for Channel 01, selected from the title menu or
+      `RD_DECK_STYLE=doom|portal`. Palette, procedural materials, glow colour
+      and non-blocking accent geometry change; collision, doorways, objectives
+      and the original Diesel Decks pass are untouched. A test compares every
+      obstacle bound, spawn marker and the geometry/glow budget.
 
 ## Section graph
 

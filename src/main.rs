@@ -29,7 +29,7 @@ use models::EnemyKind;
 use rng::Rng;
 use settings::{Difficulty, FactionPresence, RunStats, ScoreEntry, Scores, Settings};
 use ui::Menu;
-use world::World;
+use world::{DeckStyle, World};
 
 fn window_conf() -> macroquad::conf::Conf {
     let (mut width, mut height) = (1280, 720);
@@ -66,6 +66,7 @@ fn window_conf() -> macroquad::conf::Conf {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Screen {
     Welcome,
+    DeckStyles,
     CrewSelect,
     DeckMap,
     Briefing,
@@ -135,6 +136,8 @@ struct App {
     screen: Screen,
     return_screen: Screen,
     welcome_menu: Menu,
+    deck_styles_menu: Menu,
+    deck_style: DeckStyle,
     pause_menu: Menu,
     over_menu: Menu,
     over_title: &'static str,
@@ -191,6 +194,10 @@ impl App {
             .and_then(|v| v.parse::<u64>().ok())
             .map(Rng::new)
             .unwrap_or_else(Rng::from_entropy);
+        let deck_style = std::env::var("RD_DECK_STYLE")
+            .ok()
+            .and_then(|value| DeckStyle::parse(&value))
+            .unwrap_or_default();
         let world = World::generate(&assets.tex, &mut rng);
         let game = Game::new(world.player_spawn, settings.difficulty, rng.next_u64());
         let campaign_has_save = Campaign::exists();
@@ -213,6 +220,7 @@ impl App {
             return_screen: Screen::Welcome,
             welcome_menu: Menu::new(&[
                 "CHANNEL 01",
+                "STYLE LAB",
                 "MINI-SEASON",
                 "FREE PLAY",
                 "FIELD MANUAL",
@@ -220,6 +228,13 @@ impl App {
                 "SERVICE RECORD",
                 "QUIT",
             ]),
+            deck_styles_menu: Menu::new(&[
+                DeckStyle::Original.label(),
+                DeckStyle::Doom.label(),
+                DeckStyle::Portal.label(),
+                "BACK",
+            ]),
+            deck_style,
             pause_menu: Menu::new(&[
                 "RESUME",
                 "SETTINGS",
@@ -322,17 +337,28 @@ impl App {
     }
 
     fn start_channel01(&mut self) {
+        self.start_channel01_style(self.deck_style);
+    }
+
+    fn start_channel01_style(&mut self, style: DeckStyle) {
+        self.deck_style = style;
         self.campaign = None;
         self.arena = Arena::DieselDecks;
-        self.world = World::generate_diesel_decks(&self.assets.tex, &mut self.rng);
+        self.world =
+            World::generate_diesel_decks_with_style(&self.assets.tex, &mut self.rng, style);
         self.game = Game::new(
             self.world.player_spawn,
             self.settings.difficulty,
             self.rng.next_u64(),
         );
-        self.game.set_arena_label(self.arena.hud());
         self.game.set_faction_presence(FactionPresence::Off);
         self.game.start_channel01(&self.world, &self.audio);
+        self.game.set_arena_label(style.hud());
+        if std::env::var("RD_SKIP_INTRO").is_ok() {
+            self.game.clear_effects();
+            self.game.clear_toasts();
+            self.game.wave_banner = 0.0;
+        }
         if let Ok(spec) = std::env::var("RD_CAMERA_AT") {
             let v: Vec<f32> = spec
                 .split(|c: char| c == ',' || c.is_whitespace())
@@ -664,6 +690,16 @@ impl App {
         self.return_screen = from;
         self.screen = Screen::Scores;
         self.scores_menu.selected = 0;
+        self.unlock_mouse();
+    }
+
+    fn open_deck_styles(&mut self) {
+        self.deck_styles_menu.selected = match self.deck_style {
+            DeckStyle::Original => 0,
+            DeckStyle::Doom => 1,
+            DeckStyle::Portal => 2,
+        };
+        self.screen = Screen::DeckStyles;
         self.unlock_mouse();
     }
 
@@ -1164,15 +1200,35 @@ impl App {
                     self.audio.play(Sfx::UiSelect);
                     match i {
                         0 => self.start_channel01(),
-                        1 => self.start_or_resume_campaign(),
-                        2 => self.start_new_run(true),
-                        3 => self.open_help(Screen::Welcome),
-                        4 => self.open_settings(Screen::Welcome),
-                        5 => self.open_scores(Screen::Welcome),
-                        6 => std::process::exit(0),
+                        1 => self.open_deck_styles(),
+                        2 => self.start_or_resume_campaign(),
+                        3 => self.start_new_run(true),
+                        4 => self.open_help(Screen::Welcome),
+                        5 => self.open_settings(Screen::Welcome),
+                        6 => self.open_scores(Screen::Welcome),
+                        7 => std::process::exit(0),
                         _ => {}
                     }
                 } else if prev != self.welcome_menu.selected {
+                    self.audio.play(Sfx::UiMove);
+                }
+            }
+            Screen::DeckStyles => {
+                if is_key_pressed(KeyCode::Escape) {
+                    self.audio.play(Sfx::UiBack);
+                    self.go_title();
+                    return;
+                }
+                let prev = self.deck_styles_menu.selected;
+                if let Some(i) = self.deck_styles_menu.update() {
+                    self.audio.play(Sfx::UiSelect);
+                    match i {
+                        0 => self.start_channel01_style(DeckStyle::Original),
+                        1 => self.start_channel01_style(DeckStyle::Doom),
+                        2 => self.start_channel01_style(DeckStyle::Portal),
+                        _ => self.go_title(),
+                    }
+                } else if prev != self.deck_styles_menu.selected {
                     self.audio.play(Sfx::UiMove);
                 }
             }
@@ -1838,6 +1894,9 @@ impl App {
                 self.screen = Screen::DeckMap;
                 self.unlock_mouse();
             }
+            12 => {
+                self.open_deck_styles();
+            }
             _ => {
                 std::process::exit(0);
             }
@@ -1857,7 +1916,7 @@ impl App {
             cap.waiting = false;
             cap.step
         };
-        if next >= 12 {
+        if next >= 13 {
             std::process::exit(0);
         }
         self.setup_capture_step(next);
@@ -1866,9 +1925,10 @@ impl App {
     // ------------------------------------------------------------------ draw
 
     fn draw(&mut self) {
-        clear_background(Color::new(0.006, 0.008, 0.012, 1.0));
+        clear_background(self.world.sky_color());
         match self.screen {
             Screen::Welcome => self.draw_welcome(),
+            Screen::DeckStyles => self.draw_deck_styles(),
             Screen::CrewSelect => self.draw_crew_select(),
             Screen::DeckMap => self.draw_deck_map(),
             Screen::Briefing => self.draw_briefing(),
@@ -1982,7 +2042,8 @@ impl App {
             with_alpha(pal::AMBER, 0.4),
         );
 
-        self.welcome_menu.draw(w * 0.07, h * 0.40, 480.0, 54.0, 8.0);
+        self.welcome_menu
+            .draw(w * 0.07, h * 0.355, 480.0, 50.0, 6.0);
 
         if self.campaign_has_save {
             font::stencil_text(
@@ -1995,10 +2056,10 @@ impl App {
         }
 
         let by = h - 96.0;
-        let mode_line = if self.welcome_menu.selected == 0 {
-            "CHANNEL 01 // SEVEN DECKS // THREE FUSES // THE INQUISITOR".to_string()
-        } else {
-            format!("SURVIVE FIVE ASSAULT WAVES // {}", self.arena.label())
+        let mode_line = match self.welcome_menu.selected {
+            0 => "CHANNEL 01 // SEVEN DECKS // THREE FUSES // THE INQUISITOR".to_string(),
+            1 => "STYLE LAB // SAME DECKS // DOOM AND PORTAL ART PASSES".to_string(),
+            _ => format!("SURVIVE FIVE ASSAULT WAVES // {}", self.arena.label()),
         };
         font::stencil_text(&mode_line, w * 0.07, by, 1.7, with_alpha(pal::WHITE, 0.55));
         font::stencil_text(
@@ -2028,6 +2089,88 @@ impl App {
             h - 30.0,
             1.3,
             with_alpha(pal::WHITE, 0.28),
+        );
+    }
+
+    fn draw_deck_styles(&mut self) {
+        ui::begin_ui();
+        ui::draw_starfield(self.time);
+        let (w, _) = ui::dimensions();
+        font::stencil_text_glitch("STYLE LAB", w * 0.07, 48.0, 6.6, pal::WHITE, self.time);
+        font::stencil_text(
+            "CHANNEL 01 // SAME DECKS, DIFFERENT UNIVERSE",
+            w * 0.072,
+            116.0,
+            1.9,
+            pal::AMBER,
+        );
+        draw_line(
+            w * 0.07,
+            150.0,
+            w * 0.55,
+            150.0,
+            1.0,
+            with_alpha(pal::AMBER, 0.4),
+        );
+
+        let px = w * 0.07;
+        let py = 190.0;
+        let pw = 800.0;
+        let ph = 380.0;
+        ui::draw_panel(px, py, pw, ph, 0.66);
+        self.deck_styles_menu
+            .draw(px + 34.0, py + 36.0, pw - 68.0, 58.0, 10.0);
+
+        let rx = px + pw + 56.0;
+        let rw = (w - rx - w * 0.06).max(320.0);
+        let selected = self.deck_styles_menu.selected;
+        let (title, body) = match selected {
+            0 => (
+                "ORIGINAL",
+                "The shipped Diesel Decks art pass. Oil-stained plating, warm bunk lighting, laundry lino, curry kitchen and the cold blue Drive Room. This is the reference build; nothing about it changes.",
+            ),
+            1 => (
+                "TECH BASE",
+                "Doom-inspired pass. Dark riveted steel, green nukage pools in the room corners, red ceiling beacons, hazard-striped rib boots and heavy service beams. Same seven rooms, doors, fuses and collision. Accent geometry is visual only and never enters the obstacle list.",
+            ),
+            2 => (
+                "TEST CHAMBER",
+                "Portal-inspired pass. White modular panels with precise grey seams, cyan light lines above every door, warm status pedestals in the corners and no oil decals. Same seven rooms, doors, fuses and collision. Accent geometry is visual only.",
+            ),
+            _ => ("BACK", "Return to the title screen."),
+        };
+        font::stencil_text(title, rx, py + 10.0, 3.2, pal::AMBER);
+        draw_line(
+            rx,
+            py + 48.0,
+            rx + rw,
+            py + 48.0,
+            1.0,
+            with_alpha(pal::AMBER, 0.25),
+        );
+        ui::draw_wrapped(
+            body,
+            rx,
+            py + 72.0,
+            rw,
+            20.0,
+            29.0,
+            with_alpha(pal::WHITE, 0.84),
+        );
+
+        font::stencil_text(
+            "ENTER LOAD // ESC BACK",
+            px,
+            py + ph + 28.0,
+            1.7,
+            with_alpha(pal::AMBER, 0.7),
+        );
+        font::stencil_text(
+            "STYLE PASSES ARE VISUAL OVERLAYS // COLLISION AND OBJECTIVES ARE IDENTICAL",
+            px,
+            py + ph + 56.0,
+            1.5,
+            with_alpha(pal::WHITE, 0.42),
         );
     }
 
@@ -3069,7 +3212,7 @@ impl App {
         cam.render_target = Some(target.clone());
         cam.aspect = Some(target.texture.width() / target.texture.height());
         set_camera(&cam);
-        clear_background(Color::new(0.004, 0.006, 0.012, 1.0));
+        clear_background(self.world.sky_color());
         self.world.draw();
         self.game.draw_world(&self.assets, &self.world);
         set_default_camera();
@@ -3739,6 +3882,7 @@ fn capture_dwell(step: usize) -> f32 {
         9 => 1.2,
         10 => 1.2,
         11 => 1.6,
+        12 => 1.0,
         _ => 0.5,
     }
 }
@@ -3757,6 +3901,7 @@ fn capture_name(step: usize) -> &'static str {
         9 => "victory",
         10 => "crew_select",
         11 => "deck_map",
+        12 => "style_lab",
         _ => "shot",
     }
 }
