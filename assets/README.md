@@ -150,7 +150,7 @@ glowing energy coils, hazard-yellow accents and a flared muzzle.
 
 | Asset | Triangles | Verts | Length | Bbox x / y / z |
 |---|---:|---:|---:|---|
-| `bazookoid_hd.obj` | 16,252 | 8,654 | 0.886 m | `-0.0845..+0.0940 / -0.0145..+0.2960 / -0.6595..+0.2260` |
+| `bazookoid_hd.obj` | 16,252 | 8,654 | 0.886 m | `-0.0845..+0.0940 / +0.0002..+0.2960 / -0.6595..+0.2260` |
 
 Muzzle direction is -Z and up is +Y, matching `assets/phaser_hd.obj`. The game
 mounts it lower and farther right than the phaser, uses a slower fire cadence,
