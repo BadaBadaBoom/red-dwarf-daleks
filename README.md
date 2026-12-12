@@ -265,7 +265,8 @@ labels in [docs/ARENAS.md](docs/ARENAS.md). The 12-level, franchise-isolated
 campaign proposal is in
 [docs/FRANCHISE_CAMPAIGN.md](docs/FRANCHISE_CAMPAIGN.md): six-section levels,
 show-specific procedural dressing and a physical transition plus story thread
-between each reality. The music is synthesized
+between each reality. The first-level implementation milestones are in
+[docs/MILESTONES_LEVEL01.md](docs/MILESTONES_LEVEL01.md). The music is synthesized
 sample-by-sample (two distorted guitar layers, bass, drums, organ stabs, lead
 with slapback delay), written into WAV bytes in memory and handed to
 macroquad's audio backend as a looping sound.

@@ -783,6 +783,9 @@ Red Dwarf dressing are not shippable.
 4. Playtest the Red Dwarf tutorial and the Skaro finale before committing to
    the remaining nine levels.
 
+The detailed first-level plan is in
+[MILESTONES_LEVEL01.md](MILESTONES_LEVEL01.md).
+
 ## Appendix: alternate show suggestions
 
 If any of the chosen six do not fit, these are strong substitutes:
