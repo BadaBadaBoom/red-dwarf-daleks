@@ -38,11 +38,12 @@ are out of scope.
 - [x] M6 Red Dwarf room dressing, signs, holo door, enemy effects and Linux ALSA recovery.
 - [x] M7 final screenshots, docs, clean performance pass and release CI.
 
-Current verification: 83 tests pass. The fuse → Holly → Inquisitor → reality-door
+Current verification: 85 tests pass. The fuse → Holly → Inquisitor → reality-door
 loop completes in autoplay with a victory, and a 21-waypoint patrol walks every
-room and doorway with the real player collider. Five post-rig 1280×720 windowed
-uncapped runs measured 27–88 FPS (medians 50–68); earlier pre-rig runs reached
-134 FPS. Fullscreen 1080p remains heavier.
+room and doorway with the real player collider. Post-rig 1280×720 windowed
+uncapped runs measured 27–155 FPS depending on GPU power state (cool-state
+medians 50–68, warm medians 129); earlier pre-rig runs reached 134 FPS.
+Fullscreen 1080p remains heavier.
 
 Vertical-slice notes: Polymorph, GELF, Wax Droid and Rogue Skutter remain
 single-mesh whole-body animations. Simulant and Inquisitor are eight-part rigid
@@ -71,6 +72,11 @@ preserve the original full-milestone plan.
       Drive → Engine → exit → Observation → Laundry → service hall → Galley.
 - [x] The purple Channel 01 blob is the Polymorph mimic; the intro and Field
       Manual now call it out explicitly.
+- [x] Tall guard hit spheres, gun-recoil muzzle ordering, the Boss-stage HUD
+      layout, the scaled scanner label and install-hold reset were fixed after
+      the review pass.
+- [x] The doorway test now checks the actual install pad, the door threshold
+      bands and the proximity exit trigger.
 
 ## Section graph
 

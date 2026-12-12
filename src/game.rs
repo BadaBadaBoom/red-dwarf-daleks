@@ -284,7 +284,7 @@ impl PlayerWeapon {
     fn muzzle_offset(self) -> Vec3 {
         match self {
             PlayerWeapon::Phaser => vec3(0.0, 0.058, -0.352),
-            PlayerWeapon::Bazookoid => vec3(0.0, 0.10, -0.66),
+            PlayerWeapon::Bazookoid => vec3(0.0, 0.175, -0.66),
         }
     }
 }
@@ -769,14 +769,78 @@ impl Game {
         self.spawn_queue.clear();
         self.enemies.clear();
         self.pickups.clear();
+        self.bolts.clear();
+        self.ricochets.clear();
+        self.beams.clear();
+        self.particles.clear();
+        self.toasts.clear();
         self.objective = None;
+        self.objective_anchor = None;
+        self.escort_path = None;
         self.mission = None;
+        self.salvage_active = false;
+        self.salvage_crates.clear();
+        self.salvage_collected = 0;
+        self.salvage_needed = 0;
+        self.salvage_timer = 0.0;
+        self.stealth = false;
+        self.stealth_detection = 0.0;
+        self.stealth_safe = false;
+        self.escape_started = false;
+        self.escape_complete = false;
+        self.escape_failed = false;
+        self.escape_hold = 0.0;
+        self.escape_exit = Vec3::ZERO;
+        self.engine_hazards = false;
+        self.vent_timer = 6.0;
+        self.vent_warn = None;
+        self.decoy = None;
+        self.drone = None;
+        self.tribbles.reset();
+        self.tribble_wave = 0;
+        self.rescue_pos = None;
+        self.rescue_freed = false;
+        self.holly_event_done = false;
         self.showcase = false;
         self.boss_alive = false;
         self.boss_phase = 0;
+        self.combo = 1.0;
+        self.combo_timer = 0.0;
+        self.shield_toast_cd = 0.0;
+        self.score = 0;
+        self.kills = 0;
+        self.faction_kills = 0;
+        self.faction_shots = 0;
+        self.run_time = 0.0;
+        self.loadout = Loadout::default();
+        self.draft_active = false;
+        self.last_upgrade = None;
+        self.crew = Crew::Lister;
+        self.ability_cd = 0.0;
+        self.heartbeat_timer = 0.0;
+        self.ambient_timer = 0.0;
+        self.low_health_barked = false;
+        self.campaign_node = 0;
+        self.campaign_total = 0;
+        self.faction_presence = FactionPresence::Off;
+        self.player.pos = world.player_spawn;
+        self.player.yaw = 0.0;
+        self.player.pitch = 0.0;
         self.player.health = self.player.max_health;
         self.player.alive = true;
         self.player.fire_cd = 0.0;
+        self.player.recoil = 0.0;
+        self.player.bob_phase = 0.0;
+        self.player.bob_amp = 0.0;
+        self.player.damage_flash = 0.0;
+        self.player.hitmarker = 0.0;
+        self.player.shots = 0;
+        self.player.hits = 0;
+        self.player.aim_spread = 0.0;
+        self.player.vx = 0.0;
+        self.player.vz = 0.0;
+        self.player.vy = 0.0;
+        self.player.on_ground = true;
         self.weapon = PlayerWeapon::for_channel(1);
         for (i, fuse) in layout.fuses.into_iter().enumerate() {
             self.pickups.push(Pickup {
@@ -850,19 +914,22 @@ impl Game {
 
         if ch.stage == ChannelStage::Install {
             let d = ch.install - self.player.pos;
-            if (d.x * d.x + d.z * d.z).sqrt() < CHANNEL_INSTALL_RADIUS {
+            let dist = (d.x * d.x + d.z * d.z).sqrt();
+            if dist < CHANNEL_INSTALL_RADIUS {
                 if !ch.install_started {
                     ch.install_started = true;
                     self.push_toast("HOLLY // INSTALLING DECODER");
                     audio.play(Sfx::Pickup);
                 }
-                ch.hold = (ch.hold + dt).min(20.0);
+                ch.hold = install_hold_progress(ch.hold, dist, dt);
                 if ch.hold >= 20.0 {
                     ch.stage = ChannelStage::Boss;
                     ch.spawn_timer = 0.0;
                     self.push_toast("THE INQUISITOR HAS ARRIVED");
                     audio.play(Sfx::DalekVoice);
                 }
+            } else {
+                ch.hold = install_hold_progress(ch.hold, dist, dt);
             }
         }
 
@@ -1745,7 +1812,10 @@ impl Game {
                 if !freeze_all
                     && !matches!(
                         e.kind,
-                        EnemyKind::RomulanScout | EnemyKind::RomulanCommander
+                        EnemyKind::RomulanScout
+                            | EnemyKind::RomulanCommander
+                            | EnemyKind::Simulant
+                            | EnemyKind::Inquisitor
                     )
                 {
                     e.yaw += dt * 0.25;
@@ -2130,19 +2200,13 @@ impl Game {
             if e.spawn_t < 0.55 {
                 continue;
             }
-            let body_c = e.pos + vec3(0.0, 0.80 * e.scale, 0.0);
-            if let Some(t) = ray_sphere(origin, dir, body_c, 0.52 * e.scale) {
+            let spheres = enemy_hit_spheres(e);
+            if let Some(t) = ray_sphere(origin, dir, spheres.body, spheres.body_radius) {
                 if t < wall_t {
                     hits.push((t, i, false));
                 }
             }
-            let head_c = e.pos
-                + Mat4::from_rotation_y(e.yaw).transform_vector3(vec3(
-                    0.0,
-                    1.40 * e.scale,
-                    0.22 * e.scale,
-                ));
-            if let Some(t) = ray_sphere(origin, dir, head_c, 0.24 * e.scale) {
+            if let Some(t) = ray_sphere(origin, dir, spheres.head, spheres.head_radius) {
                 if t < wall_t {
                     if let Some(existing) = hits.iter_mut().find(|(_, idx, _)| *idx == i) {
                         if t < existing.0 {
@@ -2872,8 +2936,8 @@ impl Game {
             (e.kind, e.pos)
         };
         let stats = kind_stats(kind);
-        let muzzle = self.enemy_muzzle(&self.enemies[enemy_idx]);
         self.enemies[enemy_idx].recoil = 1.0;
+        let muzzle = self.enemy_muzzle(&self.enemies[enemy_idx]);
         let flash = if kind == EnemyKind::Special {
             Color::new(1.0, 0.55, 0.2, 1.0)
         } else {
@@ -2973,8 +3037,8 @@ impl Game {
         }
         let kind = self.enemies[enemy_idx].kind;
         let stats = kind_stats(kind);
-        let muzzle = self.enemy_muzzle(&self.enemies[enemy_idx]);
         self.enemies[enemy_idx].recoil = 1.0;
+        let muzzle = self.enemy_muzzle(&self.enemies[enemy_idx]);
         self.spawn_burst(muzzle, kind.faction().accent(), 5, 1.4, 0.04, 0.0);
         let target =
             self.enemies[target_idx].pos + vec3(0.0, 0.9 * self.enemies[target_idx].scale, 0.0);
@@ -3625,19 +3689,13 @@ impl Game {
             if e.spawn_t < 0.55 {
                 continue;
             }
-            let body = e.pos + vec3(0.0, 0.80 * e.scale, 0.0);
-            if let Some(t) = ray_sphere(origin, dir, body, 0.52 * e.scale) {
+            let spheres = enemy_hit_spheres(e);
+            if let Some(t) = ray_sphere(origin, dir, spheres.body, spheres.body_radius) {
                 if t < wall_t {
                     self.aim_enemy = true;
                 }
             }
-            let head = e.pos
-                + Mat4::from_rotation_y(e.yaw).transform_vector3(vec3(
-                    0.0,
-                    1.40 * e.scale,
-                    0.22 * e.scale,
-                ));
-            if let Some(t) = ray_sphere(origin, dir, head, 0.24 * e.scale) {
+            if let Some(t) = ray_sphere(origin, dir, spheres.head, spheres.head_radius) {
                 if t < wall_t {
                     self.aim_enemy = true;
                     self.aim_head = true;
@@ -4553,7 +4611,7 @@ impl Game {
 
     /// Level 1 reads its smaller HUD labels 25% larger without changing the
     /// menus or the other arenas.
-    fn hud_scale(&self, size: f32) -> f32 {
+    pub fn hud_scale(&self, size: f32) -> f32 {
         if self.channel01.is_some() && size < 3.5 {
             size * 1.25
         } else {
@@ -4788,24 +4846,30 @@ impl Game {
                 );
             }
         }
-        let wave_label = if self.channel01.is_some() {
-            "CHANNEL 01 // DIESEL DECKS".to_string()
-        } else if self.campaign_total > 0 {
-            format!(
-                "NODE {}/{}",
-                self.campaign_node.min(self.campaign_total),
-                self.campaign_total
-            )
-        } else {
-            format!("WAVE {}/{}", self.wave.min(MAX_WAVES), MAX_WAVES)
-        };
-        self.hud_text(
-            &wave_label,
-            w * 0.5 - self.hud_width(&wave_label, 3.8) * 0.5,
-            42.0,
-            3.8,
-            crate::gfx::pal::AMBER,
-        );
+        let boss_channel = self
+            .channel01
+            .as_ref()
+            .map_or(false, |c| c.stage == ChannelStage::Boss);
+        if !boss_channel {
+            let wave_label = if self.channel01.is_some() {
+                "CHANNEL 01 // DIESEL DECKS".to_string()
+            } else if self.campaign_total > 0 {
+                format!(
+                    "NODE {}/{}",
+                    self.campaign_node.min(self.campaign_total),
+                    self.campaign_total
+                )
+            } else {
+                format!("WAVE {}/{}", self.wave.min(MAX_WAVES), MAX_WAVES)
+            };
+            self.hud_text(
+                &wave_label,
+                w * 0.5 - self.hud_width(&wave_label, 3.8) * 0.5,
+                42.0,
+                3.8,
+                crate::gfx::pal::AMBER,
+            );
+        }
         if self.campaign_total > 0 && self.objective.is_none() && !self.salvage_active {
             if let Some(mission) = self.mission {
                 let label = format!("MISSION // {}", mission.title());
@@ -4921,7 +4985,11 @@ impl Game {
                 };
                 let ow = 470.0;
                 let ox = (w - ow) * 0.5;
-                let oy = 88.0;
+                let oy = if ch.stage == ChannelStage::Boss {
+                    160.0
+                } else {
+                    88.0
+                };
                 let col = if urgent {
                     crate::gfx::pal::RED
                 } else {
@@ -4962,7 +5030,8 @@ impl Game {
                     } else {
                         crate::gfx::pal::CYAN
                     };
-                    let aw = 220.0;
+                    let bearing = format!("{label}  {dist:.0} m");
+                    let aw = (self.hud_width(&bearing, 1.35) + 58.0).max(220.0);
                     let ax = (w - aw) * 0.5;
                     let ay = oy + 66.0;
                     draw_rectangle(ax, ay, aw, 30.0, Color::new(0.0, 0.008, 0.012, 0.6));
@@ -4976,13 +5045,7 @@ impl Game {
                     let perp = vec2(-dir.y, dir.x);
                     draw_line(base.x, base.y, tip.x, tip.y, 2.0, c);
                     draw_triangle(tip, base + perp * 4.5, base - perp * 4.5, c);
-                    self.hud_text(
-                        &format!("{label}  {dist:.0} m"),
-                        ax + 42.0,
-                        ay + 7.0,
-                        1.35,
-                        c,
-                    );
+                    self.hud_text(&bearing, ax + 42.0, ay + 7.0, 1.35, c);
                 }
             }
         }
@@ -5769,6 +5832,40 @@ fn sentinel_shield_blocks(e: &Enemy, shot_dir: Vec3) -> bool {
     incoming.dot(forward) > 35.0f32.to_radians().cos()
 }
 
+fn install_hold_progress(hold: f32, dist: f32, dt: f32) -> f32 {
+    if dist < CHANNEL_INSTALL_RADIUS {
+        (hold + dt).min(20.0)
+    } else {
+        0.0
+    }
+}
+
+struct HitSpheres {
+    body: Vec3,
+    body_radius: f32,
+    head: Vec3,
+    head_radius: f32,
+}
+
+/// Per-kind hit volumes. The tall Red Dwarf guards need head/body spheres
+/// higher than the Dalek defaults, otherwise shots at their visible upper
+/// bodies pass straight through.
+fn enemy_hit_spheres(e: &Enemy) -> HitSpheres {
+    let s = e.scale;
+    let (body_y, body_r, head_y, head_z, head_r) = match e.kind {
+        EnemyKind::Simulant => (1.00, 0.62, 1.80, 0.02, 0.34),
+        EnemyKind::Inquisitor => (1.45, 1.10, 2.20, 0.00, 0.48),
+        _ => (0.80, 0.52, 1.40, 0.22, 0.24),
+    };
+    let rot = Mat4::from_rotation_y(e.yaw);
+    HitSpheres {
+        body: e.pos + Vec3::Y * (body_y * s),
+        body_radius: body_r * s,
+        head: e.pos + rot.transform_vector3(vec3(0.0, head_y * s, head_z * s)),
+        head_radius: head_r * s,
+    }
+}
+
 fn enemy_attack_sfx(kind: EnemyKind) -> Sfx {
     match kind {
         EnemyKind::Polymorph => Sfx::PolymorphAttack,
@@ -5996,6 +6093,37 @@ mod tests {
         assert!(near(vec3(0.0, 0.0, -4.9)));
         assert!(near(vec3(0.0, 0.0, -7.2)));
         assert!(!near(vec3(0.0, 0.0, -10.0)));
+    }
+
+    #[test]
+    fn tall_guards_have_hit_spheres_at_visible_height() {
+        let mut simulant = test_enemy(EnemyKind::Simulant, 0.0);
+        simulant.scale = kind_stats(EnemyKind::Simulant).scale;
+        let simulant_hit = enemy_hit_spheres(&simulant);
+        let simulant_top = simulant_hit.head.y + simulant_hit.head_radius;
+        assert!(
+            simulant_top > 2.30,
+            "Simulant hit spheres stop at {simulant_top}"
+        );
+        let mut inquisitor = test_enemy(EnemyKind::Inquisitor, 0.0);
+        inquisitor.scale = kind_stats(EnemyKind::Inquisitor).scale;
+        let inquisitor_hit = enemy_hit_spheres(&inquisitor);
+        let inquisitor_top = inquisitor_hit.head.y + inquisitor_hit.head_radius;
+        assert!(
+            inquisitor_top > 3.95,
+            "Inquisitor hit spheres stop at {inquisitor_top}"
+        );
+        let dalek = test_enemy(EnemyKind::Drone, 0.0);
+        let dalek_hit = enemy_hit_spheres(&dalek);
+        assert!((dalek_hit.head.y - 1.40).abs() < 1e-5);
+        assert!((dalek_hit.head_radius - 0.24).abs() < 1e-5);
+    }
+
+    #[test]
+    fn install_hold_resets_when_the_player_leaves_holly() {
+        assert!((install_hold_progress(4.0, 2.0, 0.5) - 4.5).abs() < 1e-5);
+        assert_eq!(install_hold_progress(4.0, 9.0, 0.5), 0.0);
+        assert!((install_hold_progress(19.8, 2.0, 0.5) - 20.0).abs() < 1e-5);
     }
 
     #[test]

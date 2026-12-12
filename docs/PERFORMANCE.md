@@ -138,12 +138,13 @@ faster as well as animated.
 
 The Red Dwarf vertical slice uses seven connected sections and 23.5k arena
 triangles, four single-mesh Red Dwarf creatures, two eight-part guard rigs and
-the 16.3k-triangle Bazookoid view model. Five post-rig 1280×720 windowed uncapped
-autoplay runs on the 940MX (three fuses, Holly holdout, Inquisitor and reality
-door) measured **27–88 FPS**, with medians of 50, 55, 60, 65 and 68. The lowest
-samples are brief pile-ups with several enemies and the audio mixer active; the
-boss orbit otherwise holds the median near 60. A full 1920×1080 fullscreen
-autoplay run is heavier; the level is designed for the 1280×720 target.
+the 16.3k-triangle Bazookoid view model. Five cool-state post-rig 1280×720
+windowed uncapped autoplay runs on the 940MX (three fuses, Holly holdout,
+Inquisitor and reality door) measured **27–88 FPS**, with medians of 50, 55, 60,
+65 and 68. Two later warm runs measured **115–155 FPS** with medians of 129.
+GPU clocks and thermal state dominate these numbers; the boss orbit otherwise
+holds a median near 60. A full 1920×1080 fullscreen autoplay run is heavier;
+the level is designed for the 1280×720 target.
 
 Linux playback now uses the game’s own ALSA mixer thread, which recovers
 underruns and retries a missing device instead of letting quad-snd kill audio.

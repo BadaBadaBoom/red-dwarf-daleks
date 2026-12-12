@@ -60,8 +60,8 @@ MAT_DEFS = {
     "canary_yellow":     ((206, 158, 42),  0.25, 0.42, 0.0),
     "canary_yellow_dark": ((140, 98, 22),  0.25, 0.50, 0.0),
     "energy":            ((64, 217, 255),  0.10, 0.28, 0.8),
-    "amber":             ((255, 158, 26),  0.15, 0.30, 0.6),
-    "tip":               ((255, 56, 15),   0.05, 0.35, 0.9),
+    "amber":             ((255, 158, 26),  0.15, 0.30, 0.55),
+    "tip":               ((255, 56, 15),   0.05, 0.35, 0.7),
 }
 
 MATS = {}
@@ -424,9 +424,10 @@ def build_bazookoid():
                 (0.0016, 0.048, 0.042), "body_dark",
                 bevel=0.0006, segments=1, smooth=False)
         for i in range(3):
+            stripe_mat = "canary_yellow_dark" if i == 1 else "canary_yellow"
             add_box(f"hazard_stripe_{s}_{i}",
                     (s * 0.0612, 0.238 + i * 0.0135, 0.142),
-                    (0.0012, 0.0075, 0.040), "canary_yellow",
+                    (0.0012, 0.0075, 0.040), stripe_mat,
                     bevel=0.00012, segments=1, smooth=False,
                     rot=(D(34), 0, 0))
 
@@ -1039,12 +1040,19 @@ def export_and_report(obj):
         f.write("Design: thick rectangular receiver, reinforced barrel cage over\n")
         f.write("four exposed cyan energy coils, flared muzzle, fixed stock,\n")
         f.write("rear pistol grip and forward vertical grip. Hazard-yellow\n")
-        f.write("accents use the canary_yellow palette; charge bars and the\n")
-        f.write("muzzle emitter use amber/red emissive materials.\n\n")
+        f.write("accents use the canary_yellow palette with canary_yellow_dark\n")
+        f.write("shadow stripes; charge bars and the muzzle emitter use\n")
+        f.write("amber/red emissive materials.\n\n")
         f.write("Origin: (0, 0, 0), at the base of the rear pistol grip,\n")
         f.write("under the stock. Blender axes: +X right, +Y muzzle, +Z up.\n")
-        f.write("Exported with forward=NEGATIVE_Z, up=Y (muzzle -Z, up +Y).\n")
-        f.write("Preview: bazookoid_hd_hero.png, bazookoid_hd_side.png,\n")
+        f.write("Exported with forward=NEGATIVE_Z, up=Y (muzzle -Z, up +Y).\n\n")
+        f.write("Source: tools/build_bazookoid.py\n")
+        f.write("Regenerate: blender --background --python tools/build_bazookoid.py\n")
+        f.write("The first-person preview uses the game gun transform:\n")
+        f.write("0.28 right, 0.27 down, 0.72 forward, 0.68 scale and a\n")
+        f.write("74-degree vertical FOV, so the stock/optic sit at the right\n")
+        f.write("edge of frame and the muzzle converges on screen centre.\n\n")
+        f.write("Previews: bazookoid_hd_hero.png, bazookoid_hd_side.png,\n")
         f.write("bazookoid_hd_firstperson.png\n")
     return mn, mx, tris, len(verts), mtls
 

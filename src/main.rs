@@ -3232,7 +3232,14 @@ impl App {
         } else {
             "PROXIMITY SCAN".to_owned()
         };
-        font::stencil_text_centered(&label, cx, cy - r - 18.0, 1.1, with_alpha(pal::WHITE, 0.28));
+        let label_size = self.game.hud_scale(1.1);
+        font::stencil_text_centered(
+            &label,
+            cx,
+            cy - r - 18.0,
+            label_size,
+            with_alpha(pal::WHITE, 0.28),
+        );
     }
 
     fn draw_paused(&mut self) {

@@ -10170,12 +10170,43 @@ mod tests {
             }
         }
 
-        // The install anchor is the middle of the nav console footprint. A
-        // 0.42 m-radius player must be able to stand within 2 m of it, and
-        // each of the Drive Room's three doors must have a straight, clear
-        // walking line to such a spot.
+        // Props must also stay out of the actual door threshold band. The
+        // lift is special-cased below because its closed leaves are hardware,
+        // not a prop, and the exit uses a proximity trigger in front of them.
+        for door in &doors {
+            if door.label.contains("lift") {
+                continue;
+            }
+            let lane_mid = (door.lo + door.hi) * 0.5;
+            let lane_lo = lane_mid - LANE_HALF_WIDTH;
+            let lane_hi = lane_mid + LANE_HALF_WIDTH;
+            let threshold = if door.vertical {
+                Aabb {
+                    min: vec3(door.wall - 0.20, 0.0, lane_lo),
+                    max: vec3(door.wall + 0.20, 0.0, lane_hi),
+                }
+            } else {
+                Aabb {
+                    min: vec3(lane_lo, 0.0, door.wall - 0.20),
+                    max: vec3(lane_hi, 0.0, door.wall + 0.20),
+                }
+            };
+            for obstacle in build.obstacles.iter().filter(|a| !is_partition(a)) {
+                assert!(
+                    !obstacle.intersects_xz(&threshold),
+                    "{}: prop blocks the door threshold",
+                    door.label
+                );
+            }
+        }
+
+        // The install pad is in front of the nav console, not its centre. A
+        // 0.42 m-radius player must be able to stand on it, and each of the
+        // Drive Room's three doors must have a straight, clear walking line
+        // from the far room to the pad.
         let layout = diesel_deck_channel_layout();
         let console = layout.console;
+        let install = console + vec3(0.0, 0.0, 1.8);
         assert!(
             build
                 .obstacles
@@ -10183,26 +10214,35 @@ mod tests {
                 .any(|a| a.circle_overlap_xz(console, 0.05)),
             "nav console collision footprint is missing from the anchor"
         );
-        let north_spot = console + vec3(0.0, 0.0, 1.5);
-        let south_spot = console + vec3(0.0, 0.0, -1.5);
+        assert!(
+            (install - console).length() <= 2.0,
+            "install pad is outside the 2 m console ring"
+        );
+        assert!(
+            !build
+                .obstacles
+                .iter()
+                .any(|a| a.circle_overlap_xz(install, 0.42)),
+            "install pad at {install:?} is blocked"
+        );
         let approaches = [
-            ("west door", vec3(-7.65, 0.0, -4.5), north_spot),
-            ("north door", vec3(0.0, 0.0, -0.35), north_spot),
-            ("engine door", vec3(0.0, 0.0, -11.65), south_spot),
+            ("west door", vec3(-8.45, 0.0, -4.5), install),
+            ("north door", vec3(0.0, 0.0, 0.45), install),
+            (
+                "engine door",
+                vec3(0.0, 0.0, -12.45),
+                console + vec3(0.0, 0.0, -1.5),
+            ),
         ];
         for (label, from, to) in approaches {
-            assert!(
-                (to - console).length() <= 2.0,
-                "{label}: install spot is outside the 2 m ring"
-            );
             assert!(
                 !build
                     .obstacles
                     .iter()
                     .any(|a| a.circle_overlap_xz(to, 0.42)),
-                "{label}: install spot is blocked"
+                "{label}: install approach endpoint is blocked"
             );
-            let steps = 40;
+            let steps = 60;
             for i in 0..=steps {
                 let p = from.lerp(to, i as f32 / steps as f32);
                 assert!(
@@ -10212,6 +10252,32 @@ mod tests {
                     p.z
                 );
             }
+        }
+
+        // The closed lift leaves sit inside the recess, so the exit is a
+        // proximity trigger. Verify the player can stand inside its 3.2 m ring
+        // on the Engine Room side without touching the leaves.
+        let exit = layout.exit;
+        let trigger_spot = vec3(exit.x, 0.0, exit.z + 2.8);
+        assert!(
+            (trigger_spot - exit).length() <= 3.2,
+            "exit trigger spot is outside the 3.2 m ring"
+        );
+        assert!(
+            !build
+                .obstacles
+                .iter()
+                .any(|a| a.circle_overlap_xz(trigger_spot, 0.42)),
+            "exit trigger spot is blocked by the lift leaves"
+        );
+        for i in 0..=30 {
+            let p = vec3(0.0, 0.0, -16.5).lerp(trigger_spot, i as f32 / 30.0);
+            assert!(
+                !build.obstacles.iter().any(|a| a.circle_overlap_xz(p, 0.42)),
+                "exit approach blocked at ({:.2},{:.2})",
+                p.x,
+                p.z
+            );
         }
     }
 }
