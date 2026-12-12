@@ -16,10 +16,16 @@ pub enum EnemyKind {
     RomulanScout,
     RomulanCommander,
     GornWarrior,
+    Polymorph,
+    Simulant,
+    Gelf,
+    WaxDroid,
+    Skutter,
+    Inquisitor,
 }
 
 impl EnemyKind {
-    pub const ALL: [EnemyKind; 12] = [
+    pub const ALL: [EnemyKind; 18] = [
         EnemyKind::Drone,
         EnemyKind::Silver,
         EnemyKind::Special,
@@ -32,6 +38,12 @@ impl EnemyKind {
         EnemyKind::RomulanScout,
         EnemyKind::RomulanCommander,
         EnemyKind::GornWarrior,
+        EnemyKind::Polymorph,
+        EnemyKind::Simulant,
+        EnemyKind::Gelf,
+        EnemyKind::WaxDroid,
+        EnemyKind::Skutter,
+        EnemyKind::Inquisitor,
     ];
 
     pub fn index(self) -> usize {
@@ -48,6 +60,12 @@ impl EnemyKind {
             EnemyKind::RomulanScout => 9,
             EnemyKind::RomulanCommander => 10,
             EnemyKind::GornWarrior => 11,
+            EnemyKind::Polymorph => 12,
+            EnemyKind::Simulant => 13,
+            EnemyKind::Gelf => 14,
+            EnemyKind::WaxDroid => 15,
+            EnemyKind::Skutter => 16,
+            EnemyKind::Inquisitor => 17,
         }
     }
 
@@ -65,6 +83,12 @@ impl EnemyKind {
             EnemyKind::RomulanScout => "ROMULAN SCOUT",
             EnemyKind::RomulanCommander => "ROMULAN COMMANDER",
             EnemyKind::GornWarrior => "GORN WARRIOR",
+            EnemyKind::Polymorph => "POLYMORPH",
+            EnemyKind::Simulant => "SIMULANT",
+            EnemyKind::Gelf => "GELF",
+            EnemyKind::WaxDroid => "WAX DROID",
+            EnemyKind::Skutter => "ROGUE SKUTTER",
+            EnemyKind::Inquisitor => "THE INQUISITOR",
         }
     }
 
@@ -73,6 +97,12 @@ impl EnemyKind {
             EnemyKind::Klingon => Faction::Klingon,
             EnemyKind::RomulanScout | EnemyKind::RomulanCommander => Faction::Romulan,
             EnemyKind::GornWarrior => Faction::Gorn,
+            EnemyKind::Polymorph
+            | EnemyKind::Simulant
+            | EnemyKind::Gelf
+            | EnemyKind::WaxDroid
+            | EnemyKind::Skutter
+            | EnemyKind::Inquisitor => Faction::RedDwarf,
             _ => Faction::Dalek,
         }
     }
@@ -84,6 +114,7 @@ pub enum Faction {
     Klingon,
     Romulan,
     Gorn,
+    RedDwarf,
 }
 
 impl Faction {
@@ -94,6 +125,7 @@ impl Faction {
             Faction::Klingon => "KLINGON",
             Faction::Romulan => "ROMULAN",
             Faction::Gorn => "GORN",
+            Faction::RedDwarf => "RED DWARF",
         }
     }
 
@@ -107,6 +139,7 @@ impl Faction {
             Faction::Klingon => Color::new(1.0, 0.72, 0.2, 1.0),
             Faction::Romulan => Color::new(0.55, 0.82, 0.42, 1.0),
             Faction::Gorn => Color::new(0.42, 0.85, 0.5, 1.0),
+            Faction::RedDwarf => Color::new(0.72, 0.55, 0.95, 1.0),
         }
     }
 }
@@ -117,6 +150,12 @@ pub fn build_enemy(kind: EnemyKind) -> Mesh {
         EnemyKind::RomulanScout => build_romulan_scout(),
         EnemyKind::RomulanCommander => build_romulan_commander(),
         EnemyKind::GornWarrior => build_gorn_warrior(),
+        EnemyKind::Polymorph
+        | EnemyKind::Simulant
+        | EnemyKind::Gelf
+        | EnemyKind::WaxDroid
+        | EnemyKind::Skutter
+        | EnemyKind::Inquisitor => build_rd_placeholder(),
         _ => build_dalek(kind),
     }
 }
@@ -127,6 +166,12 @@ pub fn build_enemy_lod(kind: EnemyKind) -> Mesh {
         EnemyKind::RomulanScout => build_romulan_scout(),
         EnemyKind::RomulanCommander => build_romulan_commander(),
         EnemyKind::GornWarrior => build_gorn_warrior(),
+        EnemyKind::Polymorph
+        | EnemyKind::Simulant
+        | EnemyKind::Gelf
+        | EnemyKind::WaxDroid
+        | EnemyKind::Skutter
+        | EnemyKind::Inquisitor => build_rd_placeholder(),
         _ => build_dalek_lod(kind),
     }
 }
@@ -153,7 +198,13 @@ fn palette(kind: EnemyKind) -> Palette {
         | EnemyKind::Klingon
         | EnemyKind::RomulanScout
         | EnemyKind::RomulanCommander
-        | EnemyKind::GornWarrior => Palette {
+        | EnemyKind::GornWarrior
+        | EnemyKind::Polymorph
+        | EnemyKind::Simulant
+        | EnemyKind::Gelf
+        | EnemyKind::WaxDroid
+        | EnemyKind::Skutter
+        | EnemyKind::Inquisitor => Palette {
             body: col(151, 96, 47),
             body_light: col(184, 128, 68),
             dark: col(48, 40, 34),
@@ -1424,6 +1475,16 @@ fn add_marksman_scope(b: &mut MeshBuilder, p: &Palette, _s: &DalekStyle) {
 /// The original fully procedural pistol. Kept as a fallback/reference for the
 /// Blender-authored high-detail mesh embedded in `assets/phaser_hd.obj`.
 #[allow(dead_code)]
+/// Placeholder for series-specific enemies whose real OBJ is loaded by
+/// `Assets`. Keeps the flat fallback arrays total without affecting the
+/// rendered Blender models.
+fn build_rd_placeholder() -> Mesh {
+    let mut b = MeshBuilder::new();
+    b.box_full(vec3(0.0, 0.5, 0.0), vec3(1.0, 1.0, 1.0), col(90, 70, 110));
+    b.dynamic_mesh(None)
+}
+
+#[allow(dead_code)]
 pub fn build_phaser() -> Mesh {
     let mut b = MeshBuilder::new();
     let body = col(72, 78, 84);
@@ -1619,6 +1680,35 @@ pub fn build_phaser() -> Mesh {
         );
     }
 
+    b.dynamic_mesh(None)
+}
+
+/// A glowing decoder fuse pickup for Channel 01.
+pub fn build_fuse() -> Mesh {
+    let mut b = MeshBuilder::new();
+    let shell = col(52, 58, 64);
+    let trim = col(120, 128, 134);
+    let glow = Color::new(0.35, 0.95, 1.0, 1.0);
+    b.cylinder_smooth_between(
+        vec3(0.0, 0.05, 0.0),
+        vec3(0.0, 0.32, 0.0),
+        0.12,
+        10,
+        shell,
+        false,
+    );
+    for y in [0.10f32, 0.27] {
+        b.cylinder_smooth_between(
+            vec3(0.0, y, 0.0),
+            vec3(0.0, y + 0.035, 0.0),
+            0.135,
+            10,
+            trim,
+            false,
+        );
+    }
+    b.sphere_smooth(vec3(0.0, 0.36, 0.0), 0.075, 10, 5, glow, true);
+    b.box_full(vec3(0.0, 0.18, 0.0), vec3(0.30, 0.025, 0.025), trim);
     b.dynamic_mesh(None)
 }
 
@@ -3685,13 +3775,22 @@ mod tests {
         assert!(Faction::Gorn.is_trek());
         assert!(!Faction::Dalek.is_trek());
 
-        assert_eq!(EnemyKind::ALL.len(), 12);
+        assert_eq!(EnemyKind::ALL.len(), 18);
         assert_eq!(EnemyKind::RomulanScout.index(), 9);
         assert_eq!(EnemyKind::RomulanCommander.index(), 10);
         assert_eq!(EnemyKind::GornWarrior.index(), 11);
+        assert_eq!(EnemyKind::Polymorph.index(), 12);
+        assert_eq!(EnemyKind::Simulant.index(), 13);
+        assert_eq!(EnemyKind::Gelf.index(), 14);
+        assert_eq!(EnemyKind::WaxDroid.index(), 15);
+        assert_eq!(EnemyKind::Skutter.index(), 16);
+        assert_eq!(EnemyKind::Inquisitor.index(), 17);
         assert_eq!(EnemyKind::RomulanScout.name(), "ROMULAN SCOUT");
         assert_eq!(EnemyKind::RomulanCommander.name(), "ROMULAN COMMANDER");
         assert_eq!(EnemyKind::GornWarrior.name(), "GORN WARRIOR");
+        assert_eq!(EnemyKind::Inquisitor.name(), "THE INQUISITOR");
+        assert_eq!(EnemyKind::Inquisitor.faction(), Faction::RedDwarf);
+        assert!(!Faction::RedDwarf.is_trek());
         for (i, kind) in EnemyKind::ALL.iter().enumerate() {
             assert_eq!(kind.index(), i, "{} index mismatch", kind.name());
         }

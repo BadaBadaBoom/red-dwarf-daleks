@@ -1,0 +1,51 @@
+# THE INQUISITOR HD - canonical Red Dwarf guard palette
+# Kd values are the sRGB palette bytes / 255.
+
+newmtl rd_inquisitor_robe
+Ka 0.000 0.000 0.000
+Kd 0.082353 0.090196 0.105882
+Ks 0.100 0.100 0.100
+Ns 43.2
+d 1.000000
+illum 1
+
+newmtl rd_inquisitor_armour
+Ka 0.000 0.000 0.000
+Kd 0.176471 0.192157 0.211765
+Ks 0.280 0.280 0.280
+Ns 127.2
+d 1.000000
+illum 1
+
+newmtl rd_inquisitor_armour_light
+Ka 0.000 0.000 0.000
+Kd 0.368627 0.403922 0.423529
+Ks 0.550 0.550 0.550
+Ns 168.0
+d 1.000000
+illum 2
+
+newmtl rd_inquisitor_dark
+Ka 0.000 0.000 0.000
+Kd 0.035294 0.039216 0.047059
+Ks 0.100 0.100 0.100
+Ns 67.2
+d 1.000000
+illum 1
+
+newmtl rd_inquisitor_glow
+Ka 0.000 0.000 0.000
+Kd 0.223529 1.000000 0.611765
+Ks 0.100 0.100 0.100
+Ns 187.2
+d 1.000000
+illum 1
+Ke 0.154235 0.690000 0.422118
+
+newmtl rd_inquisitor_staff
+Ka 0.000 0.000 0.000
+Kd 0.305882 0.278431 0.219608
+Ks 0.550 0.550 0.550
+Ns 158.4
+d 1.000000
+illum 2

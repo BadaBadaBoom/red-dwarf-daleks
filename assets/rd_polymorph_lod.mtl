@@ -1,0 +1,35 @@
+# RD POLYMORPH LOD - canonical palette for Red Dwarf Daleks
+# Kd values are the sRGB palette bytes / 255.
+
+newmtl rd_polymorph_body
+Ka 0.000 0.000 0.000
+Kd 0.321569 0.180392 0.462745
+Ks 0.100 0.100 0.100
+Ns 187.2
+d 1.000000
+illum 1
+
+newmtl rd_polymorph_light
+Ka 0.000 0.000 0.000
+Kd 0.478431 0.737255 0.407843
+Ks 0.100 0.100 0.100
+Ns 192.0
+d 1.000000
+illum 1
+
+newmtl rd_polymorph_dark
+Ka 0.000 0.000 0.000
+Kd 0.129412 0.090196 0.176471
+Ks 0.100 0.100 0.100
+Ns 139.2
+d 1.000000
+illum 1
+
+newmtl rd_polymorph_eye
+Ka 0.000 0.000 0.000
+Kd 0.807843 1.000000 0.423529
+Ks 0.100 0.100 0.100
+Ns 201.6
+d 1.000000
+illum 1
+Ke 0.525098 0.650000 0.275294

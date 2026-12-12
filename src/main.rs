@@ -22,7 +22,7 @@ use macroquad::prelude::*;
 use assets::Assets;
 use audio::{Audio, Sfx};
 use campaign::{Branch, Campaign, CampaignArena, Crew, MissionKind};
-use game::{Game, InputState, MAX_WAVES, Outcome};
+use game::{ChannelStage, Game, InputState, MAX_WAVES, Outcome};
 use gfx::{pal, with_alpha};
 use models::EnemyKind;
 use rng::Rng;
@@ -84,6 +84,7 @@ enum Arena {
     DriveRoom,
     ObservationDeck,
     EngineRoom,
+    DieselDecks,
 }
 
 impl Arena {
@@ -93,6 +94,7 @@ impl Arena {
             Arena::DriveRoom => "DRIVE ROOM",
             Arena::ObservationDeck => "OBSERVATION DECK",
             Arena::EngineRoom => "ENGINE ROOM",
+            Arena::DieselDecks => "DIESEL DECKS",
         }
     }
 
@@ -102,6 +104,7 @@ impl Arena {
             Arena::DriveRoom => "DECK 2 // DRIVE ROOM",
             Arena::ObservationDeck => "DECK 1 // OBSERVATION DECK",
             Arena::EngineRoom => "DECK 6 // ENGINE ROOM",
+            Arena::DieselDecks => "CHANNEL 01 // RED DWARF",
         }
     }
 }
@@ -207,6 +210,7 @@ impl App {
             screen: Screen::Welcome,
             return_screen: Screen::Welcome,
             welcome_menu: Menu::new(&[
+                "CHANNEL 01",
                 "MINI-SEASON",
                 "FREE PLAY",
                 "FIELD MANUAL",
@@ -292,6 +296,7 @@ impl App {
             Some("cargo") => Arena::CargoBay,
             Some("observation") | Some("obs") => Arena::ObservationDeck,
             Some("engine") | Some("engine_room") => Arena::EngineRoom,
+            Some("diesel") | Some("channel01") => Arena::DieselDecks,
             _ => match self.rng.usize(4) {
                 0 => Arena::CargoBay,
                 1 => Arena::DriveRoom,
@@ -309,7 +314,40 @@ impl App {
                 World::generate_observation_deck(&self.assets.tex, &mut self.rng)
             }
             Arena::EngineRoom => World::generate_engine_room(&self.assets.tex, &mut self.rng),
+            Arena::DieselDecks => World::generate_diesel_decks(&self.assets.tex, &mut self.rng),
         }
+    }
+
+    fn start_channel01(&mut self) {
+        self.campaign = None;
+        self.arena = Arena::DieselDecks;
+        self.world = World::generate_diesel_decks(&self.assets.tex, &mut self.rng);
+        self.game = Game::new(
+            self.world.player_spawn,
+            self.settings.difficulty,
+            self.rng.next_u64(),
+        );
+        self.game.set_arena_label(self.arena.hud());
+        self.game.set_faction_presence(FactionPresence::Off);
+        self.game.start_channel01(&self.world, &self.audio);
+        if let Ok(spec) = std::env::var("RD_CAMERA_AT") {
+            let v: Vec<f32> = spec
+                .split(|c: char| c == ',' || c.is_whitespace())
+                .filter_map(|s| s.parse().ok())
+                .collect();
+            if v.len() >= 5 {
+                self.game.player.pos = vec3(v[0], v[1], v[2]);
+                self.game.player.yaw = v[3];
+                self.game.player.pitch = v[4];
+                self.game.player.on_ground = true;
+            }
+        }
+        self.last_stats = RunStats::default();
+        self.new_high_score = false;
+        self.briefing_t = 0.0;
+        self.intermission_timer = 0.0;
+        self.screen = Screen::Playing;
+        self.lock_mouse();
     }
 
     fn start_new_run(&mut self, briefing: bool) {
@@ -860,9 +898,85 @@ impl App {
         }
     }
 
+    fn autoplay_aim_at_nearest_enemy(&mut self) {
+        let eye = self.game.player.eye();
+        let mut best: Option<(f32, Vec3)> = None;
+        for e in &self.game.enemies {
+            if e.spawn_t < 0.8 {
+                continue;
+            }
+            let target = e.pos + vec3(0.0, 0.80 * e.scale, 0.0);
+            let mut d = (target - eye).length();
+            if e.kind.faction().is_trek() {
+                d += 40.0;
+            }
+            if best.map_or(true, |(bd, _)| d < bd) {
+                best = Some((d, target));
+            }
+        }
+        if let Some((_, target)) = best {
+            let d = target - eye;
+            let yaw = d.x.atan2(-d.z);
+            let pitch = (d.y / (d.x * d.x + d.z * d.z).sqrt().max(0.001)).atan();
+            self.game.player.yaw = yaw;
+            self.game.player.pitch = pitch.clamp(-1.0, 1.0);
+        } else {
+            self.game.player.yaw = (self.time * 0.4).sin() * 0.8;
+            self.game.player.pitch = 0.0;
+        }
+    }
+
     fn autoplay_input(&mut self, dt: f32) -> InputState {
         if std::env::var("RD_AUTOPLAY_IDLE").is_ok() {
             return InputState::default();
+        }
+        if let Some((target, _label, _urgent)) = self.game.channel_target() {
+            if let Some(ch) = self.game.channel01 {
+                let d = target - self.game.player.pos;
+                let dist = (d.x * d.x + d.z * d.z).sqrt();
+                if ch.stage == ChannelStage::Install && dist < 2.5 {
+                    self.autoplay_aim_at_nearest_enemy();
+                    return InputState {
+                        forward: 0.0,
+                        strafe: 0.0,
+                        jump: false,
+                        sprint: false,
+                        fire: true,
+                        ability: true,
+                        look: Vec2::ZERO,
+                        look_keys: Vec2::ZERO,
+                    };
+                }
+                if ch.stage == ChannelStage::Boss && dist > 4.5 {
+                    return self.autoplay_move_toward(target);
+                }
+                if ch.stage == ChannelStage::Boss {
+                    // Hold the boss in view and orbit at close range instead of
+                    // grinding into it while looking for a clear walking lane.
+                    let eye = self.game.player.eye();
+                    let d = target - eye;
+                    self.game.player.yaw = d.x.atan2(-d.z);
+                    self.game.player.pitch = (d.y / (d.x * d.x + d.z * d.z).sqrt().max(0.001))
+                        .atan()
+                        .clamp(-1.0, 1.0);
+                    let orbit = if (self.time * 0.8).sin() >= 0.0 {
+                        0.75
+                    } else {
+                        -0.75
+                    };
+                    return InputState {
+                        forward: if dist < 2.4 { -0.7 } else { 0.0 },
+                        strafe: orbit,
+                        jump: false,
+                        sprint: false,
+                        fire: true,
+                        ability: true,
+                        look: Vec2::ZERO,
+                        look_keys: Vec2::ZERO,
+                    };
+                }
+            }
+            return self.autoplay_move_toward(target);
         }
         if let Some(target) = self.game.salvage_target() {
             return self.autoplay_move_toward(target);
@@ -936,31 +1050,7 @@ impl App {
             look: Vec2::ZERO,
             look_keys: Vec2::ZERO,
         };
-        let eye = self.game.player.eye();
-        let mut best: Option<(f32, Vec3)> = None;
-        for e in &self.game.enemies {
-            if e.spawn_t < 0.8 {
-                continue;
-            }
-            let target = e.pos + vec3(0.0, 1.15, 0.0);
-            let mut d = (target - eye).length();
-            if e.kind.faction().is_trek() {
-                d += 40.0;
-            }
-            if best.map_or(true, |(bd, _)| d < bd) {
-                best = Some((d, target));
-            }
-        }
-        if let Some((_, target)) = best {
-            let d = target - eye;
-            let yaw = d.x.atan2(-d.z);
-            let pitch = (d.y / (d.x * d.x + d.z * d.z).sqrt().max(0.001)).atan();
-            self.game.player.yaw = yaw;
-            self.game.player.pitch = pitch.clamp(-1.0, 1.0);
-        } else {
-            self.game.player.yaw = (self.time * 0.4).sin() * 0.8;
-            self.game.player.pitch = 0.0;
-        }
+        self.autoplay_aim_at_nearest_enemy();
         input.fire = true;
         input.forward = 0.55;
         let _ = dt;
@@ -1022,12 +1112,13 @@ impl App {
                 if let Some(i) = self.welcome_menu.update() {
                     self.audio.play(Sfx::UiSelect);
                     match i {
-                        0 => self.start_or_resume_campaign(),
-                        1 => self.start_new_run(true),
-                        2 => self.open_help(Screen::Welcome),
-                        3 => self.open_settings(Screen::Welcome),
-                        4 => self.open_scores(Screen::Welcome),
-                        5 => std::process::exit(0),
+                        0 => self.start_channel01(),
+                        1 => self.start_or_resume_campaign(),
+                        2 => self.start_new_run(true),
+                        3 => self.open_help(Screen::Welcome),
+                        4 => self.open_settings(Screen::Welcome),
+                        5 => self.open_scores(Screen::Welcome),
+                        6 => std::process::exit(0),
                         _ => {}
                     }
                 } else if prev != self.welcome_menu.selected {
@@ -1380,8 +1471,18 @@ impl App {
                         } else {
                             String::new()
                         };
+                        let channel_debug = self
+                            .game
+                            .channel01
+                            .map(|c| {
+                                format!(
+                                    " ch={:?} fuses={}/3 hold={:.0} boss={}",
+                                    c.stage, c.fuses_collected, c.hold, c.boss_spawned
+                                )
+                            })
+                            .unwrap_or_default();
                         println!(
-                            "AUTO t={:.1} fps={:.0} node={}/{} wave={} enemies={} hp={:.0} score={} kills={} bolts={} nearest={:.1} obj={:.0}/{:.0}{} pos=({:.1},{:.1},{:.1}){}",
+                            "AUTO t={:.1} fps={:.0} node={}/{} wave={} enemies={} hp={:.0} score={} kills={} bolts={} nearest={:.1} obj={:.0}/{:.0}{} pos=({:.1},{:.1},{:.1}){}{}",
                             self.autoplay_timer,
                             self.fps,
                             self.game.campaign_node,
@@ -1404,6 +1505,7 @@ impl App {
                             self.game.player.pos.y,
                             self.game.player.pos.z,
                             debug,
+                            channel_debug,
                         );
                     }
                     let limit = std::env::var("RD_AUTOPLAY_SECS")
@@ -1438,6 +1540,8 @@ impl App {
                         3 => {
                             if self.campaign.is_some() {
                                 self.start_campaign_node();
+                            } else if self.arena == Arena::DieselDecks {
+                                self.start_channel01();
                             } else {
                                 self.start_new_run(true);
                             }
@@ -1506,7 +1610,13 @@ impl App {
                 if let Some(i) = self.over_menu.update() {
                     self.audio.play(Sfx::UiSelect);
                     match i {
-                        0 => self.start_new_run(false),
+                        0 => {
+                            if self.arena == Arena::DieselDecks {
+                                self.start_channel01();
+                            } else {
+                                self.start_new_run(false);
+                            }
+                        }
                         1 => self.open_scores(Screen::GameOver),
                         2 => self.go_title(),
                         _ => {}
@@ -1524,7 +1634,13 @@ impl App {
                 if let Some(i) = self.victory_menu.update() {
                     self.audio.play(Sfx::UiSelect);
                     match i {
-                        0 => self.start_new_run(false),
+                        0 => {
+                            if self.arena == Arena::DieselDecks {
+                                self.start_channel01();
+                            } else {
+                                self.start_new_run(false);
+                            }
+                        }
                         1 => self.open_scores(Screen::Victory),
                         2 => self.go_title(),
                         _ => {}
@@ -1602,17 +1718,21 @@ impl App {
                 ];
             }
             5 => {
-                self.start_new_run(false);
-                // `start_new_run` installs the Romulan patrol when
-                // RD_ROMULAN_TEST is set; don't overwrite it with the Dalek
-                // showcase in that case.
-                let custom_showcase = std::env::var("RD_ROMULAN_TEST").is_ok()
-                    || std::env::var("RD_MODEL_TEST").is_ok();
-                if !custom_showcase {
-                    self.game.setup_showcase(&self.world);
+                if std::env::var("RD_CHANNEL01").is_ok() {
+                    self.start_channel01();
+                } else {
+                    self.start_new_run(false);
+                    // `start_new_run` installs the Romulan patrol when
+                    // RD_ROMULAN_TEST is set; don't overwrite it with the Dalek
+                    // showcase in that case.
+                    let custom_showcase = std::env::var("RD_ROMULAN_TEST").is_ok()
+                        || std::env::var("RD_MODEL_TEST").is_ok();
+                    if !custom_showcase {
+                        self.game.setup_showcase(&self.world);
+                    }
+                    self.screen = Screen::Playing;
+                    self.unlock_mouse();
                 }
-                self.screen = Screen::Playing;
-                self.unlock_mouse();
             }
             6 => {
                 self.screen = Screen::Paused;
@@ -1824,13 +1944,12 @@ impl App {
         }
 
         let by = h - 96.0;
-        font::stencil_text(
-            &format!("SURVIVE FIVE ASSAULT WAVES // {}", self.arena.label()),
-            w * 0.07,
-            by,
-            1.7,
-            with_alpha(pal::WHITE, 0.55),
-        );
+        let mode_line = if self.welcome_menu.selected == 0 {
+            "CHANNEL 01 // SEVEN DECKS // THREE FUSES // THE INQUISITOR".to_string()
+        } else {
+            format!("SURVIVE FIVE ASSAULT WAVES // {}", self.arena.label())
+        };
+        font::stencil_text(&mode_line, w * 0.07, by, 1.7, with_alpha(pal::WHITE, 0.55));
         font::stencil_text(
             "WASD MOVE   MOUSE LOOK   LMB FIRE   ESC PAUSE",
             w * 0.07,
@@ -2275,6 +2394,18 @@ impl App {
                 "Hold the reactor approach. Protect the drive core.",
                 "Do not be exterminated.",
             ],
+            Arena::DieselDecks => [
+                "Channel 01. The reality decoder has locked onto Red Dwarf.",
+                "",
+                "Holly has lost contact with the drive room. Three decoder",
+                "fuses are scattered through the ship's service decks.",
+                "",
+                "Recover the fuses. Bring them to Holly in the Drive Room.",
+                "",
+                "Then find the maintenance lift and get out before the",
+                "Inquisitor finds you.",
+                "",
+            ],
         };
         let full: String = lines.join("\n");
         let reveal = (self.briefing_t * 62.0) as usize;
@@ -2316,6 +2447,7 @@ impl App {
                     Arena::DriveRoom => "DEFEND NAV CONSOLE",
                     Arena::ObservationDeck => "HOLD FOR 5 WAVES",
                     Arena::EngineRoom => "HOLD THE REACTOR",
+                    Arena::DieselDecks => "RECOVER DECODER FUSES",
                 },
             ),
             ("LOADOUT", "TYPE-II PHASER"),
@@ -2368,6 +2500,7 @@ impl App {
                 Arena::DriveRoom => "OBJECTIVE: NAV CONSOLE",
                 Arena::ObservationDeck => "ENGAGEMENT: 5 WAVES",
                 Arena::EngineRoom => "OBJECTIVE: REACTOR CORE",
+                Arena::DieselDecks => "CHANNEL 01: DIESEL DECKS",
             },
             rx + 26.0,
             py + ph - 116.0,
@@ -3440,6 +3573,7 @@ impl App {
                 Arena::DriveRoom => "RETRY TO HOLD THE CONSOLE",
                 Arena::ObservationDeck => "RETRY TO HOLD THE DECK",
                 Arena::EngineRoom => "RETRY TO HOLD THE REACTOR",
+                Arena::DieselDecks => "RETRY CHANNEL 01",
             },
             w * 0.5,
             h - 42.0,
@@ -3466,6 +3600,7 @@ impl App {
                 Arena::DriveRoom => "CONSOLE SECURED",
                 Arena::ObservationDeck => "DECK SECURED",
                 Arena::EngineRoom => "REACTOR SECURED",
+                Arena::DieselDecks => "CHANNEL 01 CLEARED",
             }
         };
         font::stencil_text_glitch(
@@ -3485,6 +3620,7 @@ impl App {
                     Arena::DriveRoom => "THE DRIVE ROOM HOLDS // DALEKS PURGED",
                     Arena::ObservationDeck => "THE OBSERVATION DECK HOLDS // DALEKS PURGED",
                     Arena::EngineRoom => "THE ENGINE ROOM HOLDS // DALEKS PURGED",
+                    Arena::DieselDecks => "REALITY DOOR SECURED // SIGNAL TO CHANNEL 02",
                 }
             },
             w * 0.5,
@@ -3606,6 +3742,14 @@ async fn main() {
         }
     } else if let Ok(dir) = std::env::var("RD_CAPTURE_DIR") {
         app.start_capture(dir);
+        if !windowed {
+            enter_fullscreen();
+        }
+    } else if std::env::var("RD_CHANNEL01").is_ok() {
+        app.start_channel01();
+        if std::env::var("RD_AUTOPLAY").is_ok() {
+            app.autoplay = true;
+        }
         if !windowed {
             enter_fullscreen();
         }

@@ -9,7 +9,10 @@ keywords = ["game", "macroquad", "red-dwarf", "dalek", "fps"]
 categories = ["games"]
 publish = false
 
-[dependencies]
+[target.'cfg(target_os = "linux")'.dependencies]
+macroquad = { version = "0.4" }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
 macroquad = { version = "0.4", features = ["audio"] }
 
 [profile.release]

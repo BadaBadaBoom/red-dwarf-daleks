@@ -219,6 +219,9 @@ slows while they contest it.
 | ![Romulan disruptor aim](screenshots/romulan_aim.jpg) | ![Faction lineup](screenshots/factions_lineup.jpg) |
 | ![Faction aim pose](screenshots/factions_aim.jpg) | ![Cargo Bay side bay](screenshots/arena_alcove.jpg) |
 | ![Observation Deck terminal](screenshots/arena_terminal.jpg) | ![Drive Room service run](screenshots/arena_corridor.jpg) |
+| ![Channel 01 cargo bay](screenshots/channel01_cargo.jpg) | ![Channel 01 bunk room](screenshots/channel01_bunk.jpg) |
+| ![Channel 01 galley](screenshots/channel01_galley.jpg) | ![Channel 01 Drive Room](screenshots/channel01_drive.jpg) |
+| ![Channel 01 reality door](screenshots/channel01_engine.jpg) | ![Channel 01 enemies](screenshots/channel01_enemies.jpg) |
 | ![Game over](screenshots/game_over.jpg) | |
 
 ## How it is put together
@@ -227,9 +230,9 @@ slows while they contest it.
 | --- | --- |
 | `src/main.rs` | Screen state machine, 2D UI, menu navigation, capture/autoplay helpers |
 | `src/campaign.rs` | Mini-Season crew, deck-map route, mission definitions and checkpoint save |
-| `src/game.rs` | Player, enemy AI, projectiles, ricochets, waves, upgrades, objectives, crew abilities, scoring, HUD |
+| `src/game.rs` | Player, enemy AI, projectiles, ricochets, waves, upgrades, objectives, Channel 01 state, crew abilities, scoring, HUD |
 | `src/upgrades.rs` | Field-upgrade definitions and card presentation data |
-| `src/world.rs` | Procedural arena layouts, side bays/corridors, crate instances, collision, raycasting, spawn markers |
+| `src/world.rs` | Procedural arena layouts, the seven-section Diesel Decks, side bays/corridors, crate instances, collision, raycasting, spawn markers |
 | `src/models.rs` | EnemyKind/Faction taxonomy, procedural Dalek LODs, Klingon/Gorn fallbacks and legacy prop builders |
 | `src/tribbles.rs` | Fuzzy tribble LOD system, spawning, petting, fluff and bolt absorption |
 | `src/obj.rs` | Dependency-free grouped-OBJ importer and material palette for all embedded assets |
@@ -238,16 +241,19 @@ slows while they contest it.
 | `src/romulan.rs` | Romulan rigid-part IDs, joint pivots, walk/aim/recoil pose math and muzzle transform |
 | `assets/phaser_hd.obj` | Blender-authored high-detail phaser, embedded at compile time |
 | `assets/dalek_*_hd.obj` | Eight Blender-authored Dalek variants, five named parts each |
+| `assets/rd_*_hd.obj` | Six Blender-authored Channel 01 Red Dwarf enemies, HD/LOD |
 | `assets/klingon_*.obj`, `assets/gorn_*.obj` | Blender-authored Klingon and Gorn HD/LOD part meshes |
 | `assets/*_hd.obj` | Blender-authored Romulan, tribble, crate and prop meshes |
 | `tools/build_daleks.py` | Blender 5.3 generator for the eight Dalek variants |
 | `tools/build_klingon.py`, `tools/build_gorn.py` | Blender 5.3 generators for the faction warriors |
 | `tools/build_props.py` | Blender 5.3 generator for the medkit, salvage crate, Canary, Rimmer decoy and drones |
+| `tools/build_rd_creatures.py` | Blender 5.3 generator for the Polymorph, GELF and Rogue Skutter |
+| `tools/build_rd_guards.py` | Blender 5.3 generator for the Simulant, Wax Droid and Inquisitor |
 | `tools/build_phaser.py` | Blender 5.3 generator for the phaser asset |
 | `tools/build_romulan.py` | Blender 5.3 generator for the Romulan patrol models |
 | `src/gfx.rs` | Mesh builder, vertex lighting, transformed model drawing, baked static crates, billboards |
 | `src/textures.rs` | Pixel-generated metal, grating, crates, signage, starfield, engine-room textures, glow and vignette maps |
-| `src/audio.rs` | Procedural 1970s rock loop, ambient engine loop, all SFX, WAV encoding |
+| `src/audio.rs` | Procedural 1970s rock loop, ambient engine loop, all SFX, WAV encoding, and the recovering Linux ALSA mixer |
 | `src/font.rs` | Hand-drawn 5×7 stencil/dot-matrix font and in-texture stamping |
 | `src/ui.rs` | Menu widget, panels, scanlines, starfield, 2D Dalek schematic |
 | `src/settings.rs` | Cross-platform config paths, persisted settings and score table |
@@ -309,6 +315,10 @@ RD_NO_VSYNC=1 RD_SEED=1234 cargo run --release
 
 # Spawn a ring of ten tribbles in front of the player for asset/FPS checks.
 RD_ARENA=cargo RD_AUTOPLAY_IDLE=1 RD_TRIBBLE_TEST=1 cargo run --release
+
+# Start Channel 01 directly (also available from the first menu item).
+RD_CHANNEL01=1 cargo run --release
+RD_CHANNEL01=1 RD_AUTOPLAY=1 RD_AUTOPLAY_GOD=1 cargo run --release
 
 # Show the three-Romulan patrol, optionally posed for walk/aim captures.
 RD_ROMULAN_TEST=1 RD_AUTOPLAY=1 RD_AUTOPLAY_IDLE=1 cargo run --release

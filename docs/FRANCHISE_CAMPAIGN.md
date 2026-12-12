@@ -135,6 +135,10 @@ Priority key: **P0** = required for the first playable version of the level;
 
 ### 5.1 Red Dwarf — “The Diesel Decks” (tutorial)
 
+> **Implemented as the Channel 01 vertical slice:** seven sections, the
+> three-fuse hunt, P0+P1 Red Dwarf enemies, the Inquisitor boss and the reality
+> door are playable. See `docs/MILESTONES_LEVEL01.md`.
+
 - **Arena:** the existing Cargo Bay, Drive Room, Observation Deck and Engine
   Room, plus a new bunk-room/laundry set. This is the only level that reuses the
   current arenas wholesale.

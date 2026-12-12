@@ -134,6 +134,22 @@ comparison. The previous static Romulan build measured 58 FPS uncapped and 38
 FPS windowed-vsynced under the same conditions, so the rigged, batched path is
 faster as well as animated.
 
+## Channel 01 — The Diesel Decks
+
+The Red Dwarf vertical slice uses seven connected sections and 23.5k arena
+triangles, plus six new single-mesh HD/LOD enemies. Four clean 1280×720 windowed
+uncapped autoplay runs on the 940MX (three fuses, Holly holdout, Inquisitor and
+reality door) measured **42–134 FPS**, with medians of 79, 83, 113 and 113. The
+boss orbit keeps the median above 60 in the final arena; the lowest samples are
+brief pile-ups with five or six enemies in view. A full 1920×1080 fullscreen
+autoplay run is heavier; the level is designed for the 1280×720 target.
+
+Linux playback now uses the game’s own ALSA mixer thread, which recovers
+underruns and retries a missing device instead of letting quad-snd kill audio.
+macroquad’s private audio context is disabled on Linux. The Linux backend adds
+no per-frame mesh work; a 15-second autoplay stress run connected the output
+device and continued without a quad-snd panic.
+
 ## What the renderer does to keep up
 
 - **Automatic model LOD.** Daleks beyond 9.5–12 m (further for the Supreme) use a
@@ -147,6 +163,8 @@ faster as well as animated.
 - **Crate LODs** and pre-baked static shading.
 - **Arena dressing** is appended to the existing static floor/wall/detail/
   emissive meshes; the decal atlas adds one static textured mesh per arena.
+- **Channel 01 section culling/LOD:** seven rooms share a 23.5k-triangle static
+  set; the six Red Dwarf enemies use HD within 6.5 m and their LOD meshes beyond.
 - **Behind-camera culling** for enemy models.
 - **Render scale** for the integrated GPU.
 

@@ -1079,6 +1079,567 @@ fn build_decals() -> Texture2D {
     image_texture(&image)
 }
 
+/// Oil-stained cargo deck plating for the Diesel Decks entry bay.
+fn build_diesel_floor() -> Texture2D {
+    make_texture(256, 256, |x, y| {
+        let sx = x % 64;
+        let sy = y % 64;
+        let mut c = rgba(40, 33, 26, 255);
+        c = scale(c, 0.78 + noise(x, y, 1201) * 0.38);
+        // Heavy plate seams with a worn bronze chamfer.
+        if sx < 2 || sy < 2 {
+            c = rgba(9, 8, 7, 255);
+        } else if sx < 5 || sy < 5 {
+            c = rgba(92, 76, 53, 255);
+        }
+        // Sparse diamond tread, worn almost smooth in the walk lanes.
+        let tx = sx as i32 - 32;
+        let ty = sy as i32 - 32;
+        let d1 = (tx + ty).rem_euclid(18);
+        let d2 = (tx - ty).rem_euclid(18);
+        if (d1 < 2 || d2 < 2) && noise(x / 4, y / 4, 1301) > 0.42 {
+            c = blend(c, rgba(102, 87, 64, 255), 0.42);
+        }
+        // Old dock-side hazard paint, scuffed away at the plate edges.
+        if sx > 9 && sx < 19 && (y / 24) % 3 != 0 {
+            c = blend(c, rgba(154, 118, 28, 255), 0.34);
+        }
+        // Oil pooling and rust creeping from the seams.
+        if noise(x / 8, y / 8, 1277) > 0.78 {
+            c = blend(c, rgba(7, 7, 7, 255), 0.52);
+        }
+        if (sx < 11 || sy < 11) && noise(x, y, 1319) > 0.62 {
+            c = blend(c, rgba(112, 57, 24, 255), 0.42);
+        }
+        if hash(x / 2, y / 2, 1327) > 4_294_600_000 {
+            c = blend(c, rgba(104, 101, 92, 255), 0.30);
+        }
+        c
+    })
+}
+
+/// Worn lino and mildewed carpet tiles from the crew bunk room.
+fn build_bunk_floor() -> Texture2D {
+    make_texture(256, 256, |x, y| {
+        let sx = x % 64;
+        let sy = y % 64;
+        let checker = ((x / 64) + (y / 64)) % 2 == 0;
+        let mut c = if checker {
+            rgba(72, 64, 44, 255)
+        } else {
+            rgba(47, 54, 38, 255)
+        };
+        c = scale(c, 0.80 + noise(x, y, 1409) * 0.32);
+        // Tile seams and a scuffed vinyl bevel.
+        if sx < 2 || sy < 2 {
+            c = rgba(20, 20, 15, 255);
+        } else if sx < 4 || sy < 4 {
+            c = blend(c, rgba(126, 112, 78, 255), 0.34);
+        }
+        // Faded 1970s fleck pattern.
+        if hash(x / 2, y / 2, 1423) > 4_294_500_000 {
+            c = blend(c, rgba(146, 132, 98, 255), 0.30);
+        }
+        // Curry spills, boot scuffs and damp patches.
+        if smooth_noise(x / 7, y / 7, 16, 1439) > 0.72 {
+            c = blend(c, rgba(128, 64, 20, 255), 0.28);
+        }
+        if noise(x / 13, y / 13, 1451) > 0.84 {
+            c = blend(c, rgba(16, 19, 15, 255), 0.45);
+        }
+        if noise(x / 31, y / 31, 1459) > 0.80 {
+            c = blend(c, rgba(64, 78, 66, 255), 0.35);
+        }
+        c
+    })
+}
+
+/// Painted bunk-room wall panels: institutional beige over olive steel.
+fn build_bunk_wall() -> Texture2D {
+    make_texture(256, 256, |x, y| {
+        let sx = x % 64;
+        let sy = y % 64;
+        let mut c = rgba(91, 82, 60, 255);
+        c = scale(c, 0.82 + smooth_noise(x, y, 32, 1471) * 0.30);
+        // Riveted panel seams.
+        if sx < 2 || sy < 2 {
+            c = rgba(24, 23, 18, 255);
+        } else if sx < 4 || sy < 4 {
+            c = rgba(137, 124, 92, 255);
+        }
+        // Faded unit stripe across the upper panel.
+        if sy > 44 && sy < 52 {
+            c = blend(c, rgba(44, 67, 79, 255), 0.55);
+        }
+        if sy > 84 && sy < 87 {
+            c = blend(c, rgba(148, 116, 48, 255), 0.35);
+        }
+        // Water staining, fingerprints and a little curry.
+        if noise(x / 5, y / 19, 1483) > 0.80 {
+            c = scale(c, 0.72);
+        }
+        if smooth_noise(x / 9, y / 9, 16, 1499) > 0.76 {
+            c = blend(c, rgba(112, 62, 24, 255), 0.25);
+        }
+        if hash(x, y, 1511) > 4_294_700_000 {
+            c = blend(c, rgba(154, 146, 116, 255), 0.30);
+        }
+        c
+    })
+}
+
+/// Wet blue service tiles for the laundry floor.
+fn build_laundry_floor() -> Texture2D {
+    make_texture(256, 256, |x, y| {
+        let sx = x % 32;
+        let sy = y % 32;
+        let mut c = if ((x / 32) + (y / 32)) % 2 == 0 {
+            rgba(49, 66, 70, 255)
+        } else {
+            rgba(37, 51, 55, 255)
+        };
+        c = scale(c, 0.80 + noise(x, y, 1601) * 0.32);
+        if sx < 2 || sy < 2 {
+            c = rgba(13, 18, 19, 255);
+        } else if sx < 3 || sy < 3 {
+            c = blend(c, rgba(114, 132, 133, 255), 0.32);
+        }
+        // Standing water and soap scum.
+        if smooth_noise(x / 11, y / 11, 16, 1613) > 0.70 {
+            c = blend(c, rgba(42, 86, 96, 255), 0.34);
+        }
+        if hash(x / 3, y / 3, 1627) > 4_294_300_000 {
+            c = blend(c, rgba(176, 193, 190, 255), 0.28);
+        }
+        // Central drain grate motif.
+        let dx = (sx as i32 - 16).abs();
+        let dy = (sy as i32 - 16).abs();
+        if dx < 5 && dy < 5 && (dx + dy) % 2 == 0 {
+            c = rgba(13, 16, 17, 255);
+        }
+        c
+    })
+}
+
+/// White-blue ceramic wall tiles with grout and mould for the laundry.
+fn build_laundry_wall() -> Texture2D {
+    make_texture(256, 256, |x, y| {
+        let sx = x % 32;
+        let sy = y % 32;
+        let mut c = rgba(122, 139, 139, 255);
+        c = scale(c, 0.84 + noise(x, y, 1709) * 0.24);
+        if sx < 2 || sy < 2 {
+            c = rgba(45, 57, 58, 255);
+        } else if sx < 4 || sy < 4 {
+            c = rgba(164, 181, 177, 255);
+        }
+        if sy > 22 {
+            c = blend(c, rgba(70, 100, 105, 255), 0.20);
+        }
+        // Mould creeping out of the grout lines.
+        if (sx < 5 || sy < 5) && noise(x, y, 1721) > 0.55 {
+            c = blend(c, rgba(38, 61, 47, 255), 0.45);
+        }
+        if noise(x / 6, y / 14, 1733) > 0.82 {
+            c = scale(c, 0.74);
+        }
+        c
+    })
+}
+
+/// Red-and-cream galley checker tile, grease-stained around the stoves.
+fn build_galley_floor() -> Texture2D {
+    make_texture(256, 256, |x, y| {
+        let sx = x % 64;
+        let sy = y % 64;
+        let checker = ((x / 64) + (y / 64)) % 2 == 0;
+        let mut c = if checker {
+            rgba(113, 45, 32, 255)
+        } else {
+            rgba(133, 119, 91, 255)
+        };
+        c = scale(c, 0.80 + noise(x, y, 1801) * 0.30);
+        if sx < 2 || sy < 2 {
+            c = rgba(28, 22, 18, 255);
+        } else if sx < 4 || sy < 4 {
+            c = blend(c, rgba(188, 176, 146, 255), 0.28);
+        }
+        // Grease and turmeric stains.
+        if smooth_noise(x / 9, y / 9, 16, 1811) > 0.68 {
+            c = blend(c, rgba(82, 44, 16, 255), 0.34);
+        }
+        if noise(x / 17, y / 17, 1823) > 0.82 {
+            c = blend(c, rgba(180, 112, 22, 255), 0.25);
+        }
+        if hash(x / 2, y / 2, 1831) > 4_294_600_000 {
+            c = scale(c, 0.70);
+        }
+        c
+    })
+}
+
+/// Brushed stainless kitchen panels with heat bloom and curry splashes.
+fn build_galley_wall() -> Texture2D {
+    make_texture(256, 256, |x, y| {
+        let sx = x % 64;
+        let sy = y % 64;
+        let mut c = rgba(101, 104, 101, 255);
+        c = scale(c, 0.78 + noise(x / 2, y, 1901) * 0.30);
+        // Vertical brushed grain.
+        if x % 3 == 0 {
+            c = scale(c, 0.92);
+        }
+        if sx < 2 || sy < 2 {
+            c = rgba(33, 35, 34, 255);
+        } else if sx < 4 || sy < 4 {
+            c = blend(c, rgba(172, 176, 170, 255), 0.34);
+        }
+        // Heat discolouration above the ranges.
+        if smooth_noise(x / 13, y / 13, 16, 1913) > 0.66 {
+            c = blend(c, rgba(112, 72, 40, 255), 0.26);
+        }
+        if noise(x / 5, y / 9, 1929) > 0.84 {
+            c = blend(c, rgba(120, 58, 20, 255), 0.35);
+        }
+        if hash(x, y, 1931) > 4_294_600_000 {
+            c = blend(c, rgba(190, 190, 178, 255), 0.28);
+        }
+        c
+    })
+}
+
+/// Drive Room deck: blue-grey plates with cable ducts and Holly tracer lines.
+fn build_drive_floor() -> Texture2D {
+    make_texture(256, 256, |x, y| {
+        let sx = x % 64;
+        let sy = y % 64;
+        let mut c = rgba(28, 39, 49, 255);
+        c = scale(c, 0.80 + noise(x, y, 2003) * 0.34);
+        if sx < 2 || sy < 2 {
+            c = rgba(7, 12, 16, 255);
+        } else if sx < 5 || sy < 5 {
+            c = rgba(58, 82, 96, 255);
+        }
+        // Recessed cable channel down the plate centre.
+        if sx > 26 && sx < 38 {
+            c = scale(c, 0.72);
+            if sx == 32 {
+                c = blend(c, rgba(34, 126, 142, 255), 0.42);
+            }
+        }
+        // Holly-blue service traces and status ticks.
+        if sy == 14 || sy == 50 {
+            if (x / 5 + y / 9) % 11 < 2 {
+                c = blend(c, rgba(46, 152, 166, 255), 0.45);
+            }
+        }
+        if noise(x / 7, y / 7, 2017) > 0.84 {
+            c = blend(c, rgba(8, 10, 12, 255), 0.45);
+        }
+        if hash(x / 2, y / 2, 2029) > 4_294_500_000 {
+            c = blend(c, rgba(84, 116, 128, 255), 0.30);
+        }
+        c
+    })
+}
+
+/// Room-name and channel banners for the Diesel Decks. 4x2 cells of 512x256.
+fn build_diesel_signs() -> Texture2D {
+    const CELL_W: u32 = 512;
+    const CELL_H: u32 = 256;
+    let w = CELL_W * 4;
+    let h = CELL_H * 2;
+    let mut image = make_image(w, h, |x, y| {
+        let cx = x % CELL_W;
+        let cy = y % CELL_H;
+        let idx = (y / CELL_H) * 4 + (x / CELL_W);
+        let mut c = match idx {
+            0 => rgba(27, 24, 18, 255),
+            1 => rgba(30, 27, 20, 255),
+            2 => rgba(14, 24, 32, 255),
+            3 => rgba(18, 29, 31, 255),
+            4 => rgba(33, 20, 16, 255),
+            5 => rgba(15, 22, 33, 255),
+            6 => rgba(28, 18, 15, 255),
+            _ => rgba(24, 20, 14, 255),
+        };
+        c = scale(c, 0.84 + noise(x, y, 2111 + idx * 31) * 0.28);
+        // Steel frame, inner keyline and rivets.
+        if cx < 8 || cy < 8 || cx >= CELL_W - 8 || cy >= CELL_H - 8 {
+            c = rgba(126, 116, 94, 255);
+        }
+        if cx < 14 || cy < 14 || cx >= CELL_W - 14 || cy >= CELL_H - 14 {
+            c = scale(c, 0.52);
+        }
+        for (rx, ry) in [(26u32, 26u32), (486, 26), (26, 230), (486, 230)] {
+            let dx = cx as i32 - rx as i32;
+            let dy = cy as i32 - ry as i32;
+            let d = ((dx * dx + dy * dy) as f32).sqrt();
+            if d < 4.0 {
+                c = if d < 2.0 {
+                    rgba(164, 152, 122, 255)
+                } else {
+                    rgba(12, 12, 10, 255)
+                };
+            }
+        }
+        // Accent rail and bottom stencil band.
+        let accent = match idx {
+            0 => rgba(188, 140, 28, 255),
+            1 => rgba(174, 106, 34, 255),
+            2 => rgba(40, 132, 160, 255),
+            3 => rgba(42, 146, 152, 255),
+            4 => rgba(190, 78, 28, 255),
+            5 => rgba(52, 120, 190, 255),
+            6 => rgba(196, 68, 30, 255),
+            _ => rgba(196, 154, 42, 255),
+        };
+        if cy > 20 && cy < 27 {
+            c = accent;
+        }
+        if cy > 222 && cy < 230 {
+            c = blend(c, accent, 0.45);
+        }
+        // Panel seams.
+        if cx % 256 < 2 {
+            c = rgba(10, 10, 8, 255);
+        }
+        c
+    });
+
+    let labels: [(&str, &str, u8); 8] = [
+        ("CARGO BAY", "DOCKING CRADLE 01", 0),
+        ("BUNK ROOM", "SMEG HEADS ONLY", 1),
+        ("OBSERVATION", "GAZPACHO LOUNGE", 2),
+        ("LAUNDRY", "SERVICE CORRIDOR", 3),
+        ("GALLEY", "CURRY NIGHT", 4),
+        ("DRIVE ROOM", "HOLLY HUB", 5),
+        ("ENGINE ROOM", "REALITY DOOR", 6),
+        ("DIESEL DECKS", "CHANNEL 01 // RED DWARF", 7),
+    ];
+    let colors = [
+        [236, 208, 142, 255],
+        [238, 204, 156, 255],
+        [196, 230, 240, 255],
+        [190, 232, 232, 255],
+        [242, 196, 148, 255],
+        [198, 220, 246, 255],
+        [240, 190, 150, 255],
+        [244, 214, 128, 255],
+    ];
+    for (i, (main, sub, _)) in labels.iter().enumerate() {
+        let col = (i % 4) as u32;
+        let row = (i / 4) as u32;
+        let ox = col * CELL_W;
+        let oy = row * CELL_H;
+        let main_px = 7;
+        let tw = font::stencil_width(main, main_px as f32);
+        let x = ox as i32 + ((CELL_W as f32 - tw) * 0.5) as i32;
+        font::stamp_bytes(
+            &mut image.bytes,
+            w,
+            h,
+            main,
+            x + 2,
+            oy as i32 + 78,
+            main_px,
+            [18, 16, 12, 255],
+        );
+        font::stamp_bytes(
+            &mut image.bytes,
+            w,
+            h,
+            main,
+            x,
+            oy as i32 + 74,
+            main_px,
+            colors[i],
+        );
+        let sub_px = 3;
+        let sw = font::stencil_width(sub, sub_px as f32);
+        let sx = ox as i32 + ((CELL_W as f32 - sw) * 0.5) as i32;
+        font::stamp_bytes(
+            &mut image.bytes,
+            w,
+            h,
+            sub,
+            sx,
+            oy as i32 + 152,
+            sub_px,
+            [190, 198, 188, 255],
+        );
+    }
+    image_texture(&image)
+}
+
+/// Red Dwarf-only sticker atlas for the Diesel Decks. 4x4 cells of 256x256.
+/// Deliberately excludes references owned by other shows.
+fn build_diesel_decals() -> Texture2D {
+    const CELL: u32 = 256;
+    let w = 1024;
+    let h = 1024;
+    let mut image = make_image(w, h, |x, y| {
+        let cx = x % CELL;
+        let cy = y % CELL;
+        let idx = (y / CELL) * 4 + (x / CELL);
+        let mut c = match idx % 4 {
+            0 => rgba(29, 25, 17, 255),
+            1 => rgba(23, 31, 33, 255),
+            2 => rgba(31, 20, 17, 255),
+            _ => rgba(19, 27, 24, 255),
+        };
+        c = scale(c, 0.80 + noise(x, y, 2203 + idx * 43) * 0.34);
+        if cx < 6 || cy < 6 || cx >= CELL - 6 || cy >= CELL - 6 {
+            c = rgba(126, 112, 82, 255);
+        }
+        if cx < 11 || cy < 11 || cx >= CELL - 11 || cy >= CELL - 11 {
+            c = scale(c, 0.56);
+        }
+        if (cx as i32 - 128).abs() < 2 || (cy as i32 - 128).abs() < 2 {
+            c = scale(c, 0.72);
+        }
+        for (rx, ry) in [(22u32, 22u32), (234, 22), (22, 234), (234, 234)] {
+            let dx = cx as i32 - rx as i32;
+            let dy = cy as i32 - ry as i32;
+            let d = ((dx * dx + dy * dy) as f32).sqrt();
+            if d < 4.0 {
+                c = if d < 2.0 {
+                    rgba(162, 146, 104, 255)
+                } else {
+                    rgba(13, 12, 10, 255)
+                };
+            }
+        }
+        if cy > 17 && cy < 25 {
+            c = match idx % 3 {
+                0 => rgba(176, 134, 30, 255),
+                1 => rgba(30, 116, 142, 255),
+                _ => rgba(154, 68, 26, 255),
+            };
+        }
+        if noise(x / 3, y / 3, 2213 + idx) > 0.90 {
+            c = scale(c, 0.70);
+        }
+        c
+    });
+
+    let labels: [(&str, i32); 16] = [
+        ("SMEG", 10),
+        ("STARBUG", 6),
+        ("HOLLY", 8),
+        ("VINDALOO", 4),
+        ("GAZPACHO", 5),
+        ("CURRY", 8),
+        ("BUNK 3", 8),
+        ("LAUNDRY", 6),
+        ("GALLEY", 8),
+        ("DRIVE", 9),
+        ("ENGINE", 8),
+        ("REALITY", 7),
+        ("NO SMEG", 6),
+        ("FUSE 1", 7),
+        ("FUSE 2", 7),
+        ("FUSE 3", 7),
+    ];
+    let colors = [
+        [236, 220, 170, 255],
+        [182, 222, 226, 255],
+        [170, 220, 246, 255],
+        [236, 172, 104, 255],
+        [206, 230, 206, 255],
+        [244, 192, 104, 255],
+        [210, 210, 160, 255],
+        [186, 224, 226, 255],
+        [236, 204, 150, 255],
+        [178, 208, 236, 255],
+        [222, 176, 140, 255],
+        [164, 238, 226, 255],
+        [238, 184, 140, 255],
+        [250, 220, 130, 255],
+        [250, 220, 130, 255],
+        [250, 220, 130, 255],
+    ];
+    for (i, (text, px)) in labels.iter().enumerate() {
+        let col = (i % 4) as u32;
+        let row = (i / 4) as u32;
+        let ox = col * CELL;
+        let oy = row * CELL;
+        let tw = font::stencil_width(text, *px as f32);
+        let x = ox as i32 + ((CELL as f32 - tw) * 0.5) as i32;
+        let y = oy as i32 + if i == 11 { 82 } else { 106 };
+        font::stamp_bytes(&mut image.bytes, w, h, text, x, y, *px, colors[i]);
+        if i == 11 {
+            let w2 = font::stencil_width("DOOR", 8.0);
+            let x2 = ox as i32 + ((CELL as f32 - w2) * 0.5) as i32;
+            font::stamp_bytes(
+                &mut image.bytes,
+                w,
+                h,
+                "DOOR",
+                x2,
+                oy as i32 + 144,
+                8,
+                colors[i],
+            );
+        }
+        if i == 5 {
+            let w2 = font::stencil_width("NIGHT", 8.0);
+            let x2 = ox as i32 + ((CELL as f32 - w2) * 0.5) as i32;
+            font::stamp_bytes(
+                &mut image.bytes,
+                w,
+                h,
+                "NIGHT",
+                x2,
+                oy as i32 + 144,
+                8,
+                colors[i],
+            );
+        }
+    }
+    image_texture(&image)
+}
+
+/// Flickering "reality door" holo-screen texture: a cold starfield vortex
+/// behind a Holly-blue scanline frame.
+fn build_reality_door() -> Texture2D {
+    make_texture(512, 512, |x, y| {
+        let dx = (x as f32 - 255.5) / 255.5;
+        let dy = (y as f32 - 255.5) / 255.5;
+        let r = (dx * dx + dy * dy).sqrt();
+        let angle = dy.atan2(dx);
+        let mut c = rgba(4, 10, 16, 255);
+        // Swirling rings and a bright vertical reality tear.
+        let rings = ((r * 22.0 - angle * 2.0).sin() * 0.5 + 0.5).powf(2.4);
+        c = blend(
+            c,
+            rgba(24, 118, 138, 255),
+            rings * (1.0 - r).max(0.0) * 0.70,
+        );
+        let tear = (1.0 - dx.abs() * 18.0).max(0.0);
+        c = blend(c, rgba(120, 238, 228, 255), tear * 0.55);
+        // Starfield speckle.
+        if hash(x, y, 2309) > 4_294_800_000 {
+            c = blend(c, rgba(196, 234, 240, 255), 0.55);
+        }
+        // Scanlines, screen bezel and corner brackets.
+        if y % 6 == 0 {
+            c = scale(c, 0.84);
+        }
+        if x < 8 || y < 8 || x >= 504 || y >= 504 {
+            c = rgba(78, 112, 118, 255);
+        }
+        if (x as i32 - 48).abs() < 3 || (y as i32 - 48).abs() < 3 {
+            c = blend(c, rgba(104, 210, 206, 255), 0.42);
+        }
+        // Low-level static bands.
+        if noise(x / 17, y / 2, 2311) > 0.90 {
+            c = blend(c, rgba(16, 34, 42, 255), 0.45);
+        }
+        c
+    })
+}
+
 fn build_glow() -> Texture2D {
     make_texture(64, 64, |x, y| {
         let dx = (x as f32 - 31.5) / 31.5;
@@ -1120,6 +1681,17 @@ pub struct Textures {
     pub engine_sign: Texture2D,
     pub reactor_warning: Texture2D,
     pub decals: Texture2D,
+    pub diesel_floor: Texture2D,
+    pub bunk_floor: Texture2D,
+    pub bunk_wall: Texture2D,
+    pub laundry_floor: Texture2D,
+    pub laundry_wall: Texture2D,
+    pub galley_floor: Texture2D,
+    pub galley_wall: Texture2D,
+    pub drive_floor: Texture2D,
+    pub diesel_signs: Texture2D,
+    pub diesel_decals: Texture2D,
+    pub reality_door: Texture2D,
     pub glow: Texture2D,
     pub vignette: Texture2D,
 }
@@ -1145,6 +1717,17 @@ impl Textures {
             engine_sign: build_engine_sign(),
             reactor_warning: build_reactor_warning(),
             decals: build_decals(),
+            diesel_floor: build_diesel_floor(),
+            bunk_floor: build_bunk_floor(),
+            bunk_wall: build_bunk_wall(),
+            laundry_floor: build_laundry_floor(),
+            laundry_wall: build_laundry_wall(),
+            galley_floor: build_galley_floor(),
+            galley_wall: build_galley_wall(),
+            drive_floor: build_drive_floor(),
+            diesel_signs: build_diesel_signs(),
+            diesel_decals: build_diesel_decals(),
+            reality_door: build_reality_door(),
             glow: build_glow(),
             vignette: build_vignette(),
         }

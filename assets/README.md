@@ -98,6 +98,32 @@ The Klingon holds a disruptor in the right hand and carries a bat'leth on its
 back; the Gorn has a two-part tail. Both share the humanoid rig in
 `src/humanoid.rs` for walking, aiming, recoil, hit flinches and head tracking.
 
+## Red Dwarf Channel 01 creatures and guards
+
+`tools/build_rd_creatures.py` and `tools/build_rd_guards.py` add the six
+Channel 01 enemies. They are single-mesh HD/LOD models with feet/base origins
+and +Z forward; the game animates the whole mesh.
+
+| Asset | Triangles | Imported vertices | Height |
+|---|---:|---:|---:|
+| `rd_polymorph_hd.obj` | 10,852 | 5,650 | 1.18 m |
+| `rd_polymorph_lod.obj` | 2,456 | 1,420 | 1.18 m |
+| `rd_gelf_hd.obj` | 12,196 | 6,468 | 2.06 m |
+| `rd_gelf_lod.obj` | 3,780 | 2,204 | 2.06 m |
+| `rd_skutter_hd.obj` | 7,532 | 5,268 | 0.77 m |
+| `rd_skutter_lod.obj` | 2,380 | 1,930 | 0.77 m |
+| `rd_simulant_hd.obj` | 21,958 | 11,441 | 2.12 m |
+| `rd_simulant_lod.obj` | 4,772 | 2,548 | 2.12 m |
+| `rd_wax_droid_hd.obj` | 14,702 | 7,663 | 1.88 m |
+| `rd_wax_droid_lod.obj` | 3,662 | 1,959 | 1.88 m |
+| `rd_inquisitor_hd.obj` | 27,838 | 14,199 | 2.70 m |
+| `rd_inquisitor_lod.obj` | 6,836 | 3,550 | 2.70 m |
+
+Materials use the `rd_*` palette mapped in `src/obj.rs`. The Inquisitor is the
+Channel 01 boss; the Simulant is ranged; Polymorph, GELF, Wax Droid and Skutter
+use close-range/melee behaviour.
+
+## Props
 ## Props
 
 `tools/build_props.py` generates six static props. Draw origins and heights are
@@ -123,6 +149,8 @@ DALEKS_NO_RENDER=1 blender --background --python tools/build_daleks.py
 KLINGON_NO_RENDER=1 blender --background --python tools/build_klingon.py
 GORN_NO_RENDER=1 blender --background --python tools/build_gorn.py
 PROPS_NO_RENDER=1 blender --background --python tools/build_props.py
+RD_CREATURES_NO_RENDER=1 blender --background --python tools/build_rd_creatures.py
+RD_GUARDS_NO_RENDER=1 blender --background --python tools/build_rd_guards.py
 ```
 
 The scripts write OBJ/MTL pairs into `assets/` and previews/reports into

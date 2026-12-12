@@ -190,12 +190,56 @@ fn prop_material(name: &str) -> Option<(Color, bool)> {
     Some((rgb8(color), emissive))
 }
 
+fn rd_material(name: &str) -> Option<(Color, bool)> {
+    let (color, emissive) = match name {
+        "rd_polymorph_body" => ((92, 58, 132), false),
+        "rd_polymorph_light" => ((150, 104, 190), false),
+        "rd_polymorph_dark" => ((44, 24, 66), false),
+        "rd_polymorph_eye" => ((120, 255, 180), true),
+        "rd_gelf_skin" => ((92, 138, 62), false),
+        "rd_gelf_skin_light" => ((132, 178, 88), false),
+        "rd_gelf_skin_dark" => ((52, 82, 38), false),
+        "rd_gelf_rag" => ((78, 62, 44), false),
+        "rd_gelf_claw" => ((218, 206, 170), false),
+        "rd_gelf_eye" => ((255, 196, 40), true),
+        "rd_gelf_acid" => ((140, 255, 60), true),
+        "rd_skutter_shell" => ((88, 96, 96), false),
+        "rd_skutter_shell_light" => ((132, 142, 140), false),
+        "rd_skutter_dark" => ((32, 38, 40), false),
+        "rd_skutter_tread" => ((24, 26, 28), false),
+        "rd_skutter_eye" => ((80, 210, 255), true),
+        "rd_skutter_warning" => ((220, 140, 32), false),
+        "rd_simulant_armour" => ((64, 58, 52), false),
+        "rd_simulant_armour_light" => ((108, 98, 86), false),
+        "rd_simulant_armour_dark" => ((28, 26, 24), false),
+        "rd_simulant_skin" => ((122, 86, 66), false),
+        "rd_simulant_metal" => ((150, 154, 158), false),
+        "rd_simulant_gun" => ((38, 38, 40), false),
+        "rd_simulant_visor" => ((255, 70, 42), true),
+        "rd_wax_body" => ((196, 176, 142), false),
+        "rd_wax_light" => ((228, 212, 178), false),
+        "rd_wax_dark" => ((142, 118, 88), false),
+        "rd_wax_suit" => ((44, 38, 42), false),
+        "rd_wax_blade" => ((170, 174, 180), false),
+        "rd_wax_eye" => ((220, 230, 255), true),
+        "rd_inquisitor_robe" => ((20, 20, 24), false),
+        "rd_inquisitor_armour" => ((48, 50, 56), false),
+        "rd_inquisitor_armour_light" => ((88, 92, 98), false),
+        "rd_inquisitor_dark" => ((10, 10, 12), false),
+        "rd_inquisitor_glow" => ((90, 255, 160), true),
+        "rd_inquisitor_staff" => ((150, 130, 80), false),
+        _ => return None,
+    };
+    Some((rgb8(color), emissive))
+}
+
 fn material_style(name: &str) -> (Color, bool) {
     let n = name.split('.').next().unwrap_or(name).to_ascii_lowercase();
     if let Some(style) = dalek_material(&n)
         .or_else(|| klingon_material(&n))
         .or_else(|| gorn_material(&n))
         .or_else(|| prop_material(&n))
+        .or_else(|| rd_material(&n))
     {
         return style;
     }
@@ -839,6 +883,216 @@ f 1 2 3
                 .collect::<Vec<_>>(),
             mesh.vertices.iter().map(|v| v.position).collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn embedded_red_dwarf_guards_fit_budget_and_bounds() {
+        struct Case {
+            name: &'static str,
+            source: &'static str,
+            tris: std::ops::RangeInclusive<usize>,
+            min: Vec3,
+            max: Vec3,
+            emissive: bool,
+        }
+        let cases = [
+            Case {
+                name: "SIMULANT HD",
+                source: include_str!("../assets/rd_simulant_hd.obj"),
+                tris: 17_000..=23_000,
+                min: vec3(-0.55, 0.0, -0.22),
+                max: vec3(0.55, 2.13, 0.86),
+                emissive: true,
+            },
+            Case {
+                name: "SIMULANT LOD",
+                source: include_str!("../assets/rd_simulant_lod.obj"),
+                tris: 4_000..=5_500,
+                min: vec3(-0.54, 0.0, -0.22),
+                max: vec3(0.54, 2.13, 0.82),
+                emissive: true,
+            },
+            Case {
+                name: "WAX DROID HD",
+                source: include_str!("../assets/rd_wax_droid_hd.obj"),
+                tris: 12_000..=17_000,
+                min: vec3(-0.33, 0.0, -0.21),
+                max: vec3(0.36, 1.89, 0.62),
+                emissive: true,
+            },
+            Case {
+                name: "WAX DROID LOD",
+                source: include_str!("../assets/rd_wax_droid_lod.obj"),
+                tris: 3_000..=4_200,
+                min: vec3(-0.33, 0.0, -0.21),
+                max: vec3(0.36, 1.89, 0.62),
+                emissive: true,
+            },
+            Case {
+                name: "INQUISITOR HD",
+                source: include_str!("../assets/rd_inquisitor_hd.obj"),
+                tris: 24_000..=31_000,
+                min: vec3(-0.69, 0.0, -0.47),
+                max: vec3(0.85, 2.71, 0.38),
+                emissive: true,
+            },
+            Case {
+                name: "INQUISITOR LOD",
+                source: include_str!("../assets/rd_inquisitor_lod.obj"),
+                tris: 6_000..=7_500,
+                min: vec3(-0.69, 0.0, -0.42),
+                max: vec3(0.85, 2.71, 0.37),
+                emissive: true,
+            },
+        ];
+        for case in cases {
+            let mesh = load_obj(case.source);
+            let tris = mesh.indices.len() / 3;
+            assert!(
+                case.tris.contains(&tris),
+                "{} has {tris} triangles, expected {:?}",
+                case.name,
+                case.tris
+            );
+            assert!(
+                mesh.vertices.len() <= u16::MAX as usize,
+                "{} exceeds u16",
+                case.name
+            );
+            let mut min = vec3(f32::INFINITY, f32::INFINITY, f32::INFINITY);
+            let mut max = vec3(f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+            for v in &mesh.vertices {
+                min = min.min(v.position);
+                max = max.max(v.position);
+            }
+            let slack = 0.02;
+            assert!(
+                (min - case.min).abs().max_element() < slack
+                    && (max - case.max).abs().max_element() < slack,
+                "{} bounds {min:?}..{max:?}, expected {:?}..{:?}",
+                case.name,
+                case.min,
+                case.max
+            );
+            if case.emissive {
+                assert!(
+                    mesh.vertices.iter().any(|v| v.normal.w > 0.5),
+                    "{} lost its emissive material",
+                    case.name
+                );
+            }
+            println!(
+                "{}: {} verts, {} tris, bounds {min:?}..{max:?}",
+                case.name,
+                mesh.vertices.len(),
+                tris
+            );
+        }
+    }
+
+    #[test]
+    fn embedded_red_dwarf_creatures_fit_budget_and_bounds() {
+        struct Case {
+            name: &'static str,
+            source: &'static str,
+            tris: std::ops::RangeInclusive<usize>,
+            min: Vec3,
+            max: Vec3,
+            emissive: bool,
+        }
+        let cases = [
+            Case {
+                name: "POLYMORPH HD",
+                source: include_str!("../assets/rd_polymorph_hd.obj"),
+                tris: 8_500..=13_000,
+                min: vec3(-0.58, 0.0, -0.47),
+                max: vec3(0.58, 1.18, 0.47),
+                emissive: true,
+            },
+            Case {
+                name: "POLYMORPH LOD",
+                source: include_str!("../assets/rd_polymorph_lod.obj"),
+                tris: 1_800..=3_200,
+                min: vec3(-0.58, 0.0, -0.46),
+                max: vec3(0.58, 1.18, 0.46),
+                emissive: true,
+            },
+            Case {
+                name: "GELF HD",
+                source: include_str!("../assets/rd_gelf_hd.obj"),
+                tris: 9_500..=15_000,
+                min: vec3(-0.50, 0.0, -0.45),
+                max: vec3(0.50, 2.07, 0.45),
+                emissive: true,
+            },
+            Case {
+                name: "GELF LOD",
+                source: include_str!("../assets/rd_gelf_lod.obj"),
+                tris: 2_800..=4_800,
+                min: vec3(-0.50, 0.0, -0.45),
+                max: vec3(0.50, 2.07, 0.45),
+                emissive: true,
+            },
+            Case {
+                name: "SKUTTER HD",
+                source: include_str!("../assets/rd_skutter_hd.obj"),
+                tris: 5_800..=9_200,
+                min: vec3(-0.41, 0.0, -0.41),
+                max: vec3(0.41, 0.78, 0.41),
+                emissive: true,
+            },
+            Case {
+                name: "SKUTTER LOD",
+                source: include_str!("../assets/rd_skutter_lod.obj"),
+                tris: 1_700..=3_000,
+                min: vec3(-0.41, 0.0, -0.40),
+                max: vec3(0.41, 0.78, 0.40),
+                emissive: true,
+            },
+        ];
+        for case in cases {
+            let mesh = load_obj(case.source);
+            let tris = mesh.indices.len() / 3;
+            assert!(
+                case.tris.contains(&tris),
+                "{} has {tris} triangles, expected {:?}",
+                case.name,
+                case.tris
+            );
+            assert!(
+                mesh.vertices.len() <= u16::MAX as usize,
+                "{} exceeds u16",
+                case.name
+            );
+            let mut min = vec3(f32::INFINITY, f32::INFINITY, f32::INFINITY);
+            let mut max = vec3(f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+            for v in &mesh.vertices {
+                min = min.min(v.position);
+                max = max.max(v.position);
+            }
+            let slack = 0.02;
+            assert!(
+                (min - case.min).abs().max_element() < slack
+                    && (max - case.max).abs().max_element() < slack,
+                "{} bounds {min:?}..{max:?}, expected {:?}..{:?}",
+                case.name,
+                case.min,
+                case.max
+            );
+            if case.emissive {
+                assert!(
+                    mesh.vertices.iter().any(|v| v.normal.w > 0.5),
+                    "{} lost its emissive material",
+                    case.name
+                );
+            }
+            println!(
+                "{}: {} verts, {} tris, bounds {min:?}..{max:?}",
+                case.name,
+                mesh.vertices.len(),
+                tris
+            );
+        }
     }
 
     #[test]

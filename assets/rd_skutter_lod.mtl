@@ -1,0 +1,51 @@
+# RD SKUTTER LOD - canonical palette for Red Dwarf Daleks
+# Kd values are the sRGB palette bytes / 255.
+
+newmtl rd_skutter_shell
+Ka 0.000 0.000 0.000
+Kd 0.439216 0.486275 0.525490
+Ks 0.280 0.280 0.280
+Ns 139.2
+d 1.000000
+illum 1
+
+newmtl rd_skutter_shell_light
+Ka 0.000 0.000 0.000
+Kd 0.674510 0.737255 0.776471
+Ks 0.280 0.280 0.280
+Ns 163.2
+d 1.000000
+illum 1
+
+newmtl rd_skutter_dark
+Ka 0.000 0.000 0.000
+Kd 0.133333 0.149020 0.172549
+Ks 0.280 0.280 0.280
+Ns 124.8
+d 1.000000
+illum 1
+
+newmtl rd_skutter_tread
+Ka 0.000 0.000 0.000
+Kd 0.109804 0.101961 0.094118
+Ks 0.100 0.100 0.100
+Ns 33.6
+d 1.000000
+illum 1
+
+newmtl rd_skutter_eye
+Ka 0.000 0.000 0.000
+Kd 0.227451 0.698039 1.000000
+Ks 0.100 0.100 0.100
+Ns 211.2
+d 1.000000
+illum 1
+Ke 0.193333 0.593333 0.850000
+
+newmtl rd_skutter_warning
+Ka 0.000 0.000 0.000
+Kd 0.933333 0.745098 0.172549
+Ks 0.100 0.100 0.100
+Ns 129.6
+d 1.000000
+illum 1

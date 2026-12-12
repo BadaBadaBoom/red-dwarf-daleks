@@ -1,0 +1,60 @@
+# RD GELF HD - canonical palette for Red Dwarf Daleks
+# Kd values are the sRGB palette bytes / 255.
+
+newmtl rd_gelf_skin
+Ka 0.000 0.000 0.000
+Kd 0.345098 0.556863 0.211765
+Ks 0.100 0.100 0.100
+Ns 96.0
+d 1.000000
+illum 1
+
+newmtl rd_gelf_skin_light
+Ka 0.000 0.000 0.000
+Kd 0.580392 0.784314 0.368627
+Ks 0.100 0.100 0.100
+Ns 110.4
+d 1.000000
+illum 1
+
+newmtl rd_gelf_skin_dark
+Ka 0.000 0.000 0.000
+Kd 0.188235 0.329412 0.141176
+Ks 0.100 0.100 0.100
+Ns 81.6
+d 1.000000
+illum 1
+
+newmtl rd_gelf_rag
+Ka 0.000 0.000 0.000
+Kd 0.305882 0.250980 0.172549
+Ks 0.100 0.100 0.100
+Ns 24.0
+d 1.000000
+illum 1
+
+newmtl rd_gelf_claw
+Ka 0.000 0.000 0.000
+Kd 0.117647 0.109804 0.094118
+Ks 0.100 0.100 0.100
+Ns 144.0
+d 1.000000
+illum 1
+
+newmtl rd_gelf_eye
+Ka 0.000 0.000 0.000
+Kd 0.768627 1.000000 0.313725
+Ks 0.100 0.100 0.100
+Ns 206.4
+d 1.000000
+illum 1
+Ke 0.576471 0.750000 0.235294
+
+newmtl rd_gelf_acid
+Ka 0.000 0.000 0.000
+Kd 0.470588 1.000000 0.188235
+Ks 0.100 0.100 0.100
+Ns 216.0
+d 1.000000
+illum 1
+Ke 0.315294 0.670000 0.126118

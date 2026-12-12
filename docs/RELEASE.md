@@ -17,6 +17,11 @@ Current version: **0.9.0** (pre-1.0).
       HD/LOD handoffs hold the target frame rate with vsync on.
 - [ ] Arena side bays, service runs, terminals and decals render without
       blocking spawns, routes or objectives.
+- [ ] Channel 01 "The Diesel Decks" starts from the menu, all three fuses and
+      the Inquisitor can be completed, the reality door ends the level, and
+      the Channel 02 thread card appears.
+- [ ] Linux audio survives an ALSA underrun or missing output device without
+      permanently silencing the game.
 - [ ] Objective bearing/distance and the world beacon point at the real
       navigation console, reactor controls or lift in every mission.
 - [ ] Stealth run verified: successful data-core slice and alarm/fail-forward path.

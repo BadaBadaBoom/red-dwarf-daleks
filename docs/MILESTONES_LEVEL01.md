@@ -6,8 +6,8 @@ campaign.
 This is the smallest complete level that proves the new structure: seven
 distinct Red Dwarf sections, a multi-room objective, a boss, and a physical
 reality-door exit carrying the thread to Star Trek. It deliberately uses the
-four existing Red Dwarf arenas plus three new rooms, and only the P0 Red Dwarf
-enemies. The other eleven levels, P1/P2 enemies, and final art for other shows
+four existing Red Dwarf arenas plus three new rooms, and the P0+P1 Red Dwarf
+enemies. The other eleven levels, P2 joke enemies and final art for other shows
 are out of scope.
 
 ## Level at a glance
@@ -22,31 +22,47 @@ are out of scope.
 | Boss | The Inquisitor |
 | Exit | Engine Room maintenance lift becomes a reality door |
 | Thread to level 2 | Inquisitor’s reality-key fragment carries a Starfleet distress call from a Tholian border station |
-| P0 enemies | Polymorph, Simulant, Inquisitor |
-| Deferred enemies | GELF, Wax Droid, Rogue Skutter, Mr. Flibble |
+| P0+P1 enemies | Polymorph, Simulant, GELF, Wax Droid, Rogue Skutter, Inquisitor |
+| Deferred enemies | Mr. Flibble hallucination |
 | Target length | 15–20 minutes |
 | Target performance | 60 FPS at 1280×720 on the 940MX with vsync; no worse than the current Cargo Bay median |
+
+## Implementation status
+
+- [x] M0 scope locked: seven sections, three-fuse hunt, P0+P1 roster, reality door.
+- [x] M1 series/section/exit framework and `LevelCleared` via victory.
+- [x] M2 seven-section Diesel Decks arena, 23.5k triangles, reachability test.
+- [x] M3 six Red Dwarf enemies: Polymorph, Simulant, GELF, Wax Droid, Rogue Skutter, Inquisitor.
+- [x] M4 fuse → Holly holdout → Inquisitor → reality-door loop; autoplay victory.
+- [x] M5 Channel 01 menu entry, channel banner, objective/exit HUD, Channel 02 thread card.
+- [x] M6 Red Dwarf room dressing, signs, holo door, enemy effects and Linux ALSA recovery.
+- [x] M7 final screenshots, docs, clean performance pass and release CI.
+
+Current verification: 75 tests pass; the fuse → Holly → Inquisitor → reality-door
+loop completes in autoplay with a victory. Four clean 1280×720 windowed uncapped
+full runs measured 42–134 FPS (medians 79–113). Fullscreen 1080p remains heavier.
+
+Vertical-slice notes: the six enemies ship as single-mesh HD/LOD models with
+whole-mesh animation rather than multi-part mimic rigs. Death/retry restarts
+Channel 01 from the Cargo Bay; the reality map and codex are deferred. The
+checklists below preserve the original full-milestone plan.
 
 ## Section graph
 
 ```text
 Cargo Bay (entry)
-   ↓
-Bunk Room (fuse 1)
-   ↓
-Observation Deck (combat)
-   ↓
-Laundry / Service Corridor (fuse 2)
-   ↓
-Galley / Curry Kitchen (fuse 3)
-   ↓
-Drive Room / Holly Hub (install fuses, holdout)
-   ↓
-Engine Room / Maintenance Lift (Inquisitor, reality door)
+   ├── Bunk Room (fuse 1) ──────────────── Galley (fuse 3)
+   └── Observation Deck ── Laundry (fuse 2) ── service hall ── Galley
+                                                                │
+                                                          Drive Room (install, holdout)
+                                                                │
+                                                          Engine Room (Inquisitor, reality door)
 ```
 
-All seven sections are connected by visible halls, doors or service passages.
-The player can backtrack, but the objective and exit are forward-driven.
+The Bunk Room has a direct doorway into the Galley. The Observation, Laundry and
+service hall form a loop back into the Galley. All seven sections are connected
+by visible halls, doors or service passages. The player can backtrack, but the
+objective and exit are forward-driven.
 
 ## Milestone summary
 
@@ -55,7 +71,7 @@ The player can backtrack, but the objective and exit are forward-driven.
 | M0 | Scope lock and level spec | Section graph, enemy list, objective, exit and thread signed off | 0.5–1 day |
 | M1 | Level/section framework | Level loads, sections have metadata, objective unlocks exit, `LevelCleared` fires | 2–3 days |
 | M2 | Seven-section Red Dwarf arena | All seven sections reachable, visually distinct, collision-safe, exit gate present | 4–6 days |
-| M3 | P0 Red Dwarf enemies | Polymorph, Simulant and Inquisitor playable with stats, LODs and boss phases | 5–8 days |
+| M3 | P0+P1 Red Dwarf enemies | All six enemies playable with stats, LODs and boss phases | 7–10 days |
 | M4 | Mission flow | Full start-to-finish objective loop, fuses, holdout, boss, exit | 2–3 days |
 | M5 | UI/UX and story handoff | Level select, channel card, objective/exit HUD, thread card | 2 days |
 | M6 | Art/audio/polish | Red Dwarf-only dressing, effects, audio, performance pass | 3–4 days |
@@ -74,7 +90,8 @@ Tasks:
 - [ ] Confirm the seven sections and their visual identities.
 - [ ] Confirm the three fuses are in Bunk Room, Laundry and Galley.
 - [ ] Confirm the Drive Room holdout and Engine Room boss/exit.
-- [ ] Confirm the P0 roster: Polymorph, Simulant, Inquisitor.
+- [ ] Confirm the P0+P1 roster: Polymorph, Simulant, GELF, Wax Droid,
+      Rogue Skutter and Inquisitor.
 - [ ] Confirm no Daleks, Klingons, Xenomorphs or other series assets appear.
 - [ ] Write the level’s one-line channel card and the Star Trek handoff line.
 - [ ] Decide placeholder vs final assets for each section.
@@ -137,9 +154,9 @@ Acceptance:
 - Collision and line-of-sight work in every doorway.
 - No cross-show labels or props remain.
 
-## M3 — P0 Red Dwarf enemies
+## M3 — Red Dwarf enemies (P0+P1)
 
-**Goal:** three complete enemies, including the boss.
+**Goal:** six complete enemies, including the boss.
 
 ### Polymorph
 
@@ -148,6 +165,27 @@ Acceptance:
 - [ ] Briefly disable the phaser or invert controls on contact.
 - [ ] Spawn in Bunk Room and Laundry.
 - [ ] Death effect: morph collapse and goo.
+
+### GELF
+
+- [ ] Blender model + LOD, lanky creature.
+- [ ] Fast melee, acid contact, climbs crates.
+- [ ] Spawn in Observation Deck and Galley.
+- [ ] Death effect: acid splash.
+
+### Wax Droid
+
+- [ ] Blender model + LOD, waxy humanoid.
+- [ ] Slow armoured melee; softens/slows when hit.
+- [ ] Spawn in Observation Deck and Drive Room approach.
+- [ ] Death effect: wax melt.
+
+### Rogue Skutter
+
+- [ ] Blender model + LOD, small robot.
+- [ ] Fast weak swarm; repairs other enemies.
+- [ ] Spawn in Bunk Room, Laundry and Engine Room.
+- [ ] Death effect: sparks and a tool arm.
 
 ### Simulant
 
@@ -167,7 +205,7 @@ Acceptance:
 
 Acceptance:
 
-- All three enemies are playable, balanced and visually distinct.
+- All six enemies are playable, balanced and visually distinct.
 - Asset contract tests pass (parts, pivots, budgets, origins).
 - Boss can be defeated and drops the thread item.
 - No non-Red Dwarf enemy spawns.
@@ -291,7 +329,7 @@ M0 ─→ M1 ─→ M2 ─→ M4 ─→ M5 ─→ M7
 ## Definition of done
 
 - Seven Red Dwarf sections, each visually distinct.
-- Three P0 enemies plus the Inquisitor boss.
+- Six Red Dwarf enemies (P0+P1), including the Inquisitor boss.
 - Multi-stage fuse objective, Drive Room holdout, boss and reality-door exit.
 - No cross-series enemies, props or decals.
 - Level intro, objective arrow, exit prompt and Star Trek thread card.

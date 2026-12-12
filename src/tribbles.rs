@@ -385,6 +385,7 @@ mod tests {
             player_spawn: vec3(0.0, 0.0, 6.0),
             nav_console: None,
             enemy_spawn_markers: Vec::new(),
+            channel: None,
         }
     }
 

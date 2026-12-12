@@ -57,6 +57,27 @@ pub struct CrateInstance {
     pub size: Vec3,
 }
 
+/// One named room in a multi-section channel arena.
+#[derive(Clone, Copy, Debug)]
+#[allow(dead_code)]
+pub struct SectionInfo {
+    pub name: &'static str,
+    pub center: Vec3,
+    /// Half extents on the XZ plane, measured from `center`.
+    pub half: Vec2,
+}
+
+/// Gameplay anchors for a multi-room channel arena. The renderer and enemy
+/// director can use these without knowing the specific level layout.
+#[derive(Clone, Debug)]
+#[allow(dead_code)]
+pub struct ChannelLayout {
+    pub sections: Vec<SectionInfo>,
+    pub fuses: [Vec3; 3],
+    pub console: Vec3,
+    pub exit: Vec3,
+}
+
 pub struct World {
     pub half_x: f32,
     pub half_z: f32,
@@ -75,6 +96,9 @@ pub struct World {
     /// Hand-placed enemy entry points for arenas that provide them. Empty for
     /// the cargo bay, which keeps using its procedural edge spawning.
     pub enemy_spawn_markers: Vec<Vec3>,
+    /// Named sections and objective anchors for multi-room channel arenas.
+    /// Single-room generators leave this as `None`.
+    pub channel: Option<ChannelLayout>,
 }
 
 impl World {
@@ -1047,6 +1071,7 @@ impl World {
             player_spawn,
             nav_console: None,
             enemy_spawn_markers: Vec::new(),
+            channel: None,
         }
     }
 
@@ -2428,6 +2453,7 @@ impl World {
             player_spawn,
             nav_console: Some(nav_console),
             enemy_spawn_markers,
+            channel: None,
         }
     }
 
@@ -3714,6 +3740,7 @@ impl World {
             player_spawn,
             nav_console: Some(vec3(8.60, 1.30, 7.40)),
             enemy_spawn_markers,
+            channel: None,
         }
     }
 
@@ -5380,7 +5407,17 @@ impl World {
             player_spawn,
             nav_console: Some(vec3(6.80, 1.30, 4.20)),
             enemy_spawn_markers,
+            channel: None,
         }
+    }
+
+    /// Build Channel 01's "Diesel Decks": seven named Red Dwarf spaces
+    /// connected by short halls and doorways inside one enclosed deck.
+    ///
+    /// This is deliberately separate from the four single-room generators so
+    /// existing modes keep their exact geometry and spawn behaviour.
+    pub fn generate_diesel_decks(textures: &Textures, rng: &mut Rng) -> Self {
+        DieselDeckBuild::build(rng).finish(textures)
     }
 
     pub fn draw(&self) {
@@ -5575,6 +5612,2749 @@ impl World {
     }
 }
 
+/// Diesel Decks outer bounds and ceiling height.
+const DIESEL_HALF_X: f32 = 30.0;
+const DIESEL_HALF_Z: f32 = 22.0;
+const DIESEL_WALL_H: f32 = 4.8;
+const DIESEL_CEILING: f32 = 4.65;
+const DIESEL_DOOR_H: f32 = 2.9;
+
+/// Canonical seven-section layout for Channel 01. Kept GPU-free so tests and
+/// gameplay code can inspect it without constructing textures.
+fn diesel_deck_channel_layout() -> ChannelLayout {
+    ChannelLayout {
+        sections: vec![
+            SectionInfo {
+                name: "Cargo Bay",
+                center: vec3(0.0, 0.0, 18.0),
+                half: vec2(8.0, 4.0),
+            },
+            SectionInfo {
+                name: "Bunk Room",
+                center: vec3(-18.0, 0.0, 12.0),
+                half: vec2(10.0, 8.0),
+            },
+            SectionInfo {
+                name: "Observation Lounge",
+                center: vec3(0.0, 0.0, 8.0),
+                half: vec2(8.0, 4.0),
+            },
+            SectionInfo {
+                name: "Laundry / Service Corridor",
+                center: vec3(18.0, 0.0, 8.0),
+                half: vec2(10.0, 6.0),
+            },
+            SectionInfo {
+                name: "Galley / Curry Kitchen",
+                center: vec3(-18.0, 0.0, -2.0),
+                half: vec2(10.0, 6.0),
+            },
+            SectionInfo {
+                name: "Drive Room / Holly Hub",
+                center: vec3(0.0, 0.0, -6.0),
+                half: vec2(8.0, 6.0),
+            },
+            SectionInfo {
+                name: "Engine Room / Reality Door",
+                center: vec3(0.0, 0.0, -16.0),
+                half: vec2(13.0, 4.0),
+            },
+        ],
+        fuses: [
+            vec3(-18.0, 0.0, 12.0),
+            vec3(18.0, 0.0, 8.0),
+            vec3(-18.0, 0.0, -2.0),
+        ],
+        console: vec3(0.0, 0.0, -6.0),
+        exit: vec3(0.0, 0.0, -20.0),
+    }
+}
+
+struct DieselDeckBuild {
+    base_floor: MeshBuilder,
+    base_wall: MeshBuilder,
+    base_ceiling: MeshBuilder,
+    cargo_floor: MeshBuilder,
+    bunk_floor: MeshBuilder,
+    bunk_wall: MeshBuilder,
+    obs_floor: MeshBuilder,
+    obs_starfield: MeshBuilder,
+    laundry_floor: MeshBuilder,
+    laundry_wall: MeshBuilder,
+    galley_floor: MeshBuilder,
+    galley_wall: MeshBuilder,
+    drive_floor: MeshBuilder,
+    engine_floor: MeshBuilder,
+    hazard: MeshBuilder,
+    signs: MeshBuilder,
+    decals: MeshBuilder,
+    reality: MeshBuilder,
+    pipe_b: MeshBuilder,
+    detail_a: MeshBuilder,
+    detail_b: MeshBuilder,
+    emissive: MeshBuilder,
+    obstacles: Vec<Aabb>,
+    glows: Vec<Glow>,
+    vents: Vec<Vec3>,
+    crates: Vec<CrateInstance>,
+    enemy_spawn_markers: Vec<Vec3>,
+}
+
+impl DieselDeckBuild {
+    fn build(rng: &mut Rng) -> Self {
+        let mut d = Self {
+            base_floor: MeshBuilder::new(),
+            base_wall: MeshBuilder::new(),
+            base_ceiling: MeshBuilder::new(),
+            cargo_floor: MeshBuilder::new(),
+            bunk_floor: MeshBuilder::new(),
+            bunk_wall: MeshBuilder::new(),
+            obs_floor: MeshBuilder::new(),
+            obs_starfield: MeshBuilder::new(),
+            laundry_floor: MeshBuilder::new(),
+            laundry_wall: MeshBuilder::new(),
+            galley_floor: MeshBuilder::new(),
+            galley_wall: MeshBuilder::new(),
+            drive_floor: MeshBuilder::new(),
+            engine_floor: MeshBuilder::new(),
+            hazard: MeshBuilder::new(),
+            signs: MeshBuilder::new(),
+            decals: MeshBuilder::new(),
+            reality: MeshBuilder::new(),
+            pipe_b: MeshBuilder::new(),
+            detail_a: MeshBuilder::new(),
+            detail_b: MeshBuilder::new(),
+            emissive: MeshBuilder::new(),
+            obstacles: Vec::new(),
+            glows: Vec::new(),
+            vents: Vec::new(),
+            crates: Vec::new(),
+            enemy_spawn_markers: vec![
+                vec3(-3.8, 0.0, 15.2),
+                vec3(3.8, 0.0, 20.8),
+                vec3(-23.0, 0.0, 7.5),
+                vec3(-12.0, 0.0, 17.0),
+                vec3(6.8, 0.0, 10.6),
+                vec3(-6.8, 0.0, 7.0),
+                vec3(23.5, 0.0, 11.5),
+                vec3(12.5, 0.0, 3.5),
+                vec3(-24.0, 0.0, 1.5),
+                vec3(-11.5, 0.0, -6.5),
+                vec3(-5.5, 0.0, -10.5),
+                vec3(5.5, 0.0, -2.5),
+                vec3(-6.9, 0.0, -13.1),
+                vec3(6.0, 0.0, -13.3),
+                vec3(-7.5, 0.0, -17.5),
+                vec3(8.0, 0.0, -19.0),
+            ],
+        };
+        d.assemble(rng);
+        d
+    }
+
+    fn finish(self, textures: &Textures) -> World {
+        let mut meshes = Vec::new();
+        meshes.push(
+            self.base_floor
+                .static_mesh(Some(textures.diesel_floor.clone())),
+        );
+        meshes.push(self.base_wall.static_mesh(Some(textures.wall.clone())));
+        meshes.push(
+            self.base_ceiling
+                .static_mesh(Some(textures.ceiling.clone())),
+        );
+        meshes.push(
+            self.cargo_floor
+                .static_mesh(Some(textures.diesel_floor.clone())),
+        );
+        meshes.push(
+            self.bunk_floor
+                .static_mesh(Some(textures.bunk_floor.clone())),
+        );
+        meshes.push(self.bunk_wall.static_mesh(Some(textures.bunk_wall.clone())));
+        meshes.push(self.obs_floor.static_mesh(Some(textures.obs_floor.clone())));
+        meshes.push(
+            self.obs_starfield
+                .static_mesh(Some(textures.obs_starfield.clone())),
+        );
+        meshes.push(
+            self.laundry_floor
+                .static_mesh(Some(textures.laundry_floor.clone())),
+        );
+        meshes.push(
+            self.laundry_wall
+                .static_mesh(Some(textures.laundry_wall.clone())),
+        );
+        meshes.push(
+            self.galley_floor
+                .static_mesh(Some(textures.galley_floor.clone())),
+        );
+        meshes.push(
+            self.galley_wall
+                .static_mesh(Some(textures.galley_wall.clone())),
+        );
+        meshes.push(
+            self.drive_floor
+                .static_mesh(Some(textures.drive_floor.clone())),
+        );
+        meshes.push(
+            self.engine_floor
+                .static_mesh(Some(textures.engine_floor.clone())),
+        );
+        meshes.push(self.hazard.static_mesh(Some(textures.hazard.clone())));
+        meshes.push(self.signs.static_mesh(Some(textures.diesel_signs.clone())));
+        meshes.push(
+            self.decals
+                .static_mesh(Some(textures.diesel_decals.clone())),
+        );
+        meshes.push(
+            self.reality
+                .static_mesh(Some(textures.reality_door.clone())),
+        );
+        meshes.push(self.pipe_b.static_mesh(Some(textures.engine_pipe.clone())));
+        meshes.push(self.detail_a.static_mesh(None));
+        meshes.push(self.detail_b.static_mesh(None));
+        meshes.push(self.emissive.static_mesh(None));
+
+        let layout = diesel_deck_channel_layout();
+        World {
+            half_x: DIESEL_HALF_X,
+            half_z: DIESEL_HALF_Z,
+            wall_h: DIESEL_WALL_H,
+            obstacles: self.obstacles,
+            meshes,
+            glows: self.glows,
+            vents: self.vents,
+            crates: self.crates,
+            player_spawn: vec3(0.0, 0.0, 18.0),
+            nav_console: Some(layout.console),
+            enemy_spawn_markers: self.enemy_spawn_markers,
+            channel: Some(layout),
+        }
+    }
+
+    #[cfg(test)]
+    fn triangles(&self) -> usize {
+        let builders: [&MeshBuilder; 22] = [
+            &self.base_floor,
+            &self.base_wall,
+            &self.base_ceiling,
+            &self.cargo_floor,
+            &self.bunk_floor,
+            &self.bunk_wall,
+            &self.obs_floor,
+            &self.obs_starfield,
+            &self.laundry_floor,
+            &self.laundry_wall,
+            &self.galley_floor,
+            &self.galley_wall,
+            &self.drive_floor,
+            &self.engine_floor,
+            &self.hazard,
+            &self.signs,
+            &self.decals,
+            &self.reality,
+            &self.pipe_b,
+            &self.detail_a,
+            &self.detail_b,
+            &self.emissive,
+        ];
+        builders.iter().map(|b| b.indices.len() / 3).sum()
+    }
+
+    fn assemble(&mut self, rng: &mut Rng) {
+        self.shell();
+        self.partitions();
+        self.room_dressing();
+        self.cargo_bay(rng);
+        self.bunk_room();
+        self.observation_lounge();
+        self.laundry_service();
+        self.galley_kitchen();
+        self.drive_room();
+        self.engine_room();
+        self.common_details();
+    }
+
+    fn shell(&mut self) {
+        // Full deck and ceiling; room-specific floor overlays sit on top.
+        floor_rect(
+            &mut self.base_floor,
+            -DIESEL_HALF_X,
+            -DIESEL_HALF_Z,
+            DIESEL_HALF_X,
+            DIESEL_HALF_Z,
+            0.0,
+            0.35,
+            pal::WHITE,
+        );
+        ceiling_rect(
+            &mut self.base_ceiling,
+            -DIESEL_HALF_X,
+            -DIESEL_HALF_Z,
+            DIESEL_HALF_X,
+            DIESEL_HALF_Z,
+            DIESEL_CEILING,
+            0.35,
+            pal::WHITE,
+        );
+
+        let uv = 0.38;
+        self.base_wall.quad(
+            [
+                vec3(-DIESEL_HALF_X, 0.0, -DIESEL_HALF_Z),
+                vec3(DIESEL_HALF_X, 0.0, -DIESEL_HALF_Z),
+                vec3(DIESEL_HALF_X, DIESEL_WALL_H, -DIESEL_HALF_Z),
+                vec3(-DIESEL_HALF_X, DIESEL_WALL_H, -DIESEL_HALF_Z),
+            ],
+            [
+                vec2(0.0, 0.0),
+                vec2(DIESEL_HALF_X * 2.0 * uv, 0.0),
+                vec2(DIESEL_HALF_X * 2.0 * uv, DIESEL_WALL_H * uv),
+                vec2(0.0, DIESEL_WALL_H * uv),
+            ],
+            pal::WHITE,
+            false,
+        );
+        self.base_wall.quad(
+            [
+                vec3(DIESEL_HALF_X, 0.0, DIESEL_HALF_Z),
+                vec3(-DIESEL_HALF_X, 0.0, DIESEL_HALF_Z),
+                vec3(-DIESEL_HALF_X, DIESEL_WALL_H, DIESEL_HALF_Z),
+                vec3(DIESEL_HALF_X, DIESEL_WALL_H, DIESEL_HALF_Z),
+            ],
+            [
+                vec2(0.0, 0.0),
+                vec2(DIESEL_HALF_X * 2.0 * uv, 0.0),
+                vec2(DIESEL_HALF_X * 2.0 * uv, DIESEL_WALL_H * uv),
+                vec2(0.0, DIESEL_WALL_H * uv),
+            ],
+            pal::WHITE,
+            false,
+        );
+        self.base_wall.quad(
+            [
+                vec3(-DIESEL_HALF_X, 0.0, DIESEL_HALF_Z),
+                vec3(-DIESEL_HALF_X, 0.0, -DIESEL_HALF_Z),
+                vec3(-DIESEL_HALF_X, DIESEL_WALL_H, -DIESEL_HALF_Z),
+                vec3(-DIESEL_HALF_X, DIESEL_WALL_H, DIESEL_HALF_Z),
+            ],
+            [
+                vec2(0.0, 0.0),
+                vec2(DIESEL_HALF_Z * 2.0 * uv, 0.0),
+                vec2(DIESEL_HALF_Z * 2.0 * uv, DIESEL_WALL_H * uv),
+                vec2(0.0, DIESEL_WALL_H * uv),
+            ],
+            pal::WHITE,
+            false,
+        );
+        self.base_wall.quad(
+            [
+                vec3(DIESEL_HALF_X, 0.0, -DIESEL_HALF_Z),
+                vec3(DIESEL_HALF_X, 0.0, DIESEL_HALF_Z),
+                vec3(DIESEL_HALF_X, DIESEL_WALL_H, DIESEL_HALF_Z),
+                vec3(DIESEL_HALF_X, DIESEL_WALL_H, -DIESEL_HALF_Z),
+            ],
+            [
+                vec2(0.0, 0.0),
+                vec2(DIESEL_HALF_Z * 2.0 * uv, 0.0),
+                vec2(DIESEL_HALF_Z * 2.0 * uv, DIESEL_WALL_H * uv),
+                vec2(0.0, DIESEL_WALL_H * uv),
+            ],
+            pal::WHITE,
+            false,
+        );
+
+        // Heavy skirting around the outer hull.
+        let skirt = Color::new(0.10, 0.10, 0.09, 1.0);
+        for (center, size) in [
+            (
+                vec3(0.0, 0.15, -DIESEL_HALF_Z + 0.22),
+                vec3(DIESEL_HALF_X * 2.0, 0.30, 0.16),
+            ),
+            (
+                vec3(0.0, 0.15, DIESEL_HALF_Z - 0.22),
+                vec3(DIESEL_HALF_X * 2.0, 0.30, 0.16),
+            ),
+            (
+                vec3(-DIESEL_HALF_X + 0.22, 0.15, 0.0),
+                vec3(0.16, 0.30, DIESEL_HALF_Z * 2.0),
+            ),
+            (
+                vec3(DIESEL_HALF_X - 0.22, 0.15, 0.0),
+                vec3(0.16, 0.30, DIESEL_HALF_Z * 2.0),
+            ),
+        ] {
+            self.detail_a.box_full(center, size, skirt);
+        }
+
+        // Sparse hull ribs keep the dock-side voids from reading as open sky.
+        for z in (-20..=20).step_by(4) {
+            self.detail_a.box_full(
+                vec3(-29.75, 2.4, z as f32),
+                vec3(0.18, 4.6, 0.30),
+                Color::new(0.13, 0.14, 0.14, 1.0),
+            );
+            self.detail_a.box_full(
+                vec3(29.75, 2.4, z as f32),
+                vec3(0.18, 4.6, 0.30),
+                Color::new(0.13, 0.14, 0.14, 1.0),
+            );
+        }
+    }
+
+    fn partitions(&mut self) {
+        let wall = Color::new(0.16, 0.17, 0.17, 1.0);
+        let w = 0.34;
+
+        // The spine walls at x=-8 and x=+8 carry most of the section doors.
+        wall_run_x(
+            &mut self.detail_a,
+            &mut self.obstacles,
+            -8.0,
+            -8.0,
+            22.0,
+            &[(-6.0, -3.0), (2.2, 3.8), (7.0, 10.0), (16.0, 19.0)],
+            DIESEL_WALL_H,
+            w,
+            wall,
+        );
+        wall_run_x(
+            &mut self.detail_a,
+            &mut self.obstacles,
+            8.0,
+            -12.0,
+            22.0,
+            &[(2.2, 3.8), (7.0, 10.0)],
+            DIESEL_WALL_H,
+            w,
+            wall,
+        );
+
+        // Room fronts and rears.
+        wall_run_z(
+            &mut self.detail_a,
+            &mut self.obstacles,
+            4.0,
+            -28.0,
+            -8.0,
+            &[(-19.0, -16.0)],
+            DIESEL_WALL_H,
+            w,
+            wall,
+        );
+        wall_run_z(
+            &mut self.detail_a,
+            &mut self.obstacles,
+            4.0,
+            -8.0,
+            8.0,
+            &[(-2.5, 2.5)],
+            DIESEL_WALL_H,
+            w,
+            wall,
+        );
+        wall_run_z(
+            &mut self.detail_a,
+            &mut self.obstacles,
+            0.0,
+            -8.0,
+            8.0,
+            &[(-2.5, 2.5)],
+            DIESEL_WALL_H,
+            w,
+            wall,
+        );
+        wall_run_z(
+            &mut self.detail_a,
+            &mut self.obstacles,
+            12.0,
+            -8.0,
+            8.0,
+            &[(-2.5, 2.5)],
+            DIESEL_WALL_H,
+            w,
+            wall,
+        );
+        wall_run_z(
+            &mut self.detail_a,
+            &mut self.obstacles,
+            14.0,
+            -8.0,
+            8.0,
+            &[(-2.5, 2.5)],
+            DIESEL_WALL_H,
+            w,
+            wall,
+        );
+        wall_run_z(
+            &mut self.detail_a,
+            &mut self.obstacles,
+            -12.0,
+            -13.0,
+            13.0,
+            &[(-8.0, 8.0)],
+            DIESEL_WALL_H,
+            w,
+            wall,
+        );
+        wall_run_z(
+            &mut self.detail_a,
+            &mut self.obstacles,
+            -8.0,
+            -28.0,
+            -8.0,
+            &[],
+            DIESEL_WALL_H,
+            w,
+            wall,
+        );
+        wall_run_z(
+            &mut self.detail_a,
+            &mut self.obstacles,
+            20.0,
+            -28.0,
+            -8.0,
+            &[],
+            DIESEL_WALL_H,
+            w,
+            wall,
+        );
+        wall_run_z(
+            &mut self.detail_a,
+            &mut self.obstacles,
+            2.0,
+            8.0,
+            28.0,
+            &[],
+            DIESEL_WALL_H,
+            w,
+            wall,
+        );
+        wall_run_z(
+            &mut self.detail_a,
+            &mut self.obstacles,
+            14.0,
+            8.0,
+            28.0,
+            &[],
+            DIESEL_WALL_H,
+            w,
+            wall,
+        );
+        wall_run_x(
+            &mut self.detail_a,
+            &mut self.obstacles,
+            -28.0,
+            -8.0,
+            20.0,
+            &[],
+            DIESEL_WALL_H,
+            w,
+            wall,
+        );
+        wall_run_x(
+            &mut self.detail_a,
+            &mut self.obstacles,
+            28.0,
+            2.0,
+            14.0,
+            &[],
+            DIESEL_WALL_H,
+            w,
+            wall,
+        );
+        wall_run_x(
+            &mut self.detail_a,
+            &mut self.obstacles,
+            -13.0,
+            -20.0,
+            -12.0,
+            &[],
+            DIESEL_WALL_H,
+            w,
+            wall,
+        );
+        wall_run_x(
+            &mut self.detail_a,
+            &mut self.obstacles,
+            13.0,
+            -20.0,
+            -12.0,
+            &[],
+            DIESEL_WALL_H,
+            w,
+            wall,
+        );
+        // Engine rear wall; the central gap is the maintenance-lift recess.
+        wall_run_z(
+            &mut self.detail_a,
+            &mut self.obstacles,
+            -20.0,
+            -13.0,
+            13.0,
+            &[(-2.7, 2.7)],
+            DIESEL_WALL_H,
+            w,
+            wall,
+        );
+
+        // Lift recess sides and back.
+        for x in [-2.7f32, 2.7] {
+            solid_box(
+                &mut self.detail_a,
+                &mut self.obstacles,
+                vec3(x, 2.4, -21.0),
+                vec3(0.24, 4.8, 2.0),
+                wall,
+            );
+        }
+        solid_box(
+            &mut self.detail_a,
+            &mut self.obstacles,
+            vec3(0.0, 2.4, -21.95),
+            vec3(5.4, 4.8, 0.30),
+            Color::new(0.10, 0.11, 0.11, 1.0),
+        );
+
+        // Door edge trims and hazard thresholds.
+        let amber = Color::new(0.95, 0.56, 0.12, 1.0);
+        let blue = Color::new(0.22, 0.64, 0.90, 1.0);
+        let sodium = Color::new(0.95, 0.52, 0.18, 1.0);
+        let yellow = Color::new(0.96, 0.78, 0.16, 1.0);
+        let orange = Color::new(0.96, 0.30, 0.08, 1.0);
+        for (x, z0, z1, accent) in [
+            (-8.0, -6.0, -3.0, amber),
+            (-8.0, 2.2, 3.8, blue),
+            (-8.0, 7.0, 10.0, sodium),
+            (-8.0, 16.0, 19.0, yellow),
+            (8.0, 2.2, 3.8, blue),
+            (8.0, 7.0, 10.0, blue),
+        ] {
+            door_trim_x(
+                &mut self.detail_a,
+                &mut self.emissive,
+                &mut self.hazard,
+                x,
+                z0,
+                z1,
+                DIESEL_DOOR_H,
+                accent,
+            );
+        }
+        for (z, x0, x1, accent) in [
+            (-12.0, -2.5, 2.5, orange),
+            (0.0, -2.5, 2.5, blue),
+            (4.0, -2.5, 2.5, blue),
+            (4.0, -19.0, -16.0, sodium),
+            (12.0, -2.5, 2.5, blue),
+            (14.0, -2.5, 2.5, yellow),
+        ] {
+            door_trim_z(
+                &mut self.detail_a,
+                &mut self.emissive,
+                &mut self.hazard,
+                z,
+                x0,
+                x1,
+                DIESEL_DOOR_H,
+                accent,
+            );
+        }
+    }
+
+    fn room_dressing(&mut self) {
+        // Floors.
+        floor_rect(
+            &mut self.cargo_floor,
+            -7.9,
+            14.1,
+            7.9,
+            21.9,
+            0.012,
+            0.45,
+            pal::WHITE,
+        );
+        floor_rect(
+            &mut self.cargo_floor,
+            -7.9,
+            12.1,
+            7.9,
+            13.9,
+            0.012,
+            0.45,
+            pal::WHITE,
+        );
+        floor_rect(
+            &mut self.cargo_floor,
+            -7.9,
+            0.1,
+            7.9,
+            3.9,
+            0.012,
+            0.45,
+            pal::WHITE,
+        );
+        floor_rect(
+            &mut self.bunk_floor,
+            -27.9,
+            4.1,
+            -8.1,
+            19.9,
+            0.012,
+            0.45,
+            pal::WHITE,
+        );
+        floor_rect(
+            &mut self.obs_floor,
+            -7.9,
+            4.1,
+            7.9,
+            11.9,
+            0.012,
+            0.45,
+            pal::WHITE,
+        );
+        floor_rect(
+            &mut self.laundry_floor,
+            8.1,
+            2.1,
+            27.9,
+            13.9,
+            0.012,
+            0.58,
+            pal::WHITE,
+        );
+        floor_rect(
+            &mut self.galley_floor,
+            -27.9,
+            -7.9,
+            -8.1,
+            3.9,
+            0.012,
+            0.58,
+            pal::WHITE,
+        );
+        floor_rect(
+            &mut self.drive_floor,
+            -7.9,
+            -11.9,
+            7.9,
+            -0.1,
+            0.012,
+            0.50,
+            pal::WHITE,
+        );
+        floor_rect(
+            &mut self.engine_floor,
+            -12.9,
+            -19.9,
+            12.9,
+            -12.1,
+            0.012,
+            0.50,
+            pal::WHITE,
+        );
+        // Maintenance lift cab floor.
+        floor_rect(
+            &mut self.engine_floor,
+            -2.6,
+            -21.9,
+            2.6,
+            -20.0,
+            0.012,
+            0.50,
+            pal::WHITE,
+        );
+
+        // Cargo hazard border and guide strips.
+        for (x0, z0, x1, z1) in [
+            (-7.8, 14.25, 7.8, 14.95),
+            (-7.8, 21.05, 7.8, 21.75),
+            (-7.8, 14.25, -7.1, 21.75),
+            (7.1, 14.25, 7.8, 21.75),
+            (-1.3, 0.12, 1.3, 0.35),
+        ] {
+            floor_rect(&mut self.hazard, x0, z0, x1, z1, 0.016, 1.6, pal::WHITE);
+        }
+        // Engine hazard apron around the reality-door threshold.
+        floor_rect(
+            &mut self.hazard,
+            -3.2,
+            -19.95,
+            3.2,
+            -19.15,
+            0.016,
+            1.8,
+            pal::WHITE,
+        );
+        floor_rect(
+            &mut self.hazard,
+            -3.2,
+            -13.0,
+            3.2,
+            -12.25,
+            0.016,
+            1.8,
+            pal::WHITE,
+        );
+
+        // Wall motifs.
+        textured_panel(
+            &mut self.bunk_wall,
+            vec3(-27.80, 1.50, 12.0),
+            std::f32::consts::FRAC_PI_2,
+            13.2,
+            2.75,
+            4.4,
+            0.9,
+            pal::WHITE,
+            false,
+        );
+        textured_panel(
+            &mut self.bunk_wall,
+            vec3(-18.0, 1.50, 19.80),
+            std::f32::consts::PI,
+            17.0,
+            2.75,
+            5.6,
+            0.9,
+            pal::WHITE,
+            false,
+        );
+        textured_panel(
+            &mut self.laundry_wall,
+            vec3(27.80, 1.55, 8.0),
+            -std::f32::consts::FRAC_PI_2,
+            9.6,
+            2.85,
+            4.8,
+            1.4,
+            pal::WHITE,
+            false,
+        );
+        textured_panel(
+            &mut self.laundry_wall,
+            vec3(18.0, 1.55, 13.80),
+            std::f32::consts::PI,
+            17.4,
+            2.85,
+            8.6,
+            1.4,
+            pal::WHITE,
+            false,
+        );
+        textured_panel(
+            &mut self.galley_wall,
+            vec3(-27.80, 1.55, -2.0),
+            std::f32::consts::FRAC_PI_2,
+            9.6,
+            2.85,
+            4.8,
+            1.4,
+            pal::WHITE,
+            false,
+        );
+        textured_panel(
+            &mut self.galley_wall,
+            vec3(-18.0, 1.55, -7.80),
+            0.0,
+            17.4,
+            2.85,
+            8.6,
+            1.4,
+            pal::WHITE,
+            false,
+        );
+        // Bunk-room wainscot cap and laundry tile cap.
+        for (center, yaw, width) in [
+            (vec3(-27.70, 2.92, 12.0), std::f32::consts::FRAC_PI_2, 13.4),
+            (vec3(-18.0, 2.92, 19.70), std::f32::consts::PI, 17.2),
+            (vec3(27.70, 2.98, 8.0), -std::f32::consts::FRAC_PI_2, 9.8),
+            (vec3(18.0, 2.98, 13.70), std::f32::consts::PI, 17.6),
+            (vec3(-27.70, 2.98, -2.0), std::f32::consts::FRAC_PI_2, 9.8),
+            (vec3(-18.0, 2.98, -7.70), 0.0, 17.6),
+        ] {
+            let rot = Quat::from_rotation_y(yaw);
+            self.detail_a.box_rot(
+                center,
+                vec3(width, 0.08, 0.08),
+                rot,
+                Color::new(0.20, 0.20, 0.18, 1.0),
+            );
+        }
+
+        // Ceiling trusses over every room, plus the connecting halls.
+        let truss = Color::new(0.10, 0.11, 0.11, 1.0);
+        for (x, z, sx) in [
+            (0.0, 15.0, 16.0),
+            (0.0, 18.5, 16.0),
+            (0.0, 21.5, 16.0),
+            (-18.0, 7.5, 20.0),
+            (-18.0, 11.5, 20.0),
+            (-18.0, 15.5, 20.0),
+            (-18.0, 19.0, 20.0),
+            (0.0, 5.5, 16.0),
+            (0.0, 8.5, 16.0),
+            (0.0, 11.3, 16.0),
+            (18.0, 4.0, 20.0),
+            (18.0, 8.0, 20.0),
+            (18.0, 12.0, 20.0),
+            (-18.0, -6.0, 20.0),
+            (-18.0, -2.0, 20.0),
+            (-18.0, 2.0, 20.0),
+            (0.0, -10.0, 16.0),
+            (0.0, -6.0, 16.0),
+            (0.0, -2.0, 16.0),
+            (0.0, -18.5, 26.0),
+            (0.0, -15.0, 26.0),
+            (0.0, 13.0, 16.0),
+            (0.0, 2.0, 16.0),
+        ] {
+            self.detail_a.box_full(
+                vec3(x, DIESEL_CEILING - 0.16, z),
+                vec3(sx, 0.20, 0.26),
+                truss,
+            );
+        }
+    }
+
+    fn cargo_bay(&mut self, rng: &mut Rng) {
+        let green = Color::new(0.20, 0.27, 0.15, 1.0);
+        let green_dark = Color::new(0.10, 0.14, 0.08, 1.0);
+        let amber = Color::new(0.95, 0.68, 0.16, 1.0);
+        let cold = Color::new(0.52, 0.74, 0.82, 1.0);
+
+        // Stacked cargo; the spawn lane down the centre stays clear.
+        place_crate(
+            &mut self.crates,
+            &mut self.obstacles,
+            vec3(-5.7, 0.0, 15.5),
+            vec3(2.1, 1.35, 1.7),
+            rng.usize(3) as u8,
+        );
+        place_crate(
+            &mut self.crates,
+            &mut self.obstacles,
+            vec3(-5.7, 1.35, 15.5),
+            vec3(1.1, 0.72, 1.0),
+            rng.usize(3) as u8,
+        );
+        place_crate(
+            &mut self.crates,
+            &mut self.obstacles,
+            vec3(5.6, 0.0, 15.5),
+            vec3(1.7, 1.12, 1.6),
+            rng.usize(3) as u8,
+        );
+        place_crate(
+            &mut self.crates,
+            &mut self.obstacles,
+            vec3(5.6, 1.12, 15.5),
+            vec3(0.9, 0.58, 0.9),
+            rng.usize(3) as u8,
+        );
+        place_crate(
+            &mut self.crates,
+            &mut self.obstacles,
+            vec3(-5.9, 0.0, 20.4),
+            vec3(1.8, 1.22, 1.4),
+            rng.usize(3) as u8,
+        );
+        place_crate(
+            &mut self.crates,
+            &mut self.obstacles,
+            vec3(5.8, 0.0, 20.4),
+            vec3(1.6, 1.8, 1.4),
+            rng.usize(3) as u8,
+        );
+
+        self.starbug_nose(vec3(0.0, 0.0, 20.9), green, green_dark, amber, cold);
+
+        // Cargo nets on the side walls.
+        add_cargo_net(
+            &mut self.detail_b,
+            vec3(-7.82, 2.35, 18.6),
+            std::f32::consts::FRAC_PI_2,
+            4.6,
+            2.5,
+            Color::new(0.20, 0.20, 0.15, 1.0),
+        );
+        add_cargo_net(
+            &mut self.detail_b,
+            vec3(7.82, 2.25, 18.0),
+            -std::f32::consts::FRAC_PI_2,
+            3.8,
+            2.2,
+            Color::new(0.20, 0.20, 0.15, 1.0),
+        );
+
+        add_work_lamp(
+            &mut self.detail_b,
+            &mut self.emissive,
+            &mut self.glows,
+            vec3(-6.6, 4.55, 16.6),
+            cold,
+            0.4,
+        );
+        add_work_lamp(
+            &mut self.detail_b,
+            &mut self.emissive,
+            &mut self.glows,
+            vec3(6.6, 4.55, 16.6),
+            cold,
+            1.4,
+        );
+        add_work_lamp(
+            &mut self.detail_b,
+            &mut self.emissive,
+            &mut self.glows,
+            vec3(-6.6, 4.55, 20.9),
+            cold,
+            2.2,
+        );
+        add_work_lamp(
+            &mut self.detail_b,
+            &mut self.emissive,
+            &mut self.glows,
+            vec3(6.6, 4.55, 20.9),
+            cold,
+            3.1,
+        );
+        // Crate-stack work lamp on a tripod.
+        self.detail_b.cylinder_between(
+            vec3(6.4, 0.0, 17.2),
+            vec3(6.4, 1.55, 17.2),
+            0.035,
+            5,
+            steel(),
+            false,
+        );
+        add_work_lamp(
+            &mut self.detail_b,
+            &mut self.emissive,
+            &mut self.glows,
+            vec3(6.4, 1.55, 17.2),
+            amber,
+            0.9,
+        );
+
+        add_barrel(
+            &mut self.detail_b,
+            &mut self.obstacles,
+            vec3(-6.9, 0.0, 18.2),
+            0.32,
+            1.06,
+            Color::new(0.25, 0.27, 0.18, 1.0),
+            amber,
+        );
+        add_tool_cart(
+            &mut self.detail_b,
+            &mut self.obstacles,
+            vec3(6.5, 0.0, 18.6),
+            0.3,
+            steel(),
+            Color::new(0.09, 0.10, 0.10, 1.0),
+            amber,
+        );
+
+        add_diesel_sign(&mut self.signs, vec3(0.0, 3.55, 14.20), 0.0, 4.2, 1.1, 0);
+        add_diesel_sign(
+            &mut self.signs,
+            vec3(0.0, 4.05, 21.82),
+            std::f32::consts::PI,
+            7.6,
+            1.2,
+            7,
+        );
+        add_decal(
+            &mut self.decals,
+            vec3(-2.4, 2.15, 21.80),
+            std::f32::consts::PI,
+            1.5,
+            0.75,
+            1,
+        );
+        add_decal(
+            &mut self.decals,
+            vec3(2.6, 2.05, 21.80),
+            std::f32::consts::PI,
+            1.0,
+            0.55,
+            0,
+        );
+        add_wall_vent(
+            &mut self.detail_b,
+            vec3(-7.10, 3.30, 21.82),
+            std::f32::consts::PI,
+            1.5,
+            0.9,
+            steel(),
+            Color::new(0.08, 0.09, 0.09, 1.0),
+        );
+        add_junction_box(
+            &mut self.detail_b,
+            &mut self.emissive,
+            vec3(7.82, 1.90, 15.0),
+            -std::f32::consts::FRAC_PI_2,
+            0.46,
+            0.62,
+            0.16,
+            steel(),
+            Color::new(0.08, 0.09, 0.09, 1.0),
+            amber,
+        );
+        add_extinguisher(
+            &mut self.detail_b,
+            vec3(-7.82, 0.0, 16.4),
+            std::f32::consts::FRAC_PI_2,
+            Color::new(0.55, 0.07, 0.04, 1.0),
+            amber,
+        );
+        self.vents.push(vec3(-3.5, 0.0, 17.3));
+        self.vents.push(vec3(5.0, 0.0, 19.7));
+        self.floor_vent(vec3(-3.5, 0.0, 17.3));
+        self.floor_vent(vec3(5.0, 0.0, 19.7));
+    }
+
+    fn bunk_room(&mut self) {
+        let frame = Color::new(0.22, 0.23, 0.20, 1.0);
+        let mattress = Color::new(0.36, 0.38, 0.29, 1.0);
+        let blanket = Color::new(0.33, 0.22, 0.15, 1.0);
+        let locker = Color::new(0.25, 0.28, 0.24, 1.0);
+        let dark = Color::new(0.09, 0.10, 0.09, 1.0);
+        let sodium = Color::new(1.0, 0.58, 0.18, 1.0);
+
+        // Three two-tier bunks down the west wall, one against the north wall.
+        for z in [6.5f32, 10.7, 14.9] {
+            self.bunk_bed(
+                vec3(-26.75, 0.0, z),
+                std::f32::consts::FRAC_PI_2,
+                frame,
+                mattress,
+                blanket,
+            );
+        }
+        self.bunk_bed(
+            vec3(-23.0, 0.0, 18.95),
+            0.0,
+            frame,
+            mattress,
+            Color::new(0.24, 0.29, 0.20, 1.0),
+        );
+
+        // Lockers and footlockers.
+        for (x, z, yaw) in [
+            (-26.2, 19.35, std::f32::consts::PI),
+            (-24.2, 19.35, std::f32::consts::PI),
+            (-12.0, 19.35, std::f32::consts::PI),
+            (-9.9, 19.35, std::f32::consts::PI),
+            (-8.42, 5.4, -std::f32::consts::FRAC_PI_2),
+            (-8.42, 12.2, -std::f32::consts::FRAC_PI_2),
+        ] {
+            add_locker(
+                &mut self.detail_b,
+                &mut self.obstacles,
+                vec3(x, 0.0, z),
+                yaw,
+                1.0,
+                0.48,
+                1.95,
+                locker,
+                dark,
+            );
+        }
+        for (x, z, yaw) in [(-24.8, 4.35, 0.0), (-22.6, 4.35, 0.0), (-15.5, 4.35, 0.0)] {
+            add_locker(
+                &mut self.detail_b,
+                &mut self.obstacles,
+                vec3(x, 0.0, z),
+                yaw,
+                1.1,
+                0.5,
+                1.3,
+                Color::new(0.22, 0.24, 0.20, 1.0),
+                dark,
+            );
+        }
+
+        // Faded posters in the gaps between bunks.
+        for (z, cell) in [(8.7f32, 0u8), (12.9, 1), (17.1, 5)] {
+            add_poster_frame(
+                &mut self.detail_b,
+                &mut self.decals,
+                vec3(-27.72, 2.55, z),
+                std::f32::consts::FRAC_PI_2,
+                0.95,
+                0.72,
+                cell,
+                dark,
+            );
+        }
+        // Bunk-room note and a saucy laundry reminder.
+        add_poster_frame(
+            &mut self.detail_b,
+            &mut self.decals,
+            vec3(-8.18, 2.55, 13.2),
+            -std::f32::consts::FRAC_PI_2,
+            1.15,
+            0.62,
+            12,
+            dark,
+        );
+
+        // Warm sodium strip lights and a hanging work lamp over the aisle.
+        for z in [6.8f32, 11.0, 15.2, 18.6] {
+            self.emissive.box_full(
+                vec3(-26.0, DIESEL_CEILING - 0.10, z),
+                vec3(3.0, 0.05, 0.18),
+                sodium,
+            );
+            self.glows.push(Glow {
+                pos: vec3(-26.0, DIESEL_CEILING - 0.22, z),
+                size: 1.1,
+                color: Color::new(1.0, 0.48, 0.12, 0.10),
+                phase: z,
+                pulse: 0.12,
+            });
+        }
+        let lamp_pos = vec3(-18.0, 3.65, 12.0);
+        self.detail_b
+            .box_full(vec3(-18.0, 4.55, 12.0), vec3(0.06, 0.22, 0.06), dark);
+        self.detail_b.cylinder_between(
+            lamp_pos + Vec3::Y * 0.18,
+            lamp_pos + Vec3::Y * 0.92,
+            0.05,
+            5,
+            dark,
+            false,
+        );
+        self.detail_b.frustum_smooth(
+            lamp_pos + Vec3::Y * 0.18,
+            0.42,
+            0.10,
+            0.18,
+            12,
+            Color::new(0.28, 0.26, 0.18, 1.0),
+            false,
+            false,
+        );
+        self.emissive.box_full(
+            lamp_pos + Vec3::Y * 0.03,
+            vec3(0.44, 0.03, 0.44),
+            Color::new(1.0, 0.72, 0.32, 1.0),
+        );
+        self.glows.push(Glow {
+            pos: lamp_pos - Vec3::Y * 0.10,
+            size: 1.35,
+            color: Color::new(1.0, 0.48, 0.14, 0.12),
+            phase: 0.5,
+            pulse: 0.10,
+        });
+
+        add_fuse_pedestal(
+            &mut self.detail_b,
+            &mut self.emissive,
+            &mut self.glows,
+            vec3(-18.0, 0.0, 12.0),
+            Color::new(1.0, 0.78, 0.28, 1.0),
+            0.4,
+        );
+        add_decal(
+            &mut self.decals,
+            vec3(-15.8, 2.20, 19.80),
+            std::f32::consts::PI,
+            1.35,
+            0.62,
+            13,
+        );
+        add_diesel_sign(
+            &mut self.signs,
+            vec3(-18.0, 3.55, 19.82),
+            std::f32::consts::PI,
+            4.2,
+            1.1,
+            1,
+        );
+        add_decal(
+            &mut self.decals,
+            vec3(-17.5, 3.25, 4.20),
+            0.0,
+            1.25,
+            0.55,
+            8,
+        );
+        add_wall_vent(
+            &mut self.detail_b,
+            vec3(-18.0, 3.30, 4.18),
+            0.0,
+            1.4,
+            0.8,
+            steel(),
+            Color::new(0.08, 0.09, 0.09, 1.0),
+        );
+        add_junction_box(
+            &mut self.detail_b,
+            &mut self.emissive,
+            vec3(-8.18, 1.90, 17.7),
+            -std::f32::consts::FRAC_PI_2,
+            0.42,
+            0.56,
+            0.15,
+            steel(),
+            dark,
+            sodium,
+        );
+        self.vents.push(vec3(-22.0, 0.0, 12.0));
+        self.floor_vent(vec3(-22.0, 0.0, 12.0));
+    }
+
+    fn observation_lounge(&mut self) {
+        let steel = steel();
+        let dark = Color::new(0.08, 0.10, 0.12, 1.0);
+        let blue = Color::new(0.18, 0.52, 0.78, 1.0);
+        let holly = Color::new(0.24, 0.68, 0.98, 1.0);
+        let bench_blue = Color::new(0.13, 0.24, 0.33, 1.0);
+
+        // Panoramic starfield window flanking the cargo vestibule arch.
+        for (cx, cz, yaw, w) in [
+            (-5.15f32, 11.80f32, std::f32::consts::PI, 4.7f32),
+            (5.15, 11.80, std::f32::consts::PI, 4.7),
+        ] {
+            textured_panel(
+                &mut self.obs_starfield,
+                vec3(cx, 2.35, cz),
+                yaw,
+                w,
+                2.3,
+                1.8,
+                0.9,
+                pal::WHITE,
+                false,
+            );
+        }
+        textured_panel(
+            &mut self.obs_starfield,
+            vec3(0.0, 3.62, 11.80),
+            std::f32::consts::PI,
+            5.0,
+            1.15,
+            2.0,
+            0.5,
+            pal::WHITE,
+            false,
+        );
+        // Angled corner lights wrap the gallery window into a shallow curve.
+        for (center, yaw) in [
+            (vec3(-7.05, 2.35, 10.85), std::f32::consts::PI * 0.75),
+            (vec3(7.05, 2.35, 10.85), std::f32::consts::PI * 1.25),
+        ] {
+            textured_panel(
+                &mut self.obs_starfield,
+                center,
+                yaw,
+                2.35,
+                2.3,
+                0.9,
+                0.9,
+                pal::WHITE,
+                false,
+            );
+        }
+        // Window frame: sill, mullions and header.
+        self.detail_b
+            .box_full(vec3(0.0, 1.12, 11.78), vec3(15.2, 0.15, 0.16), dark);
+        self.detail_b
+            .box_full(vec3(0.0, 3.55, 11.78), vec3(15.2, 0.12, 0.14), steel);
+        for x in [-7.5f32, -2.55, 2.55, 7.5] {
+            self.detail_b
+                .box_full(vec3(x, 2.35, 11.77), vec3(0.12, 2.35, 0.14), dark);
+        }
+        for x in [-6.2f32, -4.0, 4.0, 6.2] {
+            self.detail_b
+                .box_full(vec3(x, 2.35, 11.76), vec3(0.06, 2.20, 0.07), steel);
+        }
+
+        // Viewing benches facing the window.
+        for x in [-4.1f32, 4.1] {
+            add_bench(
+                &mut self.detail_b,
+                &mut self.obstacles,
+                vec3(x, 0.0, 9.65),
+                std::f32::consts::PI,
+                3.1,
+                0.60,
+                bench_blue,
+                steel,
+            );
+        }
+        add_bench(
+            &mut self.detail_b,
+            &mut self.obstacles,
+            vec3(0.0, 0.0, 4.75),
+            0.0,
+            3.8,
+            0.58,
+            Color::new(0.15, 0.27, 0.34, 1.0),
+            steel,
+        );
+
+        // Low lounge table with a gazpacho bowl and a mug.
+        let table = vec3(-2.6, 0.0, 7.0);
+        self.detail_b.cylinder_between(
+            table + Vec3::Y * 0.42,
+            table + Vec3::Y * 0.49,
+            0.78,
+            16,
+            steel,
+            false,
+        );
+        self.detail_b.cylinder_between(
+            table + Vec3::Y * 0.49,
+            table + Vec3::Y * 0.52,
+            0.74,
+            16,
+            Color::new(0.16, 0.20, 0.20, 1.0),
+            false,
+        );
+        self.detail_b
+            .cylinder_between(table, table + Vec3::Y * 0.42, 0.10, 8, dark, false);
+        self.detail_b.cylinder_between(
+            table + Vec3::Y * 0.52,
+            table + Vec3::Y * 0.62,
+            0.16,
+            12,
+            Color::new(0.55, 0.50, 0.42, 1.0),
+            false,
+        );
+        self.emissive.box_full(
+            table + vec3(0.0, 0.63, 0.0),
+            vec3(0.25, 0.02, 0.25),
+            Color::new(0.92, 0.38, 0.12, 1.0),
+        );
+        self.detail_b.cylinder_between(
+            table + vec3(0.30, 0.52, -0.18),
+            table + vec3(0.30, 0.72, -0.18),
+            0.055,
+            8,
+            Color::new(0.72, 0.68, 0.60, 1.0),
+            false,
+        );
+        self.obstacles.push(Aabb::from_center_size(
+            table + Vec3::Y * 0.4,
+            vec3(1.55, 1.0, 1.55),
+        ));
+
+        // Holly terminal in the south-west corner.
+        add_console(
+            &mut self.detail_b,
+            &mut self.emissive,
+            &mut self.obstacles,
+            &mut self.glows,
+            vec3(-5.55, 0.0, 4.90),
+            0.0,
+            1.85,
+            0.68,
+            holly,
+            blue,
+            steel,
+            dark,
+            1.7,
+        );
+        self.holly_hologram(vec3(-5.55, 1.60, 4.90), vec3(0.0, 0.0, 0.0), holly);
+
+        // Gallery light cove.
+        for (x, z) in [(-5.8f32, 5.5f32), (5.8, 5.5), (-5.8, 10.7), (5.8, 10.7)] {
+            self.emissive.box_full(
+                vec3(x, DIESEL_CEILING - 0.08, z),
+                vec3(2.4, 0.05, 0.16),
+                Color::new(0.32, 0.66, 0.92, 1.0),
+            );
+            self.glows.push(Glow {
+                pos: vec3(x, DIESEL_CEILING - 0.22, z),
+                size: 1.0,
+                color: Color::new(0.18, 0.52, 0.82, 0.09),
+                phase: x + z,
+                pulse: 0.08,
+            });
+        }
+        // Cool window spill.
+        self.glows.push(Glow {
+            pos: vec3(0.0, 2.4, 11.2),
+            size: 3.4,
+            color: Color::new(0.16, 0.40, 0.62, 0.08),
+            phase: 0.2,
+            pulse: 0.04,
+        });
+
+        add_diesel_sign(&mut self.signs, vec3(0.0, 3.55, 4.18), 0.0, 4.4, 1.1, 2);
+        add_decal(
+            &mut self.decals,
+            vec3(5.9, 1.85, 11.80),
+            std::f32::consts::PI,
+            1.15,
+            0.55,
+            4,
+        );
+        add_decal(&mut self.decals, vec3(-6.0, 2.02, 4.18), 0.0, 1.05, 0.55, 2);
+        add_wall_vent(
+            &mut self.detail_b,
+            vec3(7.82, 3.30, 5.0),
+            -std::f32::consts::FRAC_PI_2,
+            1.35,
+            0.8,
+            steel,
+            dark,
+        );
+        self.vents.push(vec3(3.6, 0.0, 7.2));
+        self.floor_vent(vec3(3.6, 0.0, 7.2));
+    }
+
+    fn laundry_service(&mut self) {
+        let steel = steel();
+        let dark = Color::new(0.07, 0.09, 0.10, 1.0);
+        let blue = Color::new(0.24, 0.62, 0.98, 1.0);
+        let machine = Color::new(0.48, 0.50, 0.47, 1.0);
+
+        // Front-loading drums along the east and north walls.
+        for z in [3.8f32, 6.0, 9.9, 12.1] {
+            self.washer(
+                vec3(27.22, 0.0, z),
+                -std::f32::consts::FRAC_PI_2,
+                machine,
+                steel,
+                dark,
+                blue,
+                0.4 + z,
+            );
+        }
+        for x in [10.6f32, 13.2] {
+            self.washer(
+                vec3(x, 0.0, 13.22),
+                std::f32::consts::PI,
+                machine,
+                steel,
+                dark,
+                blue,
+                x,
+            );
+        }
+
+        // Exposed steam pipes and drops.
+        let pipe_red = Color::new(0.40, 0.12, 0.08, 1.0);
+        for (y, z, c) in [(4.20f32, 2.85f32, pipe_red), (4.32, 13.00, blue)] {
+            self.pipe_b
+                .cylinder_between(vec3(8.2, y, z), vec3(27.8, y, z), 0.11, 8, c, false);
+            self.detail_b.cylinder_between(
+                vec3(8.2, y, z),
+                vec3(27.8, y, z),
+                0.13,
+                6,
+                Color::new(0.16, 0.16, 0.15, 1.0),
+                false,
+            );
+        }
+        for x in [9.6f32, 18.0, 26.4] {
+            self.pipe_b.cylinder_between(
+                vec3(x, 4.20, 2.85),
+                vec3(x, 3.10, 2.85),
+                0.09,
+                8,
+                pipe_red,
+                false,
+            );
+            self.detail_b.cylinder_between(
+                vec3(x, 3.18, 2.85),
+                vec3(x, 3.35, 2.85),
+                0.20,
+                8,
+                steel,
+                false,
+            );
+            // Valve wheel.
+            self.detail_b.cylinder_between(
+                vec3(x - 0.24, 3.26, 2.85),
+                vec3(x + 0.24, 3.26, 2.85),
+                0.035,
+                6,
+                blue,
+                false,
+            );
+            self.detail_b.cylinder_between(
+                vec3(x, 3.26, 3.05),
+                vec3(x, 3.26, 2.65),
+                0.035,
+                6,
+                blue,
+                false,
+            );
+        }
+        for x in [11.0f32, 22.0] {
+            self.glows.push(Glow {
+                pos: vec3(x, 3.55, 2.75),
+                size: 0.55,
+                color: Color::new(0.65, 0.82, 0.88, 0.06),
+                phase: x,
+                pulse: 0.20,
+            });
+        }
+
+        // Blue emergency beacons.
+        for (pos, yaw) in [
+            (vec3(8.18, 3.30, 4.8), std::f32::consts::FRAC_PI_2),
+            (vec3(27.82, 3.30, 7.2), -std::f32::consts::FRAC_PI_2),
+            (vec3(18.0, 3.30, 2.18), 0.0),
+        ] {
+            let rot = Quat::from_rotation_y(yaw);
+            self.detail_b.box_rot(
+                pos,
+                vec3(0.55, 0.24, 0.16),
+                rot,
+                Color::new(0.12, 0.13, 0.13, 1.0),
+            );
+            self.emissive.box_rot(
+                pos + vec3(yaw.sin(), 0.0, yaw.cos()) * 0.10,
+                vec3(0.40, 0.12, 0.04),
+                rot,
+                blue,
+            );
+            self.glows.push(Glow {
+                pos: pos + vec3(yaw.sin(), 0.0, yaw.cos()) * 0.25,
+                size: 0.8,
+                color: Color::new(0.18, 0.48, 0.95, 0.12),
+                phase: pos.x,
+                pulse: 0.35,
+            });
+        }
+
+        // Laundry baskets and a mop bucket.
+        self.laundry_basket(vec3(11.3, 0.0, 5.0), vec3(1.2, 0.55, 0.72));
+        self.laundry_basket(vec3(24.2, 0.0, 6.1), vec3(1.0, 0.50, 0.65));
+        add_barrel(
+            &mut self.detail_b,
+            &mut self.obstacles,
+            vec3(9.4, 0.0, 10.9),
+            0.28,
+            0.68,
+            Color::new(0.20, 0.28, 0.30, 1.0),
+            blue,
+        );
+
+        add_fuse_pedestal(
+            &mut self.detail_b,
+            &mut self.emissive,
+            &mut self.glows,
+            vec3(18.0, 0.0, 8.0),
+            Color::new(1.0, 0.78, 0.28, 1.0),
+            1.9,
+        );
+        add_decal(
+            &mut self.decals,
+            vec3(20.2, 2.15, 13.80),
+            std::f32::consts::PI,
+            1.30,
+            0.62,
+            14,
+        );
+        add_decal(
+            &mut self.decals,
+            vec3(26.55, 1.46, 9.9),
+            -std::f32::consts::FRAC_PI_2,
+            0.9,
+            0.45,
+            12,
+        );
+        add_diesel_sign(
+            &mut self.signs,
+            vec3(8.18, 3.55, 8.5),
+            std::f32::consts::FRAC_PI_2,
+            4.0,
+            1.1,
+            3,
+        );
+        add_decal(&mut self.decals, vec3(18.0, 2.45, 2.18), 0.0, 1.10, 0.52, 7);
+        add_junction_box(
+            &mut self.detail_b,
+            &mut self.emissive,
+            vec3(8.18, 1.85, 6.4),
+            std::f32::consts::FRAC_PI_2,
+            0.44,
+            0.60,
+            0.16,
+            steel,
+            dark,
+            blue,
+        );
+        self.vents.push(vec3(15.0, 0.0, 10.6));
+        self.floor_vent(vec3(15.0, 0.0, 10.6));
+        self.vents.push(vec3(23.0, 0.0, 4.0));
+        self.floor_vent(vec3(23.0, 0.0, 4.0));
+    }
+
+    fn galley_kitchen(&mut self) {
+        let steel = steel();
+        let dark = Color::new(0.08, 0.08, 0.07, 1.0);
+        let fire = Color::new(1.0, 0.34, 0.06, 1.0);
+        let amber = Color::new(1.0, 0.52, 0.10, 1.0);
+
+        self.galley_counter(
+            vec3(-27.10, 0.0, -2.0),
+            std::f32::consts::FRAC_PI_2,
+            9.0,
+            steel,
+            dark,
+        );
+        for (z, phase) in [(-5.4f32, 0.3f32), (-2.9, 1.2), (-0.4, 2.1), (2.0, 2.9)] {
+            self.vat(vec3(-27.05, 0.95, z), 0.43, 0.52, fire, phase);
+        }
+        // Extractor hood and hot underside.
+        self.detail_b.box_full(
+            vec3(-27.0, 3.10, -2.0),
+            vec3(1.65, 0.55, 9.2),
+            Color::new(0.20, 0.21, 0.19, 1.0),
+        );
+        self.emissive.box_full(
+            vec3(-27.0, 2.80, -2.0),
+            vec3(1.10, 0.05, 8.6),
+            Color::new(1.0, 0.26, 0.04, 1.0),
+        );
+        self.detail_b.box_full(
+            vec3(-27.0, 4.10, -2.0),
+            vec3(0.85, 1.50, 1.10),
+            Color::new(0.15, 0.16, 0.15, 1.0),
+        );
+        for z in [-5.4f32, -2.9, -0.4, 2.0] {
+            self.glows.push(Glow {
+                pos: vec3(-26.8, 2.55, z),
+                size: 1.35,
+                color: Color::new(1.0, 0.22, 0.03, 0.13),
+                phase: z,
+                pulse: 0.28,
+            });
+        }
+
+        // Preparation island, offset from the fuse anchor so the room centre
+        // stays walkable. Fuse 3 stands on its own cradle on the pass.
+        let island = vec3(-13.8, 0.0, -2.2);
+        self.detail_b.box_full(
+            island + Vec3::Y * 0.46,
+            vec3(2.05, 0.92, 0.92),
+            Color::new(0.28, 0.29, 0.27, 1.0),
+        );
+        self.detail_b
+            .box_full(island + Vec3::Y * 0.95, vec3(2.20, 0.08, 1.04), steel);
+        self.detail_b
+            .box_full(island + Vec3::Y * 0.12, vec3(2.10, 0.18, 0.98), dark);
+        for x in [-0.6f32, 0.0, 0.6] {
+            self.detail_b
+                .box_full(island + vec3(x, 0.53, 0.475), vec3(0.42, 0.05, 0.03), dark);
+        }
+        self.obstacles.push(Aabb::from_center_size(
+            island + Vec3::Y * 0.5,
+            vec3(2.20, 1.0, 1.04),
+        ));
+        self.glows.push(Glow {
+            pos: island + Vec3::Y * 1.05,
+            size: 0.85,
+            color: Color::new(1.0, 0.54, 0.12, 0.13),
+            phase: 2.4,
+            pulse: 0.24,
+        });
+        add_fuse_pedestal(
+            &mut self.detail_b,
+            &mut self.emissive,
+            &mut self.glows,
+            vec3(-18.0, 0.0, -2.0),
+            Color::new(1.0, 0.78, 0.28, 1.0),
+            2.4,
+        );
+
+        // Hanging pot rack.
+        self.detail_b
+            .box_full(vec3(-18.0, 3.35, -2.0), vec3(4.6, 0.08, 0.10), steel);
+        for (x, r) in [
+            (-20.0f32, 0.22f32),
+            (-19.0, 0.17),
+            (-17.0, 0.25),
+            (-16.0, 0.18),
+        ] {
+            self.detail_b.cylinder_between(
+                vec3(x, 3.30, -2.0),
+                vec3(x, 3.08, -2.0),
+                0.025,
+                4,
+                dark,
+                false,
+            );
+            self.detail_b.cylinder_between(
+                vec3(x, 2.84, -2.0),
+                vec3(x, 3.08, -2.0),
+                r,
+                10,
+                Color::new(0.25, 0.26, 0.24, 1.0),
+                false,
+            );
+        }
+
+        // Spice shelf and serving hatch on the south wall.
+        self.detail_b
+            .box_full(vec3(-21.0, 2.15, -7.72), vec3(7.0, 0.09, 0.32), steel);
+        for i in 0..8 {
+            let x = -24.0 + i as f32 * 0.85;
+            let c = if i % 3 == 0 {
+                Color::new(0.62, 0.26, 0.10, 1.0)
+            } else {
+                Color::new(0.34, 0.32, 0.20, 1.0)
+            };
+            self.detail_b.cylinder_between(
+                vec3(x, 2.20, -7.72),
+                vec3(x, 2.48, -7.72),
+                0.10,
+                7,
+                c,
+                false,
+            );
+        }
+        add_wall_vent(
+            &mut self.detail_b,
+            vec3(-18.0, 3.30, -7.82),
+            0.0,
+            1.5,
+            0.9,
+            steel,
+            dark,
+        );
+
+        // Firelight under the pass.
+        self.glows.push(Glow {
+            pos: island + Vec3::Y * 1.25,
+            size: 1.5,
+            color: Color::new(1.0, 0.24, 0.03, 0.10),
+            phase: 0.8,
+            pulse: 0.30,
+        });
+        add_decal(
+            &mut self.decals,
+            vec3(-15.6, 2.30, -7.80),
+            0.0,
+            1.3,
+            0.62,
+            3,
+        );
+        add_decal(
+            &mut self.decals,
+            vec3(-20.8, 2.36, -7.80),
+            0.0,
+            1.2,
+            0.55,
+            4,
+        );
+        add_decal(
+            &mut self.decals,
+            vec3(-11.8, 2.05, 3.80),
+            std::f32::consts::PI,
+            1.25,
+            0.60,
+            15,
+        );
+        add_decal(
+            &mut self.decals,
+            vec3(-17.5, 3.25, 3.80),
+            std::f32::consts::PI,
+            1.25,
+            0.55,
+            6,
+        );
+        add_diesel_sign(
+            &mut self.signs,
+            vec3(-8.18, 3.55, 0.2),
+            -std::f32::consts::FRAC_PI_2,
+            4.0,
+            1.1,
+            4,
+        );
+        add_extinguisher(
+            &mut self.detail_b,
+            vec3(-8.18, 0.0, -7.2),
+            -std::f32::consts::FRAC_PI_2,
+            Color::new(0.55, 0.07, 0.04, 1.0),
+            amber,
+        );
+        self.vents.push(vec3(-14.0, 0.0, 1.5));
+        self.floor_vent(vec3(-14.0, 0.0, 1.5));
+    }
+
+    fn drive_room(&mut self) {
+        let steel = steel();
+        let dark = Color::new(0.06, 0.08, 0.11, 1.0);
+        let holly = Color::new(0.24, 0.68, 0.98, 1.0);
+        let blue = Color::new(0.14, 0.40, 0.72, 1.0);
+
+        // Main navigation console at the canonical anchor.
+        add_console(
+            &mut self.detail_b,
+            &mut self.emissive,
+            &mut self.obstacles,
+            &mut self.glows,
+            vec3(0.0, 0.0, -6.0),
+            0.0,
+            2.90,
+            1.10,
+            holly,
+            Color::new(0.22, 0.54, 0.58, 1.0),
+            steel,
+            dark,
+            0.2,
+        );
+        self.holly_hologram(vec3(0.0, 1.74, -6.0), Vec3::ZERO, holly);
+
+        // Side stations.
+        for x in [-5.65f32, 5.65] {
+            add_console(
+                &mut self.detail_b,
+                &mut self.emissive,
+                &mut self.obstacles,
+                &mut self.glows,
+                vec3(x, 0.0, -9.10),
+                0.0,
+                1.70,
+                0.66,
+                Color::new(0.16, 0.48, 0.72, 1.0),
+                Color::new(0.28, 0.68, 0.70, 1.0),
+                steel,
+                dark,
+                1.0 + x,
+            );
+        }
+
+        // Blue tech panels and screens on the side walls.
+        for (x, z, w, yaw) in [
+            (-7.82f32, -4.2f32, 4.2f32, std::f32::consts::FRAC_PI_2),
+            (7.82, -6.2, 4.6, -std::f32::consts::FRAC_PI_2),
+            (-7.82, -9.4, 3.4, std::f32::consts::FRAC_PI_2),
+        ] {
+            let rot = Quat::from_rotation_y(yaw);
+            self.detail_a.box_rot(
+                vec3(x, 1.55, z),
+                vec3(w, 2.6, 0.10),
+                rot,
+                Color::new(0.09, 0.14, 0.19, 1.0),
+            );
+            let facing = vec3(yaw.sin(), 0.0, yaw.cos());
+            for i in 0..4 {
+                let off = (i as f32 - 1.5) * (w / 4.4);
+                self.emissive.box_rot(
+                    vec3(x, 0.80, z) + rot.mul_vec3(vec3(off, 0.0, 0.0)) + facing * 0.06,
+                    vec3(w / 6.0, 0.035, 0.02),
+                    rot,
+                    blue,
+                );
+            }
+        }
+        // Main wall display.
+        let screen_center = vec3(7.82, 2.65, -6.2);
+        self.detail_a.box_full(
+            screen_center,
+            vec3(0.12, 1.55, 3.4),
+            Color::new(0.07, 0.11, 0.15, 1.0),
+        );
+        emissive_panel(
+            &mut self.emissive,
+            screen_center - vec3(0.07, 0.0, 0.0),
+            -std::f32::consts::FRAC_PI_2,
+            3.1,
+            1.25,
+            Color::new(0.12, 0.34, 0.62, 1.0),
+        );
+
+        // Cable runs and a floor halo around the nav plinth.
+        for (z, sag) in [(-2.6f32, 0.22f32), (-7.5, 0.30), (-10.8, 0.18)] {
+            add_cable_run(
+                &mut self.detail_b,
+                vec3(-7.4, 4.28, z),
+                vec3(7.4, 4.28, z),
+                sag,
+                0.035,
+                Color::new(0.10, 0.13, 0.16, 1.0),
+            );
+        }
+        add_ring(
+            &mut self.emissive,
+            vec3(0.0, 0.025, -6.0),
+            3.15,
+            0.035,
+            28,
+            Color::new(0.20, 0.60, 0.92, 1.0),
+            true,
+        );
+        add_ring(
+            &mut self.detail_a,
+            vec3(0.0, 0.02, -6.0),
+            3.35,
+            0.06,
+            28,
+            Color::new(0.08, 0.11, 0.14, 1.0),
+            false,
+        );
+
+        // Ceiling light strips in Holly blue.
+        for z in [-3.0f32, -6.0, -9.0] {
+            self.emissive.box_full(
+                vec3(0.0, DIESEL_CEILING - 0.08, z),
+                vec3(7.0, 0.05, 0.16),
+                Color::new(0.20, 0.50, 0.78, 1.0),
+            );
+            self.glows.push(Glow {
+                pos: vec3(0.0, DIESEL_CEILING - 0.22, z),
+                size: 1.8,
+                color: Color::new(0.12, 0.40, 0.68, 0.08),
+                phase: z,
+                pulse: 0.10,
+            });
+        }
+        self.glows.push(Glow {
+            pos: vec3(0.0, 2.8, -6.0),
+            size: 2.4,
+            color: Color::new(0.20, 0.60, 0.95, 0.10),
+            phase: 0.4,
+            pulse: 0.18,
+        });
+
+        add_diesel_sign(
+            &mut self.signs,
+            vec3(-8.18, 3.55, -6.0),
+            -std::f32::consts::FRAC_PI_2,
+            4.2,
+            1.1,
+            5,
+        );
+        add_decal(
+            &mut self.decals,
+            vec3(-7.82, 2.25, -7.0),
+            std::f32::consts::FRAC_PI_2,
+            1.20,
+            0.55,
+            2,
+        );
+        add_junction_box(
+            &mut self.detail_b,
+            &mut self.emissive,
+            vec3(-7.82, 1.95, -2.1),
+            std::f32::consts::FRAC_PI_2,
+            0.46,
+            0.64,
+            0.16,
+            steel,
+            dark,
+            holly,
+        );
+        add_wall_vent(
+            &mut self.detail_b,
+            vec3(7.82, 3.35, -2.4),
+            -std::f32::consts::FRAC_PI_2,
+            1.4,
+            0.8,
+            steel,
+            dark,
+        );
+        self.vents.push(vec3(-3.0, 0.0, -9.2));
+        self.floor_vent(vec3(-3.0, 0.0, -9.2));
+    }
+
+    fn engine_room(&mut self) {
+        let steel = steel();
+        let dark = Color::new(0.06, 0.07, 0.08, 1.0);
+        let orange = Color::new(1.0, 0.30, 0.05, 1.0);
+        let amber = Color::new(1.0, 0.56, 0.10, 1.0);
+        let blue = Color::new(0.28, 0.70, 0.92, 1.0);
+
+        self.reactor(vec3(8.0, 0.0, -16.5), orange, amber);
+
+        // Maintenance lift / reality door at z=-20.
+        self.reality_door(vec3(0.0, 0.0, -20.0), steel, dark, orange, blue, amber);
+
+        // Maintenance clutter.
+        add_tool_cart(
+            &mut self.detail_b,
+            &mut self.obstacles,
+            vec3(-8.6, 0.0, -14.0),
+            -0.2,
+            steel,
+            dark,
+            amber,
+        );
+        add_cable_spool(
+            &mut self.detail_b,
+            &mut self.obstacles,
+            vec3(-10.2, 0.0, -16.6),
+            std::f32::consts::FRAC_PI_2,
+            Color::new(0.28, 0.27, 0.23, 1.0),
+            Color::new(0.24, 0.13, 0.07, 1.0),
+        );
+        add_barrel(
+            &mut self.detail_b,
+            &mut self.obstacles,
+            vec3(-9.5, 0.0, -18.2),
+            0.34,
+            1.1,
+            Color::new(0.24, 0.28, 0.22, 1.0),
+            amber,
+        );
+        add_barrel(
+            &mut self.detail_b,
+            &mut self.obstacles,
+            vec3(-10.2, 0.0, -17.2),
+            0.28,
+            0.9,
+            Color::new(0.30, 0.22, 0.15, 1.0),
+            steel,
+        );
+        place_crate(
+            &mut self.crates,
+            &mut self.obstacles,
+            vec3(11.1, 0.0, -13.4),
+            vec3(1.7, 1.4, 1.5),
+            2,
+        );
+        add_console(
+            &mut self.detail_b,
+            &mut self.emissive,
+            &mut self.obstacles,
+            &mut self.glows,
+            vec3(-4.9, 0.0, -13.1),
+            0.0,
+            1.75,
+            0.66,
+            Color::new(0.20, 0.52, 0.64, 1.0),
+            orange,
+            steel,
+            dark,
+            1.3,
+        );
+
+        // Reactor and door warning beacons.
+        for (pos, yaw, c) in [
+            (
+                vec3(-12.82, 3.30, -15.0),
+                std::f32::consts::FRAC_PI_2,
+                orange,
+            ),
+            (
+                vec3(12.82, 3.30, -17.0),
+                -std::f32::consts::FRAC_PI_2,
+                amber,
+            ),
+            (vec3(-2.9, 3.30, -12.18), std::f32::consts::PI, orange),
+            (vec3(2.9, 3.30, -12.18), std::f32::consts::PI, amber),
+        ] {
+            let rot = Quat::from_rotation_y(yaw);
+            self.detail_b
+                .box_rot(pos, vec3(0.55, 0.24, 0.16), rot, dark);
+            let facing = vec3(yaw.sin(), 0.0, yaw.cos());
+            self.emissive
+                .box_rot(pos + facing * 0.10, vec3(0.40, 0.12, 0.04), rot, c);
+            self.glows.push(Glow {
+                pos: pos + facing * 0.25,
+                size: 0.75,
+                color: Color::new(c.r, c.g, c.b, 0.12),
+                phase: pos.x + pos.z,
+                pulse: 0.32,
+            });
+        }
+
+        add_diesel_sign(
+            &mut self.signs,
+            vec3(0.0, 3.55, -12.20),
+            std::f32::consts::PI,
+            4.4,
+            1.1,
+            6,
+        );
+        add_decal(
+            &mut self.decals,
+            vec3(-5.5, 2.20, -12.20),
+            std::f32::consts::PI,
+            1.3,
+            0.6,
+            10,
+        );
+        add_wall_vent(
+            &mut self.detail_b,
+            vec3(12.82, 3.10, -15.5),
+            -std::f32::consts::FRAC_PI_2,
+            1.6,
+            0.9,
+            steel,
+            dark,
+        );
+        add_extinguisher(
+            &mut self.detail_b,
+            vec3(-12.82, 0.0, -19.2),
+            std::f32::consts::FRAC_PI_2,
+            Color::new(0.55, 0.07, 0.04, 1.0),
+            amber,
+        );
+        self.vents.push(vec3(-4.0, 0.0, -16.0));
+        self.floor_vent(vec3(-4.0, 0.0, -16.0));
+    }
+
+    fn common_details(&mut self) {
+        // Pipe runs and cable trays that stitch the whole deck together.
+        let pipe = Color::new(0.32, 0.18, 0.10, 1.0);
+        let dark = Color::new(0.08, 0.09, 0.09, 1.0);
+        for (a, b, r, c) in [
+            (vec3(-27.5, 4.25, 3.6), vec3(-8.5, 4.25, 3.6), 0.10, pipe),
+            (
+                vec3(-27.5, 4.38, 3.9),
+                vec3(-8.5, 4.38, 3.9),
+                0.06,
+                Color::new(0.20, 0.32, 0.18, 1.0),
+            ),
+            (vec3(8.5, 4.25, 0.5), vec3(27.5, 4.25, 0.5), 0.10, pipe),
+            (
+                vec3(-7.4, 4.30, -0.4),
+                vec3(7.4, 4.30, -0.4),
+                0.07,
+                Color::new(0.18, 0.30, 0.38, 1.0),
+            ),
+        ] {
+            self.pipe_b.cylinder_between(a, b, r, 8, c, false);
+            for p in [a, b] {
+                self.detail_b
+                    .box_full(p, vec3(r * 5.0, 0.12, r * 5.0), dark);
+            }
+        }
+
+        // Small wall stencils for the connecting halls.
+        add_decal(
+            &mut self.decals,
+            vec3(-7.82, 2.20, 12.9),
+            std::f32::consts::FRAC_PI_2,
+            1.0,
+            0.48,
+            0,
+        );
+        add_decal(
+            &mut self.decals,
+            vec3(7.82, 2.20, 12.9),
+            -std::f32::consts::FRAC_PI_2,
+            1.0,
+            0.48,
+            2,
+        );
+    }
+
+    fn starbug_nose(
+        &mut self,
+        base: Vec3,
+        green: Color,
+        green_dark: Color,
+        amber: Color,
+        cold: Color,
+    ) {
+        // Rounded green nose built from scaled spheres, then a dark canopy.
+        let mut hull = MeshBuilder::new();
+        hull.sphere_smooth(Vec3::ZERO, 1.0, 18, 12, green, false);
+        let mat = Mat4::from_translation(base + vec3(0.0, 2.05, 0.0))
+            * Mat4::from_scale(vec3(2.35, 1.35, 1.85));
+        self.detail_b.append(&hull, mat);
+        let mut canopy = MeshBuilder::new();
+        canopy.sphere_sector_smooth(
+            Vec3::ZERO,
+            1.0,
+            16,
+            5,
+            0.35,
+            1.55,
+            Color::new(0.08, 0.20, 0.18, 1.0),
+            false,
+        );
+        let canopy_mat = Mat4::from_translation(base + vec3(0.0, 2.30, -1.42))
+            * Mat4::from_scale(vec3(1.55, 0.72, 0.58));
+        self.detail_b.append(&canopy, canopy_mat);
+
+        // Canopy glazing, angled inward around the nose.
+        for (x, yaw, w) in [
+            (0.0f32, std::f32::consts::PI, 1.55f32),
+            (-1.10, std::f32::consts::PI - 0.38, 0.75),
+            (1.10, std::f32::consts::PI + 0.38, 0.75),
+        ] {
+            let facing = vec3(yaw.sin(), 0.0, yaw.cos());
+            emissive_panel(
+                &mut self.emissive,
+                base + vec3(x, 2.33, -1.85) + facing * 0.14,
+                yaw,
+                w,
+                0.46,
+                Color::new(0.10, 0.34, 0.34, 1.0),
+            );
+        }
+        // Brow and side trim.
+        self.detail_b
+            .box_full(base + vec3(0.0, 2.62, -1.30), vec3(2.70, 0.14, 0.18), amber);
+        for x in [-1.7f32, 1.7] {
+            self.detail_b.box_full(
+                base + vec3(x, 1.90, -0.45),
+                vec3(0.12, 0.50, 2.3),
+                green_dark,
+            );
+        }
+        // Sturdy loading cradle.
+        for z in [-1.25f32, 0.95] {
+            self.detail_b.box_full(
+                base + vec3(0.0, 0.34, z),
+                vec3(4.9, 0.22, 0.28),
+                Color::new(0.18, 0.19, 0.17, 1.0),
+            );
+            for x in [-2.05f32, 2.05] {
+                self.detail_b
+                    .box_full(base + vec3(x, 0.18, z), vec3(0.32, 0.36, 0.42), amber);
+            }
+        }
+        for x in [-1.25f32, 1.25] {
+            self.detail_b.box_full(
+                base + vec3(x, 0.58, -0.15),
+                vec3(0.18, 1.05, 3.1),
+                green_dark,
+            );
+        }
+        add_decal(
+            &mut self.decals,
+            base + vec3(2.28, 1.90, -0.55),
+            std::f32::consts::FRAC_PI_2,
+            1.65,
+            0.68,
+            1,
+        );
+        add_decal(
+            &mut self.decals,
+            base + vec3(-2.28, 1.90, -0.55),
+            -std::f32::consts::FRAC_PI_2,
+            1.10,
+            0.50,
+            0,
+        );
+        // Cold landing lamp under the nose.
+        self.emissive
+            .box_full(base + vec3(0.0, 0.72, -1.78), vec3(0.62, 0.06, 0.14), cold);
+        self.glows.push(Glow {
+            pos: base + vec3(0.0, 0.55, -1.95),
+            size: 0.9,
+            color: Color::new(0.30, 0.62, 0.72, 0.10),
+            phase: 0.8,
+            pulse: 0.20,
+        });
+        self.obstacles.push(Aabb::from_center_size(
+            base + vec3(0.0, 1.6, 0.0),
+            vec3(4.9, 3.2, 3.8),
+        ));
+    }
+
+    fn bunk_bed(&mut self, center: Vec3, yaw: f32, frame: Color, mattress: Color, blanket: Color) {
+        add_bunk_bed(
+            &mut self.detail_b,
+            &mut self.emissive,
+            &mut self.glows,
+            &mut self.obstacles,
+            center,
+            yaw,
+            frame,
+            mattress,
+            blanket,
+        );
+    }
+
+    fn washer(
+        &mut self,
+        center: Vec3,
+        yaw: f32,
+        body: Color,
+        steel: Color,
+        dark: Color,
+        glow: Color,
+        phase: f32,
+    ) {
+        add_washer(
+            &mut self.detail_b,
+            &mut self.emissive,
+            &mut self.glows,
+            &mut self.obstacles,
+            center,
+            yaw,
+            body,
+            steel,
+            dark,
+            glow,
+            phase,
+        );
+    }
+
+    fn galley_counter(&mut self, center: Vec3, yaw: f32, length: f32, steel: Color, dark: Color) {
+        add_galley_counter(
+            &mut self.detail_b,
+            &mut self.obstacles,
+            center,
+            yaw,
+            length,
+            steel,
+            dark,
+        );
+    }
+
+    fn vat(&mut self, center: Vec3, radius: f32, height: f32, fire: Color, phase: f32) {
+        add_vat(
+            &mut self.detail_b,
+            &mut self.emissive,
+            &mut self.glows,
+            center,
+            radius,
+            height,
+            fire,
+            phase,
+        );
+    }
+
+    fn laundry_basket(&mut self, center: Vec3, size: Vec3) {
+        let dark = Color::new(0.12, 0.15, 0.16, 1.0);
+        self.detail_b.box_full(
+            center + Vec3::Y * (size.y * 0.5),
+            vec3(size.x, size.y * 0.12, size.z),
+            dark,
+        );
+        for (sx, sz) in [(-1.0f32, -1.0f32), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+            self.detail_b.box_full(
+                center + vec3(sx * size.x * 0.44, size.y * 0.5, sz * size.z * 0.44),
+                vec3(0.07, size.y, 0.07),
+                Color::new(0.32, 0.34, 0.31, 1.0),
+            );
+        }
+        for i in 0..4 {
+            let p = center
+                + vec3(
+                    (i as f32 - 1.5) * 0.18,
+                    size.y * 0.62,
+                    (i % 2) as f32 * 0.12 - 0.06,
+                );
+            let c = if i % 2 == 0 {
+                Color::new(0.48, 0.18, 0.14, 1.0)
+            } else {
+                Color::new(0.22, 0.30, 0.34, 1.0)
+            };
+            self.detail_b.sphere(p, 0.15, 8, 5, c, false);
+        }
+        self.obstacles.push(Aabb::from_center_size(
+            center + Vec3::Y * (size.y * 0.5),
+            vec3(size.x, size.y, size.z),
+        ));
+    }
+
+    fn floor_vent(&mut self, p: Vec3) {
+        self.detail_b.box_full(
+            p + Vec3::Y * 0.02,
+            vec3(1.1, 0.025, 1.1),
+            Color::new(0.05, 0.06, 0.06, 1.0),
+        );
+        for i in 0..4 {
+            self.detail_b.box_full(
+                p + vec3(-0.4 + i as f32 * 0.26, 0.02, 0.0),
+                vec3(0.08, 0.02, 1.0),
+                Color::new(0.20, 0.22, 0.22, 1.0),
+            );
+        }
+    }
+
+    fn holly_hologram(&mut self, base: Vec3, offset: Vec3, color: Color) {
+        let center = base + offset + Vec3::Y * 1.32;
+        self.detail_b.cylinder_between(
+            base,
+            base + Vec3::Y * 0.12,
+            0.28,
+            10,
+            Color::new(0.09, 0.12, 0.15, 1.0),
+            false,
+        );
+        self.emissive.cylinder_between(
+            base + Vec3::Y * 0.12,
+            center - Vec3::Y * 0.52,
+            0.045,
+            8,
+            Color::new(color.r, color.g, color.b, 1.0),
+            true,
+        );
+        for (y, r) in [(0.18f32, 0.58f32), (0.36, 0.42), (0.54, 0.62)] {
+            add_ring(
+                &mut self.emissive,
+                base + Vec3::Y * (0.62 + y),
+                r,
+                0.018,
+                18,
+                color,
+                true,
+            );
+        }
+        self.emissive
+            .sphere_smooth(center + vec3(0.0, 0.10, 0.0), 0.22, 12, 8, color, true);
+        self.emissive.sphere_smooth(
+            center + vec3(0.0, 0.10, 0.0),
+            0.10,
+            8,
+            6,
+            Color::new(0.85, 0.96, 1.0, 1.0),
+            true,
+        );
+        self.glows.push(Glow {
+            pos: center,
+            size: 1.6,
+            color: Color::new(color.r, color.g, color.b, 0.13),
+            phase: base.x * 0.7 + base.z,
+            pulse: 0.24,
+        });
+    }
+
+    fn reactor(&mut self, base: Vec3, orange: Color, amber: Color) {
+        let dark = Color::new(0.07, 0.08, 0.09, 1.0);
+        let steel = steel();
+        self.detail_b
+            .cylinder_between(base, base + Vec3::Y * 0.35, 1.55, 20, dark, false);
+        self.detail_b.cylinder_between(
+            base + Vec3::Y * 0.35,
+            base + Vec3::Y * 0.55,
+            1.35,
+            20,
+            steel,
+            false,
+        );
+        self.emissive.cylinder_between(
+            base + Vec3::Y * 0.56,
+            base + Vec3::Y * 3.45,
+            0.58,
+            18,
+            orange,
+            true,
+        );
+        for y in [0.72f32, 1.42, 2.12, 2.82, 3.38] {
+            self.detail_b.cylinder_between(
+                base + Vec3::Y * y,
+                base + Vec3::Y * (y + 0.16),
+                1.14,
+                18,
+                steel,
+                false,
+            );
+            self.emissive.cylinder_between(
+                base + Vec3::Y * (y + 0.02),
+                base + Vec3::Y * (y + 0.06),
+                1.16,
+                18,
+                amber,
+                true,
+            );
+        }
+        for i in 0..4 {
+            let a = i as f32 * std::f32::consts::FRAC_PI_2 + 0.4;
+            let p = base + vec3(a.cos() * 1.10, 0.0, a.sin() * 1.10);
+            self.detail_b
+                .cylinder_between(p, p + Vec3::Y * 3.60, 0.16, 8, dark, false);
+        }
+        self.detail_b.cylinder_between(
+            base + Vec3::Y * 3.55,
+            base + Vec3::Y * 3.85,
+            1.25,
+            18,
+            steel,
+            false,
+        );
+        self.pipe_b.cylinder_between(
+            base + vec3(1.2, 3.2, 0.0),
+            base + vec3(4.6, 3.2, 0.0),
+            0.22,
+            10,
+            Color::new(0.40, 0.16, 0.08, 1.0),
+            false,
+        );
+        self.pipe_b.cylinder_between(
+            base + vec3(-1.2, 2.7, 0.0),
+            base + vec3(-4.9, 2.7, 0.0),
+            0.18,
+            10,
+            Color::new(0.24, 0.30, 0.20, 1.0),
+            false,
+        );
+        for y in [0.9f32, 1.8, 2.7] {
+            self.glows.push(Glow {
+                pos: base + Vec3::Y * y,
+                size: 2.3,
+                color: Color::new(1.0, 0.26, 0.04, 0.11),
+                phase: y * 1.7,
+                pulse: 0.30,
+            });
+        }
+        self.obstacles.push(Aabb::from_center_size(
+            base + Vec3::Y * 1.7,
+            vec3(3.4, 3.4, 3.4),
+        ));
+    }
+
+    fn reality_door(
+        &mut self,
+        base: Vec3,
+        steel: Color,
+        dark: Color,
+        red: Color,
+        blue: Color,
+        amber: Color,
+    ) {
+        let z = base.z;
+        let frame = Color::new(0.18, 0.19, 0.18, 1.0);
+        // Heavy lift frame.
+        for x in [-2.95f32, 2.95] {
+            self.detail_b
+                .box_full(vec3(x, 2.25, z + 0.08), vec3(0.45, 4.5, 0.55), frame);
+            self.detail_a.cylinder_between(
+                vec3(x, 0.15, z + 0.20),
+                vec3(x, 4.30, z + 0.20),
+                0.07,
+                6,
+                steel,
+                false,
+            );
+        }
+        self.detail_b
+            .box_full(vec3(0.0, 4.05, z + 0.08), vec3(6.35, 0.55, 0.60), frame);
+        self.detail_b
+            .box_full(vec3(0.0, 3.55, z + 0.08), vec3(5.85, 0.18, 0.62), steel);
+        // Two lift leaves with a hot seam.
+        for side in [-1.0f32, 1.0] {
+            let cx = side * 1.18;
+            self.detail_b.box_full(
+                vec3(cx, 1.68, z + 0.12),
+                vec3(2.30, 3.35, 0.18),
+                Color::new(0.15, 0.17, 0.19, 1.0),
+            );
+            self.detail_a
+                .box_full(vec3(cx, 0.28, z + 0.22), vec3(2.30, 0.30, 0.06), amber);
+            for y in [0.75f32, 1.65, 2.55] {
+                self.detail_b.box_full(
+                    vec3(cx, y, z + 0.23),
+                    vec3(2.05, 0.06, 0.03),
+                    Color::new(0.30, 0.31, 0.30, 1.0),
+                );
+            }
+            self.obstacles.push(Aabb::from_center_size(
+                vec3(cx, 1.68, z + 0.12),
+                vec3(2.30, 3.35, 0.30),
+            ));
+        }
+        self.emissive.box_full(
+            vec3(0.0, 1.70, z + 0.23),
+            vec3(0.035, 3.30, 0.03),
+            Color::new(0.40, 0.80, 0.92, 1.0),
+        );
+        // Holo-screen above the lift.
+        let screen = vec3(0.0, 4.08, z + 0.39);
+        self.detail_b
+            .box_full(vec3(0.0, 4.08, z + 0.34), vec3(4.80, 1.24, 0.10), dark);
+        textured_panel(
+            &mut self.reality,
+            screen,
+            0.0,
+            4.45,
+            0.98,
+            1.0,
+            1.0,
+            pal::WHITE,
+            true,
+        );
+        // Locked state hardware; the game beacon can brighten the release lamp.
+        self.detail_b.box_full(
+            vec3(0.0, 2.95, z + 0.26),
+            vec3(4.35, 0.26, 0.14),
+            Color::new(0.34, 0.07, 0.05, 1.0),
+        );
+        for x in [-1.35f32, 0.0, 1.35] {
+            self.emissive
+                .box_full(vec3(x, 2.95, z + 0.34), vec3(0.22, 0.12, 0.03), red);
+        }
+        self.emissive.box_full(
+            vec3(2.42, 1.25, z + 0.35),
+            vec3(0.34, 0.55, 0.04),
+            Color::new(0.10, 0.62, 0.24, 1.0),
+        );
+        self.emissive
+            .box_full(vec3(-2.42, 1.25, z + 0.35), vec3(0.26, 0.16, 0.04), blue);
+        // Central lock wheel.
+        self.detail_b.cylinder_between(
+            vec3(0.0, 1.55, z + 0.28),
+            vec3(0.0, 1.55, z + 0.44),
+            0.42,
+            16,
+            steel,
+            false,
+        );
+        for i in 0..4 {
+            let a = i as f32 * std::f32::consts::FRAC_PI_2 + 0.45;
+            self.detail_b.box_full(
+                vec3(a.cos() * 0.20, 1.55 + a.sin() * 0.20, z + 0.45),
+                vec3(0.22, 0.06, 0.05),
+                steel,
+            );
+        }
+        // Lift cage rails and top machinery.
+        for x in [-2.35f32, 2.35] {
+            self.detail_a
+                .box_full(vec3(x, 4.30, z - 1.05), vec3(0.10, 0.16, 2.4), steel);
+        }
+        self.detail_a.cylinder_between(
+            vec3(-2.9, 4.42, z - 0.4),
+            vec3(2.9, 4.42, z - 0.4),
+            0.055,
+            6,
+            steel,
+            false,
+        );
+        self.detail_a.box_full(
+            vec3(0.0, 4.45, z - 0.45),
+            vec3(1.1, 0.36, 0.55),
+            Color::new(0.12, 0.13, 0.13, 1.0),
+        );
+        // Floor guide strips and threshold glow.
+        for x in [-2.45f32, 2.45] {
+            self.emissive.box_full(
+                vec3(x, 0.03, z + 0.35),
+                vec3(0.08, 0.03, 1.2),
+                Color::new(0.24, 0.58, 0.82, 1.0),
+            );
+        }
+        self.emissive.box_full(
+            vec3(0.0, 0.025, z + 0.48),
+            vec3(4.4, 0.02, 0.10),
+            Color::new(0.26, 0.62, 0.88, 1.0),
+        );
+        self.glows.push(Glow {
+            pos: vec3(0.0, 4.05, z + 0.60),
+            size: 2.0,
+            color: Color::new(0.20, 0.62, 0.86, 0.14),
+            phase: 1.4,
+            pulse: 0.34,
+        });
+        self.glows.push(Glow {
+            pos: vec3(0.0, 2.95, z + 0.55),
+            size: 1.1,
+            color: Color::new(0.95, 0.10, 0.05, 0.12),
+            phase: 0.7,
+            pulse: 0.26,
+        });
+        add_decal(
+            &mut self.decals,
+            vec3(-4.20, 2.40, z + 0.20),
+            0.0,
+            1.15,
+            0.58,
+            11,
+        );
+    }
+}
+
 /// Slab ray/AABB test. Returns the nearest forward hit distance.
 pub fn ray_aabb(origin: Vec3, dir: Vec3, aabb: &Aabb) -> Option<f32> {
     let mut tmin = 0.0f32;
@@ -5616,6 +8396,827 @@ pub fn ray_aabb(origin: Vec3, dir: Vec3, aabb: &Aabb) -> Option<f32> {
         None
     } else {
         Some(tmin.max(0.0))
+    }
+}
+
+fn steel() -> Color {
+    Color::new(0.30, 0.31, 0.29, 1.0)
+}
+
+/// A horizontal floor quad with world-space UVs, used for the Diesel Decks
+/// room-specific floor materials.
+fn floor_rect(
+    builder: &mut MeshBuilder,
+    x0: f32,
+    z0: f32,
+    x1: f32,
+    z1: f32,
+    y: f32,
+    uv_scale: f32,
+    color: Color,
+) {
+    let u = (x1 - x0).abs() * uv_scale;
+    let v = (z1 - z0).abs() * uv_scale;
+    builder.quad(
+        [
+            vec3(x0, y, z0),
+            vec3(x0, y, z1),
+            vec3(x1, y, z1),
+            vec3(x1, y, z0),
+        ],
+        [vec2(0.0, 0.0), vec2(0.0, v), vec2(u, v), vec2(u, 0.0)],
+        color,
+        false,
+    );
+}
+
+/// A downward-facing ceiling quad with world-space UVs.
+fn ceiling_rect(
+    builder: &mut MeshBuilder,
+    x0: f32,
+    z0: f32,
+    x1: f32,
+    z1: f32,
+    y: f32,
+    uv_scale: f32,
+    color: Color,
+) {
+    let u = (x1 - x0).abs() * uv_scale;
+    let v = (z1 - z0).abs() * uv_scale;
+    builder.quad(
+        [
+            vec3(x0, y, z0),
+            vec3(x1, y, z0),
+            vec3(x1, y, z1),
+            vec3(x0, y, z1),
+        ],
+        [vec2(0.0, 0.0), vec2(u, 0.0), vec2(u, v), vec2(0.0, v)],
+        color,
+        false,
+    );
+}
+
+/// A wall-facing quad using a dedicated texture and repeat counts.
+#[allow(clippy::too_many_arguments)]
+fn textured_panel(
+    builder: &mut MeshBuilder,
+    center: Vec3,
+    yaw: f32,
+    width: f32,
+    height: f32,
+    uv_x: f32,
+    uv_y: f32,
+    color: Color,
+    emissive: bool,
+) {
+    let right = vec3(yaw.cos(), 0.0, -yaw.sin());
+    let half_w = right * (width * 0.5);
+    let half_h = Vec3::Y * (height * 0.5);
+    builder.quad(
+        [
+            center - half_w - half_h,
+            center + half_w - half_h,
+            center + half_w + half_h,
+            center - half_w + half_h,
+        ],
+        [
+            vec2(0.0, uv_y),
+            vec2(uv_x, uv_y),
+            vec2(uv_x, 0.0),
+            vec2(0.0, 0.0),
+        ],
+        color,
+        emissive,
+    );
+}
+
+/// The Diesel Decks sign sheet is a 4x2 grid of 512x256 room banners.
+fn diesel_sign_uv(cell: u8) -> [Vec2; 4] {
+    let cell = cell.min(7) as f32;
+    let u0 = (cell % 4.0) * 0.25;
+    let v0 = (cell / 4.0).floor() * 0.5;
+    let u1 = u0 + 0.25;
+    let v1 = v0 + 0.5;
+    [vec2(u0, v1), vec2(u1, v1), vec2(u1, v0), vec2(u0, v0)]
+}
+
+fn add_diesel_sign(
+    builder: &mut MeshBuilder,
+    center: Vec3,
+    yaw: f32,
+    width: f32,
+    height: f32,
+    cell: u8,
+) {
+    panel_quad(
+        builder,
+        center,
+        yaw,
+        width,
+        height,
+        diesel_sign_uv(cell),
+        pal::WHITE,
+        false,
+    );
+}
+
+/// Build a wall run along X with explicit door gaps. Wall segments collide;
+/// lintels above the doorways do not, so a 2.9 m clear opening is preserved.
+#[allow(clippy::too_many_arguments)]
+fn wall_run_x(
+    builder: &mut MeshBuilder,
+    obstacles: &mut Vec<Aabb>,
+    x: f32,
+    z0: f32,
+    z1: f32,
+    doors: &[(f32, f32)],
+    height: f32,
+    thickness: f32,
+    color: Color,
+) {
+    let mut cursor = z0;
+    for &(d0, d1) in doors {
+        let d0 = d0.clamp(z0, z1);
+        let d1 = d1.clamp(d0, z1);
+        if d0 > cursor + 0.01 {
+            solid_box(
+                builder,
+                obstacles,
+                vec3(x, height * 0.5, (cursor + d0) * 0.5),
+                vec3(thickness, height, d0 - cursor),
+                color,
+            );
+        }
+        if d1 > d0 + 0.01 && height > DIESEL_DOOR_H {
+            builder.box_full(
+                vec3(x, (DIESEL_DOOR_H + height) * 0.5, (d0 + d1) * 0.5),
+                vec3(thickness, height - DIESEL_DOOR_H, d1 - d0),
+                color,
+            );
+        }
+        cursor = cursor.max(d1);
+    }
+    if z1 > cursor + 0.01 {
+        solid_box(
+            builder,
+            obstacles,
+            vec3(x, height * 0.5, (cursor + z1) * 0.5),
+            vec3(thickness, height, z1 - cursor),
+            color,
+        );
+    }
+}
+
+/// Build a wall run along Z with explicit door gaps.
+#[allow(clippy::too_many_arguments)]
+fn wall_run_z(
+    builder: &mut MeshBuilder,
+    obstacles: &mut Vec<Aabb>,
+    z: f32,
+    x0: f32,
+    x1: f32,
+    doors: &[(f32, f32)],
+    height: f32,
+    thickness: f32,
+    color: Color,
+) {
+    let mut cursor = x0;
+    for &(d0, d1) in doors {
+        let d0 = d0.clamp(x0, x1);
+        let d1 = d1.clamp(d0, x1);
+        if d0 > cursor + 0.01 {
+            solid_box(
+                builder,
+                obstacles,
+                vec3((cursor + d0) * 0.5, height * 0.5, z),
+                vec3(d0 - cursor, height, thickness),
+                color,
+            );
+        }
+        if d1 > d0 + 0.01 && height > DIESEL_DOOR_H {
+            builder.box_full(
+                vec3((d0 + d1) * 0.5, (DIESEL_DOOR_H + height) * 0.5, z),
+                vec3(d1 - d0, height - DIESEL_DOOR_H, thickness),
+                color,
+            );
+        }
+        cursor = cursor.max(d1);
+    }
+    if x1 > cursor + 0.01 {
+        solid_box(
+            builder,
+            obstacles,
+            vec3((cursor + x1) * 0.5, height * 0.5, z),
+            vec3(x1 - cursor, height, thickness),
+            color,
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn door_trim_x(
+    detail_b: &mut MeshBuilder,
+    emissive_b: &mut MeshBuilder,
+    hazard_b: &mut MeshBuilder,
+    x: f32,
+    z0: f32,
+    z1: f32,
+    clear: f32,
+    accent: Color,
+) {
+    for z in [z0, z1] {
+        detail_b.box_full(
+            vec3(x, clear * 0.5, z),
+            vec3(0.46, clear, 0.12),
+            Color::new(0.10, 0.11, 0.11, 1.0),
+        );
+        emissive_b.box_full(
+            vec3(x, clear * 0.5 + 0.10, z),
+            vec3(0.40, 0.04, 0.05),
+            accent,
+        );
+    }
+    emissive_b.box_full(
+        vec3(x, clear - 0.06, (z0 + z1) * 0.5),
+        vec3(0.42, 0.035, 0.035),
+        accent,
+    );
+    floor_rect(hazard_b, x - 0.24, z0, x + 0.24, z1, 0.016, 1.7, pal::WHITE);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn door_trim_z(
+    detail_b: &mut MeshBuilder,
+    emissive_b: &mut MeshBuilder,
+    hazard_b: &mut MeshBuilder,
+    z: f32,
+    x0: f32,
+    x1: f32,
+    clear: f32,
+    accent: Color,
+) {
+    for x in [x0, x1] {
+        detail_b.box_full(
+            vec3(x, clear * 0.5, z),
+            vec3(0.12, clear, 0.46),
+            Color::new(0.10, 0.11, 0.11, 1.0),
+        );
+        emissive_b.box_full(
+            vec3(x, clear * 0.5 + 0.10, z),
+            vec3(0.05, 0.04, 0.40),
+            accent,
+        );
+    }
+    emissive_b.box_full(
+        vec3((x0 + x1) * 0.5, clear - 0.06, z),
+        vec3(0.035, 0.035, 0.42),
+        accent,
+    );
+    floor_rect(hazard_b, x0, z - 0.24, x1, z + 0.24, 0.016, 1.7, pal::WHITE);
+}
+
+fn place_crate(
+    crates: &mut Vec<CrateInstance>,
+    obstacles: &mut Vec<Aabb>,
+    pos: Vec3,
+    size: Vec3,
+    model: u8,
+) {
+    obstacles.push(Aabb {
+        min: vec3(pos.x - size.x * 0.5, 0.0, pos.z - size.z * 0.5),
+        max: vec3(pos.x + size.x * 0.5, pos.y + size.y, pos.z + size.z * 0.5),
+    });
+    crates.push(CrateInstance { model, pos, size });
+}
+
+fn add_fuse_pedestal(
+    detail_b: &mut MeshBuilder,
+    emissive_b: &mut MeshBuilder,
+    glows: &mut Vec<Glow>,
+    base: Vec3,
+    accent: Color,
+    phase: f32,
+) {
+    let dark = Color::new(0.08, 0.09, 0.09, 1.0);
+    detail_b.cylinder_between(
+        base + Vec3::Y * 0.01,
+        base + Vec3::Y * 0.12,
+        0.30,
+        12,
+        dark,
+        false,
+    );
+    for i in 0..3 {
+        let a = i as f32 * std::f32::consts::TAU / 3.0;
+        let p = base + vec3(a.cos() * 0.18, 0.0, a.sin() * 0.18);
+        detail_b.cylinder_between(
+            p + Vec3::Y * 0.10,
+            base + Vec3::Y * 0.80,
+            0.025,
+            5,
+            steel(),
+            false,
+        );
+    }
+    detail_b.cylinder_between(
+        base + Vec3::Y * 0.78,
+        base + Vec3::Y * 0.86,
+        0.27,
+        14,
+        Color::new(0.16, 0.17, 0.16, 1.0),
+        false,
+    );
+    emissive_b.cylinder_between(
+        base + Vec3::Y * 0.86,
+        base + Vec3::Y * 1.30,
+        0.11,
+        12,
+        accent,
+        true,
+    );
+    emissive_b.cylinder_between(
+        base + Vec3::Y * 1.02,
+        base + Vec3::Y * 1.07,
+        0.145,
+        12,
+        Color::new(1.0, 0.96, 0.76, 1.0),
+        true,
+    );
+    detail_b.cylinder_between(
+        base + Vec3::Y * 1.30,
+        base + Vec3::Y * 1.38,
+        0.17,
+        12,
+        dark,
+        false,
+    );
+    emissive_b.cylinder_between(
+        base + Vec3::Y * 0.014,
+        base + Vec3::Y * 0.032,
+        0.44,
+        24,
+        accent,
+        true,
+    );
+    glows.push(Glow {
+        pos: base + Vec3::Y * 1.10,
+        size: 0.95,
+        color: Color::new(accent.r, accent.g, accent.b, 0.12),
+        phase,
+        pulse: 0.24,
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn add_poster_frame(
+    detail_b: &mut MeshBuilder,
+    decal_b: &mut MeshBuilder,
+    center: Vec3,
+    yaw: f32,
+    width: f32,
+    height: f32,
+    cell: u8,
+    frame: Color,
+) {
+    let rot = Quat::from_rotation_y(yaw);
+    let facing = vec3(yaw.sin(), 0.0, yaw.cos());
+    detail_b.box_rot(center, vec3(width + 0.12, height + 0.12, 0.05), rot, frame);
+    add_decal(decal_b, center + facing * 0.035, yaw, width, height, cell);
+}
+
+/// A strapped cargo net panel.
+fn add_cargo_net(
+    detail_b: &mut MeshBuilder,
+    center: Vec3,
+    yaw: f32,
+    width: f32,
+    height: f32,
+    rope: Color,
+) {
+    let rot = Quat::from_rotation_y(yaw);
+    let right = vec3(yaw.cos(), 0.0, -yaw.sin());
+    for y in [-height * 0.5, height * 0.5] {
+        detail_b.box_rot(center + Vec3::Y * y, vec3(width, 0.07, 0.05), rot, rope);
+    }
+    for x in [-width * 0.5, width * 0.5] {
+        detail_b.box_rot(center + right * x, vec3(0.07, height, 0.05), rot, rope);
+    }
+    for i in 0..5 {
+        let u = (i as f32 / 4.0 - 0.5) * width * 0.92;
+        detail_b.box_rot(
+            center + right * u,
+            vec3(0.028, height * 0.94, 0.025),
+            rot,
+            rope,
+        );
+    }
+    for i in 0..4 {
+        let v = (i as f32 / 3.0 - 0.5) * height * 0.90;
+        detail_b.box_rot(
+            center + Vec3::Y * v,
+            vec3(width * 0.94, 0.028, 0.025),
+            rot,
+            rope,
+        );
+    }
+}
+
+fn add_work_lamp(
+    detail_b: &mut MeshBuilder,
+    emissive_b: &mut MeshBuilder,
+    glows: &mut Vec<Glow>,
+    pos: Vec3,
+    color: Color,
+    phase: f32,
+) {
+    detail_b.cylinder_between(pos, pos + Vec3::Y * 0.22, 0.035, 5, steel(), false);
+    detail_b.box_full(
+        pos + Vec3::Y * 0.04,
+        vec3(0.36, 0.10, 0.36),
+        Color::new(0.14, 0.15, 0.14, 1.0),
+    );
+    emissive_b.box_full(pos - Vec3::Y * 0.025, vec3(0.46, 0.025, 0.46), color);
+    glows.push(Glow {
+        pos: pos - Vec3::Y * 0.20,
+        size: 1.0,
+        color: Color::new(color.r, color.g, color.b, 0.11),
+        phase,
+        pulse: 0.14,
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn add_bench(
+    detail_b: &mut MeshBuilder,
+    obstacles: &mut Vec<Aabb>,
+    center: Vec3,
+    yaw: f32,
+    width: f32,
+    depth: f32,
+    seat: Color,
+    frame: Color,
+) {
+    let rot = Quat::from_rotation_y(yaw);
+    let facing = vec3(yaw.sin(), 0.0, yaw.cos());
+    let right = vec3(yaw.cos(), 0.0, -yaw.sin());
+    detail_b.box_rot(center + Vec3::Y * 0.45, vec3(width, 0.14, depth), rot, seat);
+    detail_b.box_rot(
+        center - facing * (depth * 0.46) + Vec3::Y * 0.79,
+        vec3(width, 0.55, 0.10),
+        rot,
+        seat,
+    );
+    for sx in [-1.0f32, 1.0] {
+        for sz in [-1.0f32, 1.0] {
+            detail_b.box_rot(
+                center
+                    + right * (sx * (width * 0.5 - 0.10))
+                    + facing * (sz * (depth * 0.5 - 0.10))
+                    + Vec3::Y * 0.22,
+                vec3(0.08, 0.44, 0.08),
+                rot,
+                frame,
+            );
+        }
+    }
+    let ex = width * 0.5 * yaw.cos().abs() + depth * 0.5 * yaw.sin().abs() + 0.04;
+    let ez = width * 0.5 * yaw.sin().abs() + depth * 0.5 * yaw.cos().abs() + 0.04;
+    obstacles.push(Aabb {
+        min: vec3(center.x - ex, 0.0, center.z - ez),
+        max: vec3(center.x + ex, 0.86, center.z + ez),
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn add_bunk_bed(
+    detail_b: &mut MeshBuilder,
+    emissive_b: &mut MeshBuilder,
+    glows: &mut Vec<Glow>,
+    obstacles: &mut Vec<Aabb>,
+    center: Vec3,
+    yaw: f32,
+    frame: Color,
+    mattress: Color,
+    blanket: Color,
+) {
+    let width = 2.20f32;
+    let depth = 0.98f32;
+    let height = 2.24f32;
+    let rot = Quat::from_rotation_y(yaw);
+    let facing = vec3(yaw.sin(), 0.0, yaw.cos());
+    let right = vec3(yaw.cos(), 0.0, -yaw.sin());
+    let p = |x: f32, y: f32, z: f32| center + right * x + Vec3::Y * y + facing * z;
+    for sx in [-1.0f32, 1.0] {
+        for sz in [-1.0f32, 1.0] {
+            detail_b.box_rot(
+                p(
+                    sx * (width * 0.5 - 0.05),
+                    height * 0.5,
+                    sz * (depth * 0.5 - 0.05),
+                ),
+                vec3(0.09, height, 0.09),
+                rot,
+                frame,
+            );
+        }
+    }
+    for sz in [-1.0f32, 1.0] {
+        for y in [0.40f32, 0.58, 1.54, 1.72] {
+            detail_b.box_rot(
+                p(0.0, y, sz * (depth * 0.5 - 0.05)),
+                vec3(width - 0.12, 0.10, 0.08),
+                rot,
+                frame,
+            );
+        }
+    }
+    for (y, b) in [(0.64f32, 0.70f32), (1.78, 1.84)] {
+        detail_b.box_rot(
+            p(0.0, y, 0.0),
+            vec3(width - 0.20, 0.16, depth - 0.14),
+            rot,
+            mattress,
+        );
+        detail_b.box_rot(
+            p(0.10, b, 0.02),
+            vec3(width - 0.42, 0.07, depth - 0.20),
+            rot,
+            blanket,
+        );
+        for hx in [-0.62f32, 0.38] {
+            detail_b.box_rot(
+                p(hx, y + 0.10, -0.10),
+                vec3(0.58, 0.10, depth - 0.34),
+                rot,
+                Color::new(0.55, 0.55, 0.47, 1.0),
+            );
+        }
+    }
+    // Guard rail above the top bunk.
+    detail_b.box_rot(
+        p(0.0, 2.03, depth * 0.5 - 0.05),
+        vec3(width - 0.30, 0.05, 0.05),
+        rot,
+        frame,
+    );
+    // Ladder at the head end.
+    for z in [-0.22f32, 0.22] {
+        detail_b.box_rot(
+            p(width * 0.5 + 0.02, 1.05, z),
+            vec3(0.055, 1.95, 0.055),
+            rot,
+            frame,
+        );
+    }
+    for i in 0..4 {
+        detail_b.box_rot(
+            p(width * 0.5 + 0.02, 0.28 + i as f32 * 0.46, 0.0),
+            vec3(0.05, 0.045, 0.48),
+            rot,
+            frame,
+        );
+    }
+    emissive_b.box_rot(
+        p(-width * 0.5 + 0.22, 2.04, 0.0),
+        vec3(0.20, 0.035, 0.10),
+        rot,
+        Color::new(1.0, 0.60, 0.22, 1.0),
+    );
+    glows.push(Glow {
+        pos: p(-width * 0.5 + 0.22, 1.92, 0.0),
+        size: 0.55,
+        color: Color::new(1.0, 0.46, 0.12, 0.08),
+        phase: center.z,
+        pulse: 0.12,
+    });
+    let ex = width * 0.5 * yaw.cos().abs() + depth * 0.5 * yaw.sin().abs() + 0.05;
+    let ez = width * 0.5 * yaw.sin().abs() + depth * 0.5 * yaw.cos().abs() + 0.05;
+    obstacles.push(Aabb {
+        min: vec3(center.x - ex, 0.0, center.z - ez),
+        max: vec3(center.x + ex, height, center.z + ez),
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn add_washer(
+    detail_b: &mut MeshBuilder,
+    emissive_b: &mut MeshBuilder,
+    glows: &mut Vec<Glow>,
+    obstacles: &mut Vec<Aabb>,
+    center: Vec3,
+    yaw: f32,
+    body: Color,
+    steel: Color,
+    dark: Color,
+    glow: Color,
+    phase: f32,
+) {
+    let rot = Quat::from_rotation_y(yaw);
+    let facing = vec3(yaw.sin(), 0.0, yaw.cos());
+    detail_b.box_rot(center + Vec3::Y * 0.68, vec3(1.05, 1.25, 0.95), rot, body);
+    detail_b.box_rot(center + Vec3::Y * 1.34, vec3(1.12, 0.08, 1.02), rot, dark);
+    detail_b.box_rot(center + Vec3::Y * 0.09, vec3(1.00, 0.16, 0.90), rot, dark);
+    let face = center + facing * 0.49 + Vec3::Y * 0.80;
+    detail_b.cylinder_between(
+        face - facing * 0.02,
+        face + facing * 0.05,
+        0.39,
+        16,
+        dark,
+        false,
+    );
+    emissive_b.cylinder_between(
+        face + facing * 0.051,
+        face + facing * 0.065,
+        0.325,
+        16,
+        glow,
+        true,
+    );
+    detail_b.cylinder_between(
+        face + facing * 0.066,
+        face + facing * 0.075,
+        0.275,
+        16,
+        Color::new(0.04, 0.09, 0.11, 1.0),
+        false,
+    );
+    for i in 0..3 {
+        let a = i as f32 * std::f32::consts::TAU / 3.0 + phase;
+        let off = vec3(a.cos() * 0.18, a.sin() * 0.18, 0.0);
+        let off = rot * off;
+        detail_b.box_rot(
+            face + facing * 0.080 + off,
+            vec3(0.36, 0.035, 0.025),
+            rot * Quat::from_rotation_z(a),
+            body,
+        );
+    }
+    // Control panel.
+    detail_b.box_rot(
+        center + facing * 0.50 + Vec3::Y * 1.20,
+        vec3(0.44, 0.20, 0.05),
+        rot,
+        dark,
+    );
+    for i in 0..3 {
+        emissive_b.box_rot(
+            center
+                + facing * 0.53
+                + Vec3::Y * 1.20
+                + rot.mul_vec3(vec3((i as f32 - 1.0) * 0.12, 0.0, 0.0)),
+            vec3(0.045, 0.045, 0.02),
+            rot,
+            if i == 1 {
+                glow
+            } else {
+                Color::new(0.35, 0.32, 0.22, 1.0)
+            },
+        );
+    }
+    detail_b.box_rot(
+        center + facing * 0.52 + Vec3::Y * 1.39,
+        vec3(0.50, 0.06, 0.28),
+        rot,
+        Color::new(0.24, 0.26, 0.24, 1.0),
+    );
+    glows.push(Glow {
+        pos: face + facing * 0.16,
+        size: 0.55,
+        color: Color::new(glow.r, glow.g, glow.b, 0.10),
+        phase,
+        pulse: 0.22,
+    });
+    let ex = 1.05 * 0.5 * yaw.cos().abs() + 0.95 * 0.5 * yaw.sin().abs() + 0.04;
+    let ez = 1.05 * 0.5 * yaw.sin().abs() + 0.95 * 0.5 * yaw.cos().abs() + 0.04;
+    obstacles.push(Aabb {
+        min: vec3(center.x - ex, 0.0, center.z - ez),
+        max: vec3(center.x + ex, 1.42, center.z + ez),
+    });
+    let _ = steel;
+}
+
+#[allow(clippy::too_many_arguments)]
+fn add_galley_counter(
+    detail_b: &mut MeshBuilder,
+    obstacles: &mut Vec<Aabb>,
+    center: Vec3,
+    yaw: f32,
+    length: f32,
+    steel: Color,
+    dark: Color,
+) {
+    let rot = Quat::from_rotation_y(yaw);
+    let facing = vec3(yaw.sin(), 0.0, yaw.cos());
+    let right = vec3(yaw.cos(), 0.0, -yaw.sin());
+    detail_b.box_rot(
+        center + Vec3::Y * 0.46,
+        vec3(length, 0.88, 0.90),
+        rot,
+        Color::new(0.18, 0.19, 0.18, 1.0),
+    );
+    detail_b.box_rot(
+        center + Vec3::Y * 0.94,
+        vec3(length + 0.14, 0.08, 1.02),
+        rot,
+        steel,
+    );
+    detail_b.box_rot(center + Vec3::Y * 0.10, vec3(length, 0.18, 0.96), rot, dark);
+    for i in 0..6 {
+        let u = (i as f32 / 5.0 - 0.5) * length * 0.92;
+        detail_b.box_rot(
+            center + facing * 0.47 + right * u + Vec3::Y * 0.58,
+            vec3(0.035, 0.50, 0.03),
+            rot,
+            dark,
+        );
+    }
+    for i in 0..3 {
+        detail_b.box_rot(
+            center + facing * 0.455 + Vec3::Y * (0.42 + i as f32 * 0.20),
+            vec3(length * 0.55, 0.035, 0.03),
+            rot,
+            Color::new(0.26, 0.27, 0.25, 1.0),
+        );
+    }
+    let ex = length * 0.5 * yaw.cos().abs() + 0.51 * yaw.sin().abs() + 0.04;
+    let ez = length * 0.5 * yaw.sin().abs() + 0.51 * yaw.cos().abs() + 0.04;
+    obstacles.push(Aabb {
+        min: vec3(center.x - ex, 0.0, center.z - ez),
+        max: vec3(center.x + ex, 1.02, center.z + ez),
+    });
+}
+
+fn add_vat(
+    detail_b: &mut MeshBuilder,
+    emissive_b: &mut MeshBuilder,
+    glows: &mut Vec<Glow>,
+    center: Vec3,
+    radius: f32,
+    height: f32,
+    fire: Color,
+    phase: f32,
+) {
+    let dark = Color::new(0.10, 0.11, 0.10, 1.0);
+    detail_b.cylinder_between(
+        center,
+        center + Vec3::Y * height,
+        radius,
+        14,
+        Color::new(0.36, 0.37, 0.34, 1.0),
+        false,
+    );
+    detail_b.cylinder_between(
+        center + Vec3::Y * (height - 0.04),
+        center + Vec3::Y * (height + 0.06),
+        radius * 1.10,
+        14,
+        dark,
+        false,
+    );
+    emissive_b.cylinder_between(
+        center + Vec3::Y * (height + 0.005),
+        center + Vec3::Y * (height + 0.02),
+        radius * 0.86,
+        14,
+        fire,
+        true,
+    );
+    for i in 0..5 {
+        let a = i as f32 * 1.7 + phase;
+        let p = center
+            + vec3(
+                a.cos() * radius * 0.42,
+                height + 0.04,
+                a.sin() * radius * 0.40,
+            );
+        emissive_b.sphere(p, 0.055 + (i % 2) as f32 * 0.02, 7, 5, fire, true);
+    }
+    glows.push(Glow {
+        pos: center + Vec3::Y * (height + 0.20),
+        size: 0.85,
+        color: Color::new(fire.r, fire.g, fire.b, 0.10),
+        phase,
+        pulse: 0.30,
+    });
+}
+
+fn add_ring(
+    builder: &mut MeshBuilder,
+    center: Vec3,
+    radius: f32,
+    tube: f32,
+    segments: usize,
+    color: Color,
+    emissive: bool,
+) {
+    let segments = segments.max(6);
+    for i in 0..segments {
+        let a0 = i as f32 / segments as f32 * std::f32::consts::TAU;
+        let a1 = (i + 1) as f32 / segments as f32 * std::f32::consts::TAU;
+        let p0 = center + vec3(a0.cos() * radius, 0.0, a0.sin() * radius);
+        let p1 = center + vec3(a1.cos() * radius, 0.0, a1.sin() * radius);
+        builder.cylinder_between(p0, p1, tube, 4, color, emissive);
     }
 }
 
@@ -6256,5 +9857,157 @@ mod tests {
         let hit = ray_aabb(vec3(0.0, 1.0, 0.0), Vec3::Z, &aabb).unwrap();
         assert!((hit - 4.0).abs() < 1e-5);
         assert!(ray_aabb(vec3(0.0, 1.0, 0.0), Vec3::NEG_Z, &aabb).is_none());
+    }
+
+    #[test]
+    fn diesel_decks_layout_has_seven_sections_and_anchors() {
+        let layout = diesel_deck_channel_layout();
+        assert_eq!(layout.sections.len(), 7);
+        let expected = [
+            ("Cargo Bay", vec3(0.0, 0.0, 18.0)),
+            ("Bunk Room", vec3(-18.0, 0.0, 12.0)),
+            ("Observation Lounge", vec3(0.0, 0.0, 8.0)),
+            ("Laundry / Service Corridor", vec3(18.0, 0.0, 8.0)),
+            ("Galley / Curry Kitchen", vec3(-18.0, 0.0, -2.0)),
+            ("Drive Room / Holly Hub", vec3(0.0, 0.0, -6.0)),
+            ("Engine Room / Reality Door", vec3(0.0, 0.0, -16.0)),
+        ];
+        for (section, (name, center)) in layout.sections.iter().zip(expected) {
+            assert_eq!(section.name, name);
+            assert_eq!(section.center, center);
+            assert!(section.half.x > 0.0 && section.half.y > 0.0);
+        }
+        assert_eq!(
+            layout.fuses,
+            [
+                vec3(-18.0, 0.0, 12.0),
+                vec3(18.0, 0.0, 8.0),
+                vec3(-18.0, 0.0, -2.0),
+            ]
+        );
+        assert_eq!(layout.console, vec3(0.0, 0.0, -6.0));
+        assert_eq!(layout.exit, vec3(0.0, 0.0, -20.0));
+        let mut rng = Rng::new(0xD1E5_E1);
+        let build = DieselDeckBuild::build(&mut rng);
+        for marker in &build.enemy_spawn_markers {
+            assert!(
+                !build
+                    .obstacles
+                    .iter()
+                    .any(|a| a.circle_overlap_xz(*marker, 0.70)),
+                "enemy marker is blocked: {marker:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn diesel_decks_geometry_budget_and_reachability() {
+        use std::collections::VecDeque;
+
+        let mut rng = Rng::new(0xD1E5_E1);
+        let build = DieselDeckBuild::build(&mut rng);
+        let tris = build.triangles();
+        println!("DIESEL DECKS: {tris} triangles");
+        assert!(
+            tris < 30_000,
+            "Diesel Decks are over the triangle budget: {tris}"
+        );
+
+        let layout = diesel_deck_channel_layout();
+        // The spawn must be clear; the Drive Room centre is deliberately the
+        // nav-console footprint, so section centres are checked by the flood
+        // fill below rather than by a stand-on-point test.
+        let spawn = vec3(0.0, 0.0, 18.0);
+        assert!(
+            !build
+                .obstacles
+                .iter()
+                .any(|a| a.circle_overlap_xz(spawn, 0.36)),
+            "Cargo Bay spawn is blocked"
+        );
+        // Bunk <-> Galley is now a direct north-south doorway at x=-18, z=4.
+        // Sample the straight line so a prop can never silently pinch it shut.
+        for step in 0..=40 {
+            let z = 8.5 - step as f32 * 0.25;
+            let p = vec3(-18.0, 0.0, z);
+            assert!(
+                !build.obstacles.iter().any(|a| a.circle_overlap_xz(p, 0.36)),
+                "Bunk-to-Galley straight route pinched at {p:?}"
+            );
+        }
+
+        // Coarse 0.5 m flood fill through the collision footprint. This is
+        // GPU-free and catches sealed doorways or props across a doorway.
+        let step = 0.5f32;
+        let x0 = -29.5f32;
+        let z0 = -21.5f32;
+        let nx = ((29.5 - x0) / step) as usize + 1;
+        let nz = ((21.5 - z0) / step) as usize + 1;
+        let idx = |ix: usize, iz: usize| iz * nx + ix;
+        let pos = |ix: usize, iz: usize| vec3(x0 + ix as f32 * step, 0.0, z0 + iz as f32 * step);
+        let mut free = vec![false; nx * nz];
+        for iz in 0..nz {
+            for ix in 0..nx {
+                let p = pos(ix, iz);
+                free[idx(ix, iz)] = !build.obstacles.iter().any(|a| a.circle_overlap_xz(p, 0.42));
+            }
+        }
+        // Start from the free cell nearest the Cargo Bay spawn.
+        let mut start = None;
+        let mut best = f32::INFINITY;
+        for iz in 0..nz {
+            for ix in 0..nx {
+                if !free[idx(ix, iz)] {
+                    continue;
+                }
+                let d = (pos(ix, iz) - spawn).length_squared();
+                if d < best {
+                    best = d;
+                    start = Some((ix, iz));
+                }
+            }
+        }
+        let start = start.expect("no free spawn cell");
+        let mut reachable = vec![false; nx * nz];
+        let mut queue = VecDeque::new();
+        reachable[idx(start.0, start.1)] = true;
+        queue.push_back(start);
+        while let Some((ix, iz)) = queue.pop_front() {
+            macro_rules! try_step {
+                ($x:expr, $z:expr) => {{
+                    let k = idx($x, $z);
+                    if free[k] && !reachable[k] {
+                        reachable[k] = true;
+                        queue.push_back(($x, $z));
+                    }
+                }};
+            }
+            if ix > 0 {
+                try_step!(ix - 1, iz);
+            }
+            if ix + 1 < nx {
+                try_step!(ix + 1, iz);
+            }
+            if iz > 0 {
+                try_step!(ix, iz - 1);
+            }
+            if iz + 1 < nz {
+                try_step!(ix, iz + 1);
+            }
+        }
+
+        let mut targets: Vec<(&str, Vec3)> =
+            layout.sections.iter().map(|s| (s.name, s.center)).collect();
+        targets.push(("fuse 1", layout.fuses[0]));
+        targets.push(("fuse 2", layout.fuses[1]));
+        targets.push(("fuse 3", layout.fuses[2]));
+        targets.push(("console", layout.console));
+        targets.push(("exit", layout.exit));
+        for (name, target) in targets {
+            let near = (0..nz).any(|iz| {
+                (0..nx).any(|ix| reachable[idx(ix, iz)] && (pos(ix, iz) - target).length() <= 1.6)
+            });
+            assert!(near, "{name} is not reachable at {target:?}");
+        }
     }
 }

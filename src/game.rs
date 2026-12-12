@@ -199,10 +199,31 @@ struct RepairDrone {
     tick: f32,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ChannelStage {
+    Fuses,
+    Install,
+    Boss,
+    Exit,
+    Done,
+}
+
+#[derive(Clone, Copy)]
+pub struct Channel01 {
+    pub stage: ChannelStage,
+    pub console: Vec3,
+    pub exit: Vec3,
+    pub fuses_collected: u8,
+    pub hold: f32,
+    pub boss_spawned: bool,
+    pub spawn_timer: f32,
+}
+
 struct Pickup {
     pos: Vec3,
     t: f32,
     salvage: bool,
+    fuse: bool,
 }
 
 struct Particle {
@@ -375,6 +396,72 @@ fn kind_stats(kind: EnemyKind) -> KindStats {
             range: 6.0,
             burst: 1,
         },
+        EnemyKind::Polymorph => KindStats {
+            hp: 110.0,
+            speed: 2.8,
+            fire_interval: 1.5,
+            damage: 14.0,
+            scale: 0.92,
+            proj_speed: 14.0,
+            score: 250,
+            range: 1.6,
+            burst: 1,
+        },
+        EnemyKind::Simulant => KindStats {
+            hp: 260.0,
+            speed: 1.6,
+            fire_interval: 2.4,
+            damage: 22.0,
+            scale: 1.12,
+            proj_speed: 14.0,
+            score: 450,
+            range: 9.0,
+            burst: 3,
+        },
+        EnemyKind::Gelf => KindStats {
+            hp: 95.0,
+            speed: 2.7,
+            fire_interval: 2.0,
+            damage: 12.0,
+            scale: 1.0,
+            proj_speed: 16.0,
+            score: 250,
+            range: 1.8,
+            burst: 1,
+        },
+        EnemyKind::WaxDroid => KindStats {
+            hp: 160.0,
+            speed: 1.35,
+            fire_interval: 2.6,
+            damage: 18.0,
+            scale: 1.0,
+            proj_speed: 12.0,
+            score: 300,
+            range: 1.6,
+            burst: 1,
+        },
+        EnemyKind::Skutter => KindStats {
+            hp: 35.0,
+            speed: 3.2,
+            fire_interval: 1.8,
+            damage: 6.0,
+            scale: 0.55,
+            proj_speed: 20.0,
+            score: 80,
+            range: 1.5,
+            burst: 1,
+        },
+        EnemyKind::Inquisitor => KindStats {
+            hp: 900.0,
+            speed: 1.4,
+            fire_interval: 1.8,
+            damage: 20.0,
+            scale: 1.5,
+            proj_speed: 16.0,
+            score: 2500,
+            range: 12.0,
+            burst: 3,
+        },
     }
 }
 
@@ -416,13 +503,14 @@ pub struct Game {
     pub last_upgrade: Option<Upgrade>,
     pub objective: Option<Objective>,
     pub objective_anchor: Option<Vec3>,
+    pub channel01: Option<Channel01>,
     pub escort_path: Option<(Vec3, Vec3)>,
     pub arena_label: &'static str,
     pub boss_phase: u8,
     pub combo: f32,
     combo_timer: f32,
     shield_toast_cd: f32,
-    intro_seen: [bool; 12],
+    intro_seen: [bool; 18],
     pub tribbles: TribbleSystem,
     tribble_wave: u32,
     pub mission: Option<MissionKind>,
@@ -520,13 +608,14 @@ impl Game {
             last_upgrade: None,
             objective: None,
             objective_anchor: None,
+            channel01: None,
             escort_path: None,
             arena_label: "DECK 3 // CARGO BAY",
             boss_phase: 0,
             combo: 1.0,
             combo_timer: 0.0,
             shield_toast_cd: 0.0,
-            intro_seen: [false; 12],
+            intro_seen: [false; 18],
             tribbles: TribbleSystem::new(),
             tribble_wave: 0,
             mission: None,
@@ -562,6 +651,167 @@ impl Game {
 
     pub fn set_objective_anchor(&mut self, anchor: Option<Vec3>) {
         self.objective_anchor = anchor;
+    }
+
+    /// Start the Channel 01 Red Dwarf level.
+    pub fn start_channel01(&mut self, world: &World, audio: &Audio) {
+        let Some(layout) = world.channel.as_ref() else {
+            return;
+        };
+        self.channel01 = Some(Channel01 {
+            stage: ChannelStage::Fuses,
+            console: layout.console,
+            exit: layout.exit,
+            fuses_collected: 0,
+            hold: 0.0,
+            boss_spawned: false,
+            spawn_timer: 4.0,
+        });
+        self.wave = 1;
+        self.wave_active = true;
+        self.spawn_queue.clear();
+        self.enemies.clear();
+        self.pickups.clear();
+        self.objective = None;
+        self.mission = None;
+        self.showcase = false;
+        self.boss_alive = false;
+        self.boss_phase = 0;
+        self.player.health = self.player.max_health;
+        self.player.alive = true;
+        self.player.fire_cd = 0.0;
+        for (i, fuse) in layout.fuses.into_iter().enumerate() {
+            self.pickups.push(Pickup {
+                pos: fuse,
+                t: i as f32 * 0.7,
+                salvage: false,
+                fuse: true,
+            });
+        }
+        for kind in [
+            EnemyKind::Skutter,
+            EnemyKind::Polymorph,
+            EnemyKind::Simulant,
+        ] {
+            self.channel_spawn(kind, world, audio);
+        }
+        self.wave_banner = 3.6;
+        self.push_toast("CHANNEL 01 // THE DIESEL DECKS");
+        self.push_toast("RECOVER THREE DECODER FUSES");
+        audio.play(Sfx::Klaxon);
+    }
+
+    fn channel_spawn(&mut self, kind: EnemyKind, world: &World, audio: &Audio) {
+        if world.enemy_spawn_markers.is_empty() {
+            return;
+        }
+        let idx = self.rng.usize(world.enemy_spawn_markers.len());
+        let mut pos = world.enemy_spawn_markers[idx];
+        pos.y = 0.0;
+        world.collide(&mut pos, 0.5);
+        self.spawn_enemy_at(kind, pos, audio);
+    }
+
+    pub fn channel_target(&self) -> Option<(Vec3, &'static str, bool)> {
+        let ch = self.channel01?;
+        match ch.stage {
+            ChannelStage::Fuses => self
+                .pickups
+                .iter()
+                .filter(|p| p.fuse)
+                .min_by(|a, b| {
+                    let da = a.pos - self.player.pos;
+                    let db = b.pos - self.player.pos;
+                    (da.x * da.x + da.z * da.z)
+                        .partial_cmp(&(db.x * db.x + db.z * db.z))
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                })
+                .map(|p| (p.pos, "DECODER FUSE", false)),
+            ChannelStage::Install => Some((ch.console, "HOLLY", false)),
+            ChannelStage::Boss => self
+                .enemies
+                .iter()
+                .find(|e| e.kind == EnemyKind::Inquisitor)
+                .map(|e| (e.pos + vec3(0.0, 1.3, 0.0), "THE INQUISITOR", true))
+                .or(Some((ch.exit, "REALITY DOOR", true))),
+            ChannelStage::Exit => Some((ch.exit, "REALITY DOOR", true)),
+            ChannelStage::Done => None,
+        }
+    }
+
+    fn update_channel01(&mut self, dt: f32, world: &World, audio: &Audio) -> Option<Outcome> {
+        let Some(mut ch) = self.channel01 else {
+            return None;
+        };
+        if ch.stage == ChannelStage::Fuses && ch.fuses_collected >= 3 {
+            ch.stage = ChannelStage::Install;
+            ch.spawn_timer = 0.0;
+            self.push_toast("DECODER FUSES COMPLETE // RETURN TO HOLLY");
+            audio.play(Sfx::Pickup);
+        }
+
+        if ch.stage == ChannelStage::Install {
+            let d = ch.console - self.player.pos;
+            if (d.x * d.x + d.z * d.z).sqrt() < 3.0 {
+                ch.hold = (ch.hold + dt).min(20.0);
+                if ch.hold >= 20.0 {
+                    ch.stage = ChannelStage::Boss;
+                    ch.spawn_timer = 0.0;
+                    self.push_toast("THE INQUISITOR HAS ARRIVED");
+                    audio.play(Sfx::DalekVoice);
+                }
+            }
+        }
+
+        if ch.stage == ChannelStage::Boss {
+            if !ch.boss_spawned {
+                let mut pos = ch.exit + vec3(0.0, 0.0, 5.0);
+                world.collide(&mut pos, 0.8);
+                self.spawn_enemy_at(EnemyKind::Inquisitor, pos, audio);
+                for _ in 0..2 {
+                    self.channel_spawn(EnemyKind::Simulant, world, audio);
+                }
+                ch.boss_spawned = true;
+                self.boss_alive = true;
+            } else if !self.enemies.iter().any(|e| e.kind == EnemyKind::Inquisitor) {
+                ch.stage = ChannelStage::Exit;
+                self.boss_alive = false;
+                self.push_toast("THE INQUISITOR FALLS // REALITY DOOR UNLOCKED");
+                audio.play(Sfx::Victory);
+            }
+        }
+
+        if ch.stage == ChannelStage::Exit {
+            let d = ch.exit - self.player.pos;
+            if (d.x * d.x + d.z * d.z).sqrt() < 3.2 {
+                ch.stage = ChannelStage::Done;
+                self.channel01 = Some(ch);
+                self.push_toast("REALITY DOOR SECURED // CHANNEL 02 SIGNAL ACQUIRED");
+                return Some(Outcome::Victory);
+            }
+        }
+
+        // Keep pressure on during the fuse and install stages.
+        if matches!(ch.stage, ChannelStage::Fuses | ChannelStage::Install) {
+            ch.spawn_timer -= dt;
+            if ch.spawn_timer <= 0.0 && self.enemies.len() < 3 {
+                let kinds: &[EnemyKind] = if ch.stage == ChannelStage::Fuses {
+                    &[EnemyKind::Skutter, EnemyKind::Polymorph, EnemyKind::Gelf]
+                } else {
+                    &[EnemyKind::Simulant, EnemyKind::WaxDroid, EnemyKind::Skutter]
+                };
+                let kind = kinds[self.rng.usize(kinds.len())];
+                self.channel_spawn(kind, world, audio);
+                ch.spawn_timer = if ch.stage == ChannelStage::Fuses {
+                    6.0
+                } else {
+                    4.5
+                };
+            }
+        }
+
+        self.channel01 = Some(ch);
+        None
     }
 
     pub fn set_escort_path(&mut self, start: Vec3, target: Vec3) {
@@ -728,7 +978,7 @@ impl Game {
             Faction::Klingon => Some(0),
             Faction::Romulan => Some(1),
             Faction::Gorn => Some(2),
-            Faction::Dalek => None,
+            Faction::Dalek | Faction::RedDwarf => None,
         }
     }
 
@@ -758,7 +1008,7 @@ impl Game {
             Faction::Klingon => self.trek_hostile[0],
             Faction::Romulan => self.trek_hostile[1],
             Faction::Gorn => self.trek_hostile[2],
-            Faction::Dalek => false,
+            Faction::Dalek | Faction::RedDwarf => false,
         }
     }
 
@@ -767,7 +1017,7 @@ impl Game {
             Faction::Klingon => 0,
             Faction::Romulan => 1,
             Faction::Gorn => 2,
-            Faction::Dalek => return,
+            Faction::Dalek | Faction::RedDwarf => return,
         };
         if !self.trek_hostile[slot] {
             self.trek_hostile[slot] = true;
@@ -1248,7 +1498,9 @@ impl Game {
     }
 
     pub fn boss(&self) -> Option<&Enemy> {
-        self.enemies.iter().find(|e| e.kind == EnemyKind::Supreme)
+        self.enemies
+            .iter()
+            .find(|e| matches!(e.kind, EnemyKind::Supreme | EnemyKind::Inquisitor))
     }
 
     pub fn update(
@@ -1362,6 +1614,9 @@ impl Game {
             self.update_bolts(dt, world, audio);
             self.update_ricochets(dt, world);
             self.update_pickups(dt, audio);
+            if let Some(outcome) = self.update_channel01(dt, world, audio) {
+                return outcome;
+            }
             self.update_tribbles(dt, world, audio);
             if self.mission == Some(MissionKind::Repair)
                 && !self.holly_event_done
@@ -1376,7 +1631,9 @@ impl Game {
                     audio.play_scaled(Sfx::Tribble, 1.0);
                 }
             }
-            self.update_spawning(dt, world, audio);
+            if self.channel01.is_none() {
+                self.update_spawning(dt, world, audio);
+            }
         } else {
             let freeze_all = std::env::var("RD_MODEL_TEST").is_ok();
             for e in &mut self.enemies {
@@ -1617,6 +1874,7 @@ impl Game {
                             pos,
                             t: 0.0,
                             salvage: false,
+                            fuse: false,
                         });
                         self.spawn_burst(
                             pos + Vec3::Y,
@@ -2040,10 +2298,16 @@ impl Game {
                     pos: e.pos,
                     t: 0.0,
                     salvage: true,
+                    fuse: false,
                 });
             }
         }
         let dist = (e.pos - self.player.pos).length();
+        if e.kind == EnemyKind::Inquisitor {
+            self.boss_alive = false;
+            self.push_toast("THE INQUISITOR FALLS");
+            audio.play(Sfx::Victory);
+        }
         audio.play_scaled(Sfx::Explosion, att(dist));
         if e.kind == EnemyKind::Supreme {
             self.boss_alive = false;
@@ -2065,6 +2329,7 @@ impl Game {
                     pos: e.pos + vec3(if i == 0 { -0.6 } else { 0.6 }, 0.0, 0.0),
                     t: i as f32,
                     salvage: false,
+                    fuse: false,
                 });
             }
         } else {
@@ -2089,6 +2354,7 @@ impl Game {
                     pos: e.pos,
                     t: 0.0,
                     salvage: false,
+                    fuse: false,
                 });
             }
         }
@@ -2315,6 +2581,38 @@ impl Game {
                 e.walk_phase = (e.walk_phase + moved * 5.2) % std::f32::consts::TAU;
             }
 
+            let is_melee = matches!(
+                kind,
+                EnemyKind::Polymorph | EnemyKind::Gelf | EnemyKind::WaxDroid | EnemyKind::Skutter
+            );
+            if is_melee {
+                let mut hit = false;
+                let mut hit_pos = Vec3::ZERO;
+                if self.player.alive {
+                    let e = &mut self.enemies[i];
+                    e.fire_timer -= dt;
+                    if player_dist < 1.8 && e.fire_timer <= 0.0 {
+                        e.fire_timer = stats.fire_interval.max(0.4);
+                        hit = true;
+                        hit_pos = e.pos;
+                    }
+                }
+                if hit {
+                    let dmg = stats.damage * self.difficulty.damage_mul();
+                    self.damage_player(dmg, audio);
+                    self.spawn_burst(
+                        hit_pos + vec3(0.0, 0.8, 0.0),
+                        Color::new(0.75, 0.35, 0.9, 1.0),
+                        10,
+                        2.4,
+                        0.07,
+                        0.0,
+                    );
+                    self.shake = (self.shake + 0.06).min(0.3);
+                }
+                continue;
+            }
+
             // Recon Daleks are walking bombs: close in, prime, detonate.
             if is_recon {
                 if player_dist < 2.9 && los {
@@ -2445,6 +2743,18 @@ impl Game {
         match e.kind {
             EnemyKind::RomulanScout | EnemyKind::RomulanCommander => self.romulan_muzzle(e),
             EnemyKind::Klingon | EnemyKind::GornWarrior => self.humanoid_muzzle(e),
+            EnemyKind::Simulant => {
+                let rot = Mat4::from_rotation_y(e.yaw);
+                e.pos + rot.transform_vector3(vec3(-0.22, 1.22, 0.52) * e.scale)
+            }
+            EnemyKind::Inquisitor => {
+                let rot = Mat4::from_rotation_y(e.yaw);
+                e.pos + rot.transform_vector3(vec3(-0.34, 1.72, 0.48) * e.scale)
+            }
+            EnemyKind::Polymorph | EnemyKind::Gelf | EnemyKind::WaxDroid | EnemyKind::Skutter => {
+                let rot = Mat4::from_rotation_y(e.yaw);
+                e.pos + rot.transform_vector3(vec3(0.0, 0.9, 0.35) * e.scale)
+            }
             _ => self.dalek_muzzle(e),
         }
     }
@@ -2887,37 +3197,58 @@ impl Game {
             self.pickups[i].t += dt;
             let d = self.pickups[i].pos - self.player.pos;
             let salvage = self.pickups[i].salvage;
-            if (d.x * d.x + d.z * d.z).sqrt() < 1.2
-                && self.player.alive
-                && (salvage || self.player.health < self.player.max_health)
-            {
+            let fuse = self.pickups[i].fuse;
+            if (d.x * d.x + d.z * d.z).sqrt() < 1.2 && self.player.alive {
                 let pos = self.pickups[i].pos;
-                if salvage {
-                    self.score += 150;
+                if fuse {
+                    self.pickups.swap_remove(i);
+                    self.score += 100;
                     self.spawn_burst(
                         pos + vec3(0.0, 0.4, 0.0),
-                        Color::new(1.0, 0.8, 0.3, 1.0),
-                        20,
-                        2.6,
+                        Color::new(0.35, 0.95, 1.0, 1.0),
+                        22,
+                        2.8,
                         0.08,
                         1.0,
                     );
-                    self.pickups.swap_remove(i);
-                    self.push_toast("STARFLEET SALVAGE +150");
+                    let mut count = 0;
+                    if let Some(ch) = &mut self.channel01 {
+                        ch.fuses_collected = (ch.fuses_collected + 1).min(3);
+                        count = ch.fuses_collected;
+                    }
+                    self.push_toast(format!("DECODER FUSE {count}/3 RECOVERED"));
+                    audio.play(Sfx::Pickup);
+                } else if salvage || self.player.health < self.player.max_health {
+                    if salvage {
+                        self.score += 150;
+                        self.spawn_burst(
+                            pos + vec3(0.0, 0.4, 0.0),
+                            Color::new(1.0, 0.8, 0.3, 1.0),
+                            20,
+                            2.6,
+                            0.08,
+                            1.0,
+                        );
+                        self.pickups.swap_remove(i);
+                        self.push_toast("STARFLEET SALVAGE +150");
+                    } else {
+                        self.player.health =
+                            (self.player.health + 28.0).min(self.player.max_health);
+                        self.spawn_burst(
+                            pos + vec3(0.0, 0.4, 0.0),
+                            Color::new(0.4, 1.0, 0.55, 1.0),
+                            18,
+                            2.5,
+                            0.09,
+                            1.0,
+                        );
+                        self.pickups.swap_remove(i);
+                        self.push_toast("HULL PATCH +28");
+                    }
+                    audio.play(Sfx::Pickup);
                 } else {
-                    self.player.health = (self.player.health + 28.0).min(self.player.max_health);
-                    self.spawn_burst(
-                        pos + vec3(0.0, 0.4, 0.0),
-                        Color::new(0.4, 1.0, 0.55, 1.0),
-                        18,
-                        2.5,
-                        0.09,
-                        1.0,
-                    );
-                    self.pickups.swap_remove(i);
-                    self.push_toast("HULL PATCH +28");
+                    i += 1;
                 }
-                audio.play(Sfx::Pickup);
             } else {
                 i += 1;
             }
@@ -3065,6 +3396,10 @@ impl Game {
             self.boss_alive = true;
             audio.play(Sfx::DalekVoice);
             self.push_toast("WARNING: SUPREME DALEK DETECTED");
+        } else if kind == EnemyKind::Inquisitor {
+            self.boss_alive = true;
+            audio.play(Sfx::DalekVoice);
+            self.push_toast("WARNING: THE INQUISITOR");
         }
         if !self.intro_seen[kind.index()] {
             let intro = match kind {
@@ -3093,6 +3428,12 @@ impl Game {
                 } else {
                     "GORN WARRIOR // HEAVY CONTACT"
                 }),
+                EnemyKind::Polymorph => Some("POLYMORPH // IT'S WEARING A CRATE"),
+                EnemyKind::Simulant => Some("SIMULANT MERCENARY // HEAVY CONTACT"),
+                EnemyKind::Gelf => Some("GELF // ACID CONTACT"),
+                EnemyKind::WaxDroid => Some("WAX DROID // MELT IT"),
+                EnemyKind::Skutter => Some("ROGUE SKUTTER // MAINTENANCE SWARM"),
+                EnemyKind::Inquisitor => Some("THE INQUISITOR // JUDGEMENT DAY"),
                 _ => None,
             };
             if let Some(text) = intro {
@@ -3450,6 +3791,20 @@ impl Game {
                 }
                 continue;
             }
+            if e.kind.faction() == Faction::RedDwarf {
+                let idx = e.kind.index().saturating_sub(12).min(5);
+                let bob = (self.time * 2.4 + e.phase).sin() * 0.015;
+                let model = Mat4::from_translation(e.pos + vec3(0.0, bob, 0.0))
+                    * Mat4::from_rotation_y(e.yaw)
+                    * Mat4::from_scale(Vec3::splat(e.scale * scale_anim));
+                let mesh = if self.showcase || cam_dist <= 6.5 {
+                    &assets.rd_enemies_hd[idx]
+                } else {
+                    &assets.rd_enemies_lod[idx]
+                };
+                gfx::draw_model(mesh, model, tint);
+                continue;
+            }
             if matches!(e.kind, EnemyKind::Klingon | EnemyKind::GornWarrior) {
                 let rig = self.humanoid_rig(e);
                 let near = if e.kind == EnemyKind::GornWarrior {
@@ -3551,12 +3906,14 @@ impl Game {
             let model = Mat4::from_translation(p.pos + vec3(0.0, 0.22 + bob, 0.0))
                 * Mat4::from_rotation_y(self.time * 1.8 + p.t * 2.0)
                 * Mat4::from_scale(Vec3::splat(1.0));
-            let mesh = if p.salvage {
-                &assets.salvage
+            let (mesh, tint) = if p.fuse {
+                (&assets.fuse, Color::new(0.5, 1.0, 1.0, 1.0))
+            } else if p.salvage {
+                (&assets.salvage, WHITE)
             } else {
-                &assets.medkit
+                (&assets.medkit, WHITE)
             };
-            gfx::draw_model(mesh, model, WHITE);
+            gfx::draw_model(mesh, model, tint);
         }
 
         if self.salvage_active {
@@ -3753,7 +4110,9 @@ impl Game {
             items.push(Billboard {
                 pos: p.pos + vec3(0.0, 0.05, 0.0),
                 size: 0.55,
-                color: if p.salvage {
+                color: if p.fuse {
+                    Color::new(0.3, 0.95, 1.0, 0.24)
+                } else if p.salvage {
                     Color::new(1.0, 0.8, 0.3, 0.18)
                 } else {
                     Color::new(0.3, 1.0, 0.45, 0.16)
@@ -3846,6 +4205,27 @@ impl Game {
                 color: Color::new(r.color.r, r.color.g, r.color.b, a * 0.55),
             });
         }
+        if let Some((target, _label, urgent)) = self.channel_target() {
+            let col = if urgent {
+                crate::gfx::pal::RED
+            } else {
+                crate::gfx::pal::CYAN
+            };
+            let pulse = 0.5 + 0.5 * (self.time * 2.6).sin().abs();
+            for k in 0..5 {
+                items.push(Billboard {
+                    pos: target + Vec3::Y * (1.25 + k as f32 * 0.78),
+                    size: 0.34 + k as f32 * 0.045,
+                    color: with_alpha(col, 0.12 + k as f32 * 0.025),
+                });
+            }
+            items.push(Billboard {
+                pos: target + Vec3::Y * 3.55,
+                size: 0.82,
+                color: with_alpha(col, 0.18 + pulse * 0.24),
+            });
+        }
+
         if let Some(o) = &self.objective {
             if o.active {
                 let col = if o.contested || o.verb == "ESCAPE" {
@@ -4171,7 +4551,9 @@ impl Game {
                 );
             }
         }
-        let wave_label = if self.campaign_total > 0 {
+        let wave_label = if self.channel01.is_some() {
+            "CHANNEL 01 // DIESEL DECKS".to_string()
+        } else if self.campaign_total > 0 {
             format!(
                 "NODE {}/{}",
                 self.campaign_node.min(self.campaign_total),
@@ -4200,7 +4582,9 @@ impl Game {
             }
         }
         let rem = self.enemies.len() + self.spawn_queue.len();
-        let hostile_label = if self.enemies.iter().any(|e| e.kind.faction().is_trek())
+        let hostile_label = if self.channel01.is_some() {
+            "HOSTILES"
+        } else if self.enemies.iter().any(|e| e.kind.faction().is_trek())
             || self.spawn_queue.iter().any(|k| k.faction().is_trek())
         {
             "CONTACTS"
@@ -4253,6 +4637,104 @@ impl Game {
                 2.2,
                 Color::new(1.0, 0.75, 0.35, a),
             );
+        }
+
+        // Channel 01: fuse hunt, Holly install, Inquisitor and reality door.
+        if let Some(ch) = &self.channel01 {
+            if ch.stage != ChannelStage::Done {
+                let (title, sub, progress, urgent) = match ch.stage {
+                    ChannelStage::Fuses => (
+                        format!("DECODER FUSES {}/3", ch.fuses_collected),
+                        "RECOVER THE DECODER FUSES".to_string(),
+                        ch.fuses_collected as f32 / 3.0,
+                        false,
+                    ),
+                    ChannelStage::Install => (
+                        "INSTALL DECODER FUSES".to_string(),
+                        format!("HOLD NEAR HOLLY // {:.0}s", (20.0 - ch.hold).max(0.0)),
+                        ch.hold / 20.0,
+                        false,
+                    ),
+                    ChannelStage::Boss => (
+                        "THE INQUISITOR".to_string(),
+                        "DEFEAT THE INQUISITOR".to_string(),
+                        0.0,
+                        true,
+                    ),
+                    ChannelStage::Exit => (
+                        "REALITY DOOR UNLOCKED".to_string(),
+                        "REACH THE MAINTENANCE LIFT".to_string(),
+                        1.0,
+                        false,
+                    ),
+                    ChannelStage::Done => unreachable!(),
+                };
+                let ow = 470.0;
+                let ox = (w - ow) * 0.5;
+                let oy = 88.0;
+                let col = if urgent {
+                    crate::gfx::pal::RED
+                } else {
+                    crate::gfx::pal::CYAN
+                };
+                draw_rectangle(ox, oy, ow, 58.0, Color::new(0.0, 0.008, 0.012, 0.55));
+                draw_rectangle_lines(ox, oy, ow, 58.0, 1.0, with_alpha(col, 0.5));
+                crate::font::stencil_text(&title, ox + 14.0, oy + 8.0, 1.9, col);
+                crate::font::stencil_text(
+                    &sub,
+                    ox + 14.0,
+                    oy + 25.0,
+                    1.25,
+                    with_alpha(crate::gfx::pal::WHITE, 0.65),
+                );
+                let bar_w = ow - 28.0;
+                draw_rectangle(
+                    ox + 14.0,
+                    oy + 42.0,
+                    bar_w,
+                    7.0,
+                    Color::new(0.02, 0.03, 0.04, 0.9),
+                );
+                draw_rectangle(
+                    ox + 14.0,
+                    oy + 42.0,
+                    bar_w * progress.clamp(0.0, 1.0),
+                    7.0,
+                    col,
+                );
+                if let Some((target, label, target_urgent)) = self.channel_target() {
+                    let d = target - self.player.pos;
+                    let dist = (d.x * d.x + d.z * d.z).sqrt();
+                    let target_yaw = d.x.atan2(-d.z);
+                    let rel = wrap_angle(target_yaw - self.player.yaw);
+                    let c = if target_urgent {
+                        crate::gfx::pal::RED
+                    } else {
+                        crate::gfx::pal::CYAN
+                    };
+                    let aw = 220.0;
+                    let ax = (w - aw) * 0.5;
+                    let ay = oy + 66.0;
+                    draw_rectangle(ax, ay, aw, 30.0, Color::new(0.0, 0.008, 0.012, 0.6));
+                    draw_rectangle_lines(ax, ay, aw, 30.0, 1.0, with_alpha(c, 0.45));
+                    let acx = ax + 22.0;
+                    let acy = ay + 15.0;
+                    draw_circle(acx, acy, 11.0, Color::new(0.01, 0.03, 0.04, 0.9));
+                    let dir = vec2(rel.sin(), -rel.cos());
+                    let tip = vec2(acx, acy) + dir * 8.0;
+                    let base = vec2(acx, acy) - dir * 3.0;
+                    let perp = vec2(-dir.y, dir.x);
+                    draw_line(base.x, base.y, tip.x, tip.y, 2.0, c);
+                    draw_triangle(tip, base + perp * 4.5, base - perp * 4.5, c);
+                    crate::font::stencil_text(
+                        &format!("{label}  {dist:.0} m"),
+                        ax + 42.0,
+                        ay + 7.0,
+                        1.35,
+                        c,
+                    );
+                }
+            }
         }
 
         // objective (console defense)
@@ -4513,10 +4995,14 @@ impl Game {
             let bw = w * 0.5;
             let bx = (w - bw) * 0.5;
             let by = 92.0;
-            let label = match self.boss_phase {
-                0 => "SUPREME DALEK".to_string(),
-                1 => "SUPREME DALEK // ESCORTS DEPLOYED".to_string(),
-                _ => "SUPREME DALEK // ENRAGED".to_string(),
+            let label = if boss.kind == EnemyKind::Inquisitor {
+                "THE INQUISITOR".to_string()
+            } else {
+                match self.boss_phase {
+                    0 => "SUPREME DALEK".to_string(),
+                    1 => "SUPREME DALEK // ESCORTS DEPLOYED".to_string(),
+                    _ => "SUPREME DALEK // ENRAGED".to_string(),
+                }
             };
             crate::font::stencil_text_centered(
                 &label,
@@ -4555,7 +5041,9 @@ impl Game {
 
         if self.wave_banner > 0.0 && self.wave_active {
             let a = (self.wave_banner / 0.6).clamp(0.0, 1.0).min(1.0);
-            let title = if self.campaign_total > 0 {
+            let title = if self.channel01.is_some() {
+                "CHANNEL 01".to_string()
+            } else if self.campaign_total > 0 {
                 format!("NODE {}", self.campaign_node)
             } else {
                 format!("WAVE {}", self.wave)
@@ -4568,7 +5056,9 @@ impl Game {
                 7.0,
                 Color::new(1.0, 0.4, 0.15, a),
             );
-            let subtitle = if let Some(o) = self.objective.as_ref().filter(|o| o.active) {
+            let subtitle = if self.channel01.is_some() {
+                "THE DIESEL DECKS // RED DWARF".to_string()
+            } else if let Some(o) = self.objective.as_ref().filter(|o| o.active) {
                 format!("{} {}", o.verb, o.label)
             } else if self.campaign_total > 0 {
                 format!(
@@ -5073,6 +5563,7 @@ mod tests {
             player_spawn: Vec3::ZERO,
             nav_console: None,
             enemy_spawn_markers: Vec::new(),
+            channel: None,
         }
     }
 
