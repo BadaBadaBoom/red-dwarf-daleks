@@ -118,6 +118,40 @@ struct CaptureScript {
     dir: String,
 }
 
+struct RoomShotScript {
+    step: usize,
+    timer: f32,
+    waiting: bool,
+    dir: String,
+}
+
+const ROOM_SHOTS: [(&str, Vec3, f32, f32); 9] = [
+    ("cargo_bay", vec3(2.6, 0.0, 15.1), -2.35, 0.10),
+    (
+        "cargo_claw",
+        vec3(0.0, 0.0, 15.2),
+        std::f32::consts::PI,
+        0.52,
+    ),
+    ("cargo_gantry", vec3(3.8, 4.4, 20.9), 0.0, -0.28),
+    ("bunk_room", vec3(-9.0, 0.0, 16.5), -1.30, -0.03),
+    (
+        "observation_deck",
+        vec3(0.0, 0.0, 5.1),
+        std::f32::consts::PI,
+        -0.02,
+    ),
+    (
+        "laundry",
+        vec3(12.0, 0.0, 8.5),
+        std::f32::consts::FRAC_PI_2,
+        -0.02,
+    ),
+    ("galley", vec3(-10.0, 0.0, -4.5), -1.57, -0.02),
+    ("drive_room", vec3(0.0, 0.0, -0.8), 0.0, -0.04),
+    ("engine_room", vec3(-4.5, 0.0, -13.3), 1.15, -0.02),
+];
+
 struct App {
     assets: Assets,
     audio: Audio,
@@ -155,11 +189,15 @@ struct App {
     mouse_locked: bool,
     mouse_skip: i32,
     capture: Option<CaptureScript>,
+    room_shots: Option<RoomShotScript>,
     pending_shot: Option<String>,
     autoplay: bool,
     autoplay_timer: f32,
     autoplay_log: f32,
     autoplay_fps_samples: Vec<f32>,
+    autoplay_path: Vec<Vec3>,
+    autoplay_goal: Vec3,
+    autoplay_path_timer: f32,
     patrol_index: usize,
     scene_target: Option<RenderTarget>,
     scene_target_size: (u32, u32),
@@ -258,11 +296,15 @@ impl App {
             mouse_locked: false,
             mouse_skip: 0,
             capture: None,
+            room_shots: None,
             pending_shot: None,
-            autoplay: false,
+            autoplay: std::env::var("RD_CHANNEL01_PATROL").is_ok(),
             autoplay_timer: 0.0,
             autoplay_log: 0.0,
             autoplay_fps_samples: Vec::new(),
+            autoplay_path: Vec::new(),
+            autoplay_goal: Vec3::ZERO,
+            autoplay_path_timer: 0.0,
             patrol_index: 0,
             scene_target: None,
             scene_target_size: (0, 0),
@@ -355,7 +397,8 @@ impl App {
         self.game.start_channel01(&self.world, &self.audio);
         self.game.set_arena_label(style.hud());
         if std::env::var("RD_SKIP_INTRO").is_ok() {
-            self.game.clear_effects();
+            // Skip the intro cards, not the objective state: Channel 01's
+            // fuse pickups are part of start_channel01 and must survive.
             self.game.clear_toasts();
             self.game.wave_banner = 0.0;
         }
@@ -895,6 +938,43 @@ impl App {
 
     /// Walk toward a world point, probing for a clear lane and sidestepping
     /// around crates, plinths and consoles instead of grinding into them.
+    fn autoplay_next_waypoint(&mut self, goal: Vec3, dt: f32) -> Vec3 {
+        // Close targets are collected/held directly; this avoids orbiting a
+        // fuse pedestal or a moving boss on a grid waypoint.
+        let near = goal - self.game.player.pos;
+        if (near.x * near.x + near.z * near.z).sqrt() < 2.2 {
+            self.autoplay_path.clear();
+            return goal;
+        }
+        self.autoplay_path_timer -= dt;
+        let goal_moved = (goal - self.autoplay_goal).length_squared() > 1.0;
+        if self.autoplay_path.is_empty() || goal_moved || self.autoplay_path_timer <= 0.0 {
+            self.autoplay_path = self.world.find_path(self.game.player.pos, goal, 0.40);
+            self.autoplay_goal = goal;
+            self.autoplay_path_timer = 2.0;
+            if std::env::var("RD_AUTOPLAY_TRACE").is_ok() {
+                println!(
+                    "PATH goal=({:.1},{:.1}) from=({:.1},{:.1}) points={} next={:?}",
+                    goal.x,
+                    goal.z,
+                    self.game.player.pos.x,
+                    self.game.player.pos.z,
+                    self.autoplay_path.len(),
+                    self.autoplay_path.first()
+                );
+            }
+        }
+        while let Some(first) = self.autoplay_path.first().copied() {
+            let d = first - self.game.player.pos;
+            if (d.x * d.x + d.z * d.z).sqrt() < 0.55 {
+                self.autoplay_path.remove(0);
+            } else {
+                break;
+            }
+        }
+        self.autoplay_path.first().copied().unwrap_or(goal)
+    }
+
     fn autoplay_move_toward(&mut self, target: Vec3) -> InputState {
         let eye = self.game.player.eye();
         let d = target - eye;
@@ -972,31 +1052,43 @@ impl App {
         if std::env::var("RD_AUTOPLAY_IDLE").is_ok() {
             return InputState::default();
         }
+        if std::env::var("RD_AUTOPLAY_TRACE").is_ok()
+            && self.game.channel01.is_some()
+            && (self.time % 2.0) < 0.05
+        {
+            println!(
+                "TARGET? {:?} pos=({:.1},{:.1}) path={}",
+                self.game.channel_target().map(|t| t.1),
+                self.game.player.pos.x,
+                self.game.player.pos.z,
+                self.autoplay_path.len()
+            );
+        }
         if std::env::var("RD_CHANNEL01_PATROL").is_ok() {
             // Development walk-through: touch every room and doorway with the
             // real player collider before the level starts fighting back.
             const ROUTE: [Vec3; 21] = [
                 vec3(0.0, 0.0, 18.0),
-                vec3(0.0, 0.0, 13.0),
-                vec3(0.0, 0.0, 8.0),
-                vec3(0.0, 0.0, 13.0),
-                vec3(0.0, 0.0, 16.0),
-                vec3(-7.0, 0.0, 17.5),
-                vec3(-18.0, 0.0, 12.0),
-                vec3(-17.5, 0.0, 5.0),
+                vec3(0.0, 0.0, 15.0),
+                vec3(-7.4, 0.0, 16.5),
+                vec3(-15.0, 0.0, 16.5),
+                vec3(-15.8, 0.0, 12.2),
+                vec3(-17.5, 0.0, 3.0),
                 vec3(-18.0, 0.0, -2.0),
-                vec3(-7.0, 0.0, -4.5),
+                vec3(-11.5, 0.0, -2.5),
+                vec3(-7.4, 0.0, -4.5),
+                vec3(-3.5, 0.0, -4.2),
                 vec3(0.0, 0.0, -4.2),
-                vec3(-3.0, 0.0, -11.5),
-                vec3(0.0, 0.0, -16.0),
-                vec3(0.0, 0.0, -19.3),
-                vec3(-3.0, 0.0, -11.5),
+                vec3(3.2, 0.0, -4.2),
+                vec3(3.2, 0.0, -10.4),
+                vec3(0.0, 0.0, -11.5),
+                vec3(0.0, 0.0, -17.5),
+                vec3(0.0, 0.0, -11.5),
+                vec3(-3.2, 0.0, -10.6),
+                vec3(-3.2, 0.0, -4.5),
                 vec3(0.0, 0.0, 0.5),
                 vec3(0.0, 0.0, 8.0),
-                vec3(7.0, 0.0, 8.5),
                 vec3(18.0, 0.0, 8.0),
-                vec3(7.0, 0.0, 3.0),
-                vec3(-7.0, 0.0, 3.0),
             ];
             if self.patrol_index >= ROUTE.len() {
                 println!("PATROL RESULT: complete");
@@ -1035,9 +1127,16 @@ impl App {
                     };
                 }
                 if ch.stage == ChannelStage::Boss && dist > 4.5 {
-                    return self.autoplay_move_toward(target);
+                    let next = self.autoplay_next_waypoint(target, dt);
+                    return self.autoplay_move_toward(next);
                 }
                 if ch.stage == ChannelStage::Boss {
+                    // If the reactor or a catwalk pillar breaks the shot, path
+                    // around it instead of orbiting a target we cannot hit.
+                    if !self.world.line_of_sight(self.game.player.eye(), target) {
+                        let next = self.autoplay_next_waypoint(target, dt);
+                        return self.autoplay_move_toward(next);
+                    }
                     // Hold the boss in view and orbit at close range instead of
                     // grinding into it while looking for a clear walking lane.
                     let eye = self.game.player.eye();
@@ -1063,7 +1162,8 @@ impl App {
                     };
                 }
             }
-            return self.autoplay_move_toward(target);
+            let next = self.autoplay_next_waypoint(target, dt);
+            return self.autoplay_move_toward(next);
         }
         if let Some(target) = self.game.salvage_target() {
             return self.autoplay_move_toward(target);
@@ -1146,6 +1246,10 @@ impl App {
 
     fn update(&mut self, dt: f32) {
         self.time += dt;
+        if self.room_shots.is_some() {
+            self.update_room_shots(dt);
+            return;
+        }
 
         self.fps_window += get_frame_time();
         self.fps_frames += 1;
@@ -1759,6 +1863,63 @@ impl App {
         }
     }
 
+    fn start_room_shots(&mut self, dir: String) {
+        let _ = std::fs::create_dir_all(&dir);
+        self.room_shots = Some(RoomShotScript {
+            step: 0,
+            timer: 0.0,
+            waiting: false,
+            dir,
+        });
+        self.screen = Screen::Playing;
+        self.autoplay = false;
+        self.game.clear_toasts();
+        self.game.wave_banner = 0.0;
+        self.set_room_shot_camera(0);
+        self.unlock_mouse();
+    }
+
+    fn set_room_shot_camera(&mut self, step: usize) {
+        let (_, pos, yaw, pitch) = ROOM_SHOTS[step.min(ROOM_SHOTS.len() - 1)];
+        self.game.player.pos = pos;
+        self.game.player.yaw = yaw;
+        self.game.player.pitch = pitch;
+        self.game.player.on_ground = true;
+        self.game.player.vy = 0.0;
+        self.game.player.vx = 0.0;
+        self.game.player.vz = 0.0;
+    }
+
+    fn update_room_shots(&mut self, dt: f32) {
+        let Some(script) = &mut self.room_shots else {
+            return;
+        };
+        if script.waiting {
+            return;
+        }
+        script.timer += dt;
+        if script.timer >= 0.65 {
+            let name = ROOM_SHOTS[script.step.min(ROOM_SHOTS.len() - 1)].0;
+            self.pending_shot = Some(format!("{}/{}.png", script.dir, name));
+            script.waiting = true;
+        }
+    }
+
+    fn room_shot_saved(&mut self) {
+        let Some(script) = &mut self.room_shots else {
+            return;
+        };
+        script.step += 1;
+        if script.step >= ROOM_SHOTS.len() {
+            println!("ROOM SHOTS: complete");
+            std::process::exit(0);
+        }
+        script.timer = 0.0;
+        script.waiting = false;
+        let step = script.step;
+        self.set_room_shot_camera(step);
+    }
+
     fn start_capture(&mut self, dir: String) {
         let _ = std::fs::create_dir_all(&dir);
         self.capture = Some(CaptureScript {
@@ -1904,6 +2065,10 @@ impl App {
     }
 
     fn capture_saved(&mut self) {
+        if self.room_shots.is_some() {
+            self.room_shot_saved();
+            return;
+        }
         let next = {
             let Some(cap) = &mut self.capture else {
                 return;
@@ -3238,6 +3403,9 @@ impl App {
         } else {
             self.draw_game_scene()
         };
+        if self.room_shots.is_some() && std::env::var("RD_SHOT_HUD").is_err() {
+            return;
+        }
         ui::begin_ui();
         ui::draw_vignette(&self.assets.tex.vignette, WHITE);
         self.game.draw_enemy_bars(&cam);
@@ -3940,6 +4108,12 @@ async fn main() {
         if std::env::var("RD_AUTOPLAY").is_ok() {
             app.autoplay = true;
         }
+        if !windowed {
+            enter_fullscreen();
+        }
+    } else if let Ok(dir) = std::env::var("RD_CHANNEL01_SHOTS") {
+        app.start_channel01();
+        app.start_room_shots(dir);
         if !windowed {
             enter_fullscreen();
         }

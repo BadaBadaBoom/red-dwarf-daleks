@@ -387,6 +387,8 @@ mod tests {
             enemy_spawn_markers: Vec::new(),
             channel: None,
             deck_style: DeckStyle::Original,
+            landmarks: Vec::new(),
+            secrets: Vec::new(),
         }
     }
 

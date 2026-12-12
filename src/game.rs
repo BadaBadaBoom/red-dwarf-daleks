@@ -599,6 +599,10 @@ pub struct Game {
     pub objective: Option<Objective>,
     pub objective_anchor: Option<Vec3>,
     pub channel01: Option<Channel01>,
+    pub secrets_found: u32,
+    pub secrets_total: u32,
+    channel_secret_flags: Vec<bool>,
+    pub channel_spawn_revealed: bool,
     pub escort_path: Option<(Vec3, Vec3)>,
     pub arena_label: &'static str,
     channel_wave_label: &'static str,
@@ -707,6 +711,10 @@ impl Game {
             objective: None,
             objective_anchor: None,
             channel01: None,
+            secrets_found: 0,
+            secrets_total: 0,
+            channel_secret_flags: Vec::new(),
+            channel_spawn_revealed: false,
             escort_path: None,
             arena_label: "DECK 3 // CARGO BAY",
             channel_wave_label: "CHANNEL 01 // DIESEL DECKS",
@@ -766,8 +774,12 @@ impl Game {
             hold: 0.0,
             install_started: false,
             boss_spawned: false,
-            spawn_timer: 4.0,
+            spawn_timer: 12.0,
         });
+        self.secrets_total = world.secrets.len() as u32;
+        self.secrets_found = 0;
+        self.channel_secret_flags = vec![false; world.secrets.len()];
+        self.channel_spawn_revealed = false;
         self.wave = 1;
         self.wave_active = true;
         self.spawn_queue.clear();
@@ -854,13 +866,9 @@ impl Game {
                 fuse: true,
             });
         }
-        for kind in [
-            EnemyKind::Skutter,
-            EnemyKind::Polymorph,
-            EnemyKind::Simulant,
-        ] {
-            self.channel_spawn(kind, world, audio);
-        }
+        // Arrival is deliberately quiet: one Rogue Skutter clatters out of a
+        // cargo vent, and the room gets a few seconds to breathe.
+        self.channel_spawn(EnemyKind::Skutter, world, audio);
         self.wave_banner = 3.6;
         self.channel_wave_label = world.deck_style.wave_label();
         self.channel_subtitle = world.deck_style.subtitle();
@@ -873,8 +881,32 @@ impl Game {
         if world.enemy_spawn_markers.is_empty() {
             return;
         }
-        let idx = self.rng.usize(world.enemy_spawn_markers.len());
-        let mut pos = world.enemy_spawn_markers[idx];
+        // Prefer markers in the player's current district, but never inside
+        // their lap: 6-22 m is the authored "next room / around the corner"
+        // window. Falling back to the nearest marker prevents a spawn in a
+        // sealed far room.
+        let mut nearby: Vec<(f32, Vec3)> = world
+            .enemy_spawn_markers
+            .iter()
+            .filter_map(|p| {
+                let d = *p - self.player.pos;
+                let dist = (d.x * d.x + d.z * d.z).sqrt();
+                (6.0..=22.0).contains(&dist).then_some((dist, *p))
+            })
+            .collect();
+        if nearby.is_empty() {
+            nearby = world
+                .enemy_spawn_markers
+                .iter()
+                .map(|p| ((*p - self.player.pos).length(), *p))
+                .collect();
+            nearby.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+            nearby.truncate(4);
+        } else {
+            nearby.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+            nearby.truncate(8);
+        }
+        let mut pos = nearby[self.rng.usize(nearby.len())].1;
         pos.y = 0.0;
         world.collide(&mut pos, 0.5);
         self.spawn_enemy_at(kind, pos, audio);
@@ -915,6 +947,16 @@ impl Game {
             ch.stage = ChannelStage::Install;
             ch.spawn_timer = 0.0;
             self.push_toast("DECODER FUSES COMPLETE // RETURN TO HOLLY");
+            // A fair breather for the holdout: two hull caches on the drive
+            // floor, one on each flank of the install ring.
+            for x in [-4.6f32, 4.6] {
+                self.pickups.push(Pickup {
+                    pos: vec3(x, 0.0, -3.6),
+                    t: 0.0,
+                    salvage: false,
+                    fuse: false,
+                });
+            }
             audio.play(Sfx::Pickup);
         }
 
@@ -941,19 +983,75 @@ impl Game {
 
         if ch.stage == ChannelStage::Boss {
             if !ch.boss_spawned {
-                let mut pos = ch.exit + vec3(0.0, 0.0, 5.0);
+                let mut pos = world
+                    .channel
+                    .as_ref()
+                    .map_or(ch.exit + vec3(0.0, 0.0, 3.0), |l| l.boss_spawn);
                 world.collide(&mut pos, 0.8);
                 self.spawn_enemy_at(EnemyKind::Inquisitor, pos, audio);
-                for _ in 0..2 {
-                    self.channel_spawn(EnemyKind::Simulant, world, audio);
-                }
+                self.channel_spawn(EnemyKind::Simulant, world, audio);
                 ch.boss_spawned = true;
                 self.boss_alive = true;
-            } else if !self.enemies.iter().any(|e| e.kind == EnemyKind::Inquisitor) {
-                ch.stage = ChannelStage::Exit;
-                self.boss_alive = false;
-                self.push_toast("THE INQUISITOR FALLS // REALITY DOOR UNLOCKED");
-                audio.play(Sfx::Victory);
+                self.boss_phase = 0;
+                self.engine_hazards = true;
+                self.vent_timer = 4.0;
+                // Last chance before the Inquisitor: two hull caches on the
+                // reactor floor, deliberately off the direct lift lane.
+                for p in [
+                    vec3(0.0, 0.0, -13.8),
+                    vec3(-3.4, 0.0, -15.2),
+                    vec3(3.4, 0.0, -15.2),
+                ] {
+                    self.pickups.push(Pickup {
+                        pos: p,
+                        t: 0.0,
+                        salvage: false,
+                        fuse: false,
+                    });
+                }
+                self.push_toast("HOLLY: HE'S IN THE ENGINE ROOM. GOOD LUCK.");
+            } else {
+                let frac = self
+                    .enemies
+                    .iter()
+                    .find(|e| e.kind == EnemyKind::Inquisitor)
+                    .map(|e| e.hp / e.max_hp);
+                if let Some(frac) = frac {
+                    let target_phase = if frac <= 0.33 {
+                        2
+                    } else if frac <= 0.66 {
+                        1
+                    } else {
+                        0
+                    };
+                    while self.boss_phase < target_phase {
+                        self.boss_phase += 1;
+                        self.engine_hazards = true;
+                        self.vent_timer = 1.2;
+                        let add = if self.boss_phase == 1 {
+                            EnemyKind::Skutter
+                        } else {
+                            EnemyKind::Simulant
+                        };
+                        for _ in 0..self.boss_phase as usize {
+                            self.channel_spawn(add, world, audio);
+                        }
+                        self.push_toast(if self.boss_phase == 1 {
+                            "INQUISITOR // THE CATWALKS ARE MINE"
+                        } else {
+                            "INQUISITOR // CORE OVERLOAD"
+                        });
+                        self.shake = (self.shake + 0.22).min(0.5);
+                        audio.play(Sfx::DalekVoice);
+                    }
+                } else {
+                    ch.stage = ChannelStage::Exit;
+                    self.boss_alive = false;
+                    self.boss_phase = 0;
+                    self.engine_hazards = true;
+                    self.push_toast("THE INQUISITOR FALLS // REALITY DOOR UNLOCKED");
+                    audio.play(Sfx::Victory);
+                }
             }
         }
 
@@ -967,10 +1065,16 @@ impl Game {
             }
         }
 
-        // Keep pressure on during the fuse and install stages.
+        // Keep pressure on during the fuse and install stages. Exploration
+        // holds two active enemies, the install holdout three.
         if matches!(ch.stage, ChannelStage::Fuses | ChannelStage::Install) {
+            let cap = if ch.stage == ChannelStage::Fuses {
+                2
+            } else {
+                3
+            };
             ch.spawn_timer -= dt;
-            if ch.spawn_timer <= 0.0 && self.enemies.len() < 3 {
+            if ch.spawn_timer <= 0.0 && self.enemies.len() < cap {
                 let kinds: &[EnemyKind] = if ch.stage == ChannelStage::Fuses {
                     &[EnemyKind::Skutter, EnemyKind::Polymorph, EnemyKind::Gelf]
                 } else {
@@ -979,10 +1083,74 @@ impl Game {
                 let kind = kinds[self.rng.usize(kinds.len())];
                 self.channel_spawn(kind, world, audio);
                 ch.spawn_timer = if ch.stage == ChannelStage::Fuses {
-                    6.0
+                    7.5
                 } else {
                     4.5
                 };
+            }
+        }
+
+        // Secrets are proximity rewards with a vertical gate so a catwalk
+        // cache cannot be picked up through the floor.
+        if matches!(
+            ch.stage,
+            ChannelStage::Fuses | ChannelStage::Install | ChannelStage::Boss
+        ) {
+            let mut found: Option<usize> = None;
+            for (i, secret) in world.secrets.iter().enumerate() {
+                if self.channel_secret_flags.get(i).copied().unwrap_or(true) {
+                    continue;
+                }
+                let d = secret.pos - self.player.pos;
+                if (d.x * d.x + d.z * d.z).sqrt() <= secret.radius && d.y.abs() <= 1.9 {
+                    found = Some(i);
+                    break;
+                }
+            }
+            if let Some(i) = found {
+                if let Some(flag) = self.channel_secret_flags.get_mut(i) {
+                    *flag = true;
+                }
+                let secret = world.secrets[i];
+                self.secrets_found += 1;
+                match secret.reward {
+                    crate::world::SecretReward::Health => {
+                        self.player.health =
+                            (self.player.health + 25.0).min(self.player.max_health);
+                        self.push_toast(format!("SECRET // {} // +25 HULL", secret.name));
+                    }
+                    crate::world::SecretReward::Score => {
+                        self.score += 500;
+                        self.push_toast(format!("SECRET // {} // +500", secret.name));
+                    }
+                    crate::world::SecretReward::WeaponMod => {
+                        let up = if self.loadout.damage > 1.4 {
+                            Upgrade::RapidCycle
+                        } else {
+                            Upgrade::Overcharge
+                        };
+                        self.apply_upgrade_silent(up);
+                        self.last_upgrade = Some(up);
+                        self.push_toast(format!("SECRET // {} // {}", secret.name, up.name()));
+                    }
+                    crate::world::SecretReward::Lore => {
+                        self.score += 150;
+                        self.push_toast(format!("LORE // {}", secret.name));
+                    }
+                }
+                audio.play(Sfx::Pickup);
+                self.spawn_burst(
+                    secret.pos + Vec3::Y * 0.3,
+                    Color::new(0.95, 0.75, 0.28, 1.0),
+                    16,
+                    2.2,
+                    0.06,
+                    0.4,
+                );
+                if self.secrets_found == self.secrets_total {
+                    self.push_toast("HOLLY: YOU FOUND EVERYTHING. SHOW-OFF.");
+                    self.score += 1000;
+                }
             }
         }
 
@@ -1833,8 +2001,9 @@ impl Game {
             }
         }
 
-        // the Supreme Dalek calls in escorts as its shell degrades
-        if !self.showcase {
+        // The Supreme Dalek calls in escorts as its shell degrades. Channel 01
+        // has its own Inquisitor phase director and must not share this state.
+        if !self.showcase && self.channel01.is_none() {
             let boss_state = self
                 .enemies
                 .iter()
@@ -2171,6 +2340,19 @@ impl Game {
             p.pos.z += p.vz * dt;
             world.collide(&mut p.pos, PLAYER_RADIUS);
 
+            // Channel 01 is layered. Snap up shallow steps while grounded,
+            // walk off high ledges into gravity, and land on the highest
+            // walkable surface under the capsule. Other arenas resolve to the
+            // original flat floor at y=0.
+            let ground = world.ground_height(p.pos, PLAYER_RADIUS);
+            if p.on_ground {
+                if ground > p.pos.y && ground - p.pos.y <= crate::world::STEP_UP_HEIGHT {
+                    p.pos.y = ground;
+                } else if p.pos.y - ground > 0.16 {
+                    p.on_ground = false;
+                }
+            }
+
             if input.jump && p.on_ground {
                 p.vy = 4.6;
                 p.on_ground = false;
@@ -2178,7 +2360,13 @@ impl Game {
             if !p.on_ground {
                 p.vy -= 13.0 * dt;
                 p.pos.y += p.vy * dt;
-                if p.pos.y <= 0.0 {
+                let land = world.ground_height(p.pos, PLAYER_RADIUS);
+                if p.vy <= 0.0 && p.pos.y <= land {
+                    p.pos.y = land;
+                    p.vy = 0.0;
+                    p.on_ground = true;
+                }
+                if p.pos.y < 0.0 {
                     p.pos.y = 0.0;
                     p.vy = 0.0;
                     p.on_ground = true;
@@ -3398,6 +3586,12 @@ impl Game {
                         count = ch.fuses_collected;
                     }
                     self.push_toast(format!("DECODER FUSE {count}/3 RECOVERED"));
+                    self.push_toast(match count {
+                        1 => "HOLLY: ONE DOWN. TRY NOT TO LOSE IT.",
+                        2 => "HOLLY: TWO. THE SHIP IS STILL HUMMING.",
+                        _ => "HOLLY: ALL THREE. BACK TO THE DRIVE ROOM.",
+                    });
+                    self.shake = (self.shake + 0.08).min(0.3);
                     audio.play(Sfx::Pickup);
                 } else if salvage || self.player.health < self.player.max_health {
                     if salvage {
@@ -4856,6 +5050,23 @@ impl Game {
                 );
             }
         }
+        if self.channel01.is_some() {
+            let label = format!(
+                "SECRETS {:02}/{:02}",
+                self.secrets_found, self.secrets_total
+            );
+            self.hud_text(
+                &label,
+                44.0,
+                if self.module_count() > 0 {
+                    152.0
+                } else {
+                    130.0
+                },
+                1.5,
+                Color::new(0.82, 0.68, 0.32, 0.8),
+            );
+        }
         let boss_channel = self
             .channel01
             .as_ref()
@@ -5981,6 +6192,8 @@ mod tests {
             enemy_spawn_markers: Vec::new(),
             channel: None,
             deck_style: DeckStyle::Original,
+            landmarks: Vec::new(),
+            secrets: Vec::new(),
         }
     }
 

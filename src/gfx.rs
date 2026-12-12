@@ -34,13 +34,19 @@ pub fn col8(c: [u8; 4]) -> Color {
 }
 
 pub fn shade(base: Color, normal: Vec3) -> Color {
+    shade_with(base, normal, 0.44, 0.64)
+}
+
+/// Baked light with an explicit ambient/directional split. Channel 01's large
+/// industrial volumes use a higher ambient bounce than the single-room arenas.
+pub fn shade_with(base: Color, normal: Vec3, ambient: f32, directional: f32) -> Color {
     let n = if normal.length_squared() > 1e-8 {
         normal.normalize()
     } else {
         Vec3::Y
     };
     let ndl = n.dot(LIGHT).max(0.0);
-    let f = 0.44 + 0.64 * ndl;
+    let f = ambient + directional * ndl;
     Color::new(
         (base.r * f + 0.008).min(1.0),
         (base.g * f + 0.010).min(1.0),
@@ -846,12 +852,23 @@ impl MeshBuilder {
     }
 
     /// Bake baked lighting into vertex colours. Use for static level geometry.
-    pub fn static_mesh(mut self, texture: Option<Texture2D>) -> Mesh {
+    pub fn static_mesh(self, texture: Option<Texture2D>) -> Mesh {
+        self.static_mesh_ambient(texture, 0.44, 0.64)
+    }
+
+    /// Bake lighting with a custom ambient/directional split. Channel 01 uses
+    /// this to keep its tall rooms readable without changing other arenas.
+    pub fn static_mesh_ambient(
+        mut self,
+        texture: Option<Texture2D>,
+        ambient: f32,
+        directional: f32,
+    ) -> Mesh {
         for v in &mut self.vertices {
             let base = col8(v.color);
             if v.normal.w < 0.5 {
                 let n = vec3(v.normal.x, v.normal.y, v.normal.z);
-                v.color = c8(shade(base, n));
+                v.color = c8(shade_with(base, n, ambient, directional));
             }
             v.normal = Vec4::ZERO;
         }
